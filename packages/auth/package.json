@@ -1,0 +1,24 @@
+{
+  "name": "@arkbins/auth",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./*": "./src/*.ts"
+  },
+  "scripts": {
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@arkbins/db": "workspace:*",
+    "@better-auth/core": "1.7.30",
+    "@better-auth/drizzle-adapter": "1.7.30",
+    "@better-auth/expo": "catalog:",
+    "better-auth": "catalog:",
+    "drizzle-orm": "catalog:",
+    "zod": "catalog:"
+  },
+  "devDependencies": {
+    "@arkbins/config": "workspace:*",
+    "typescript": "^6.0.3"
+  }
+}

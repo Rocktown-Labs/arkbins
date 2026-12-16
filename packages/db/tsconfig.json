@@ -1,0 +1,6 @@
+{
+  "extends": "@arkbins/config/tsconfig.base.json",
+  "compilerOptions": {
+    "noEmit": true
+  }
+}
