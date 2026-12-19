@@ -6,6 +6,7 @@ import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
+import { kitFromBookingSearch } from "../lib/booking-kit";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
 export const authClient = createAuthClient({ baseURL });
@@ -161,12 +162,9 @@ const Login = () => {
 };
 const Booking = () => {
   const [catalog, setCatalog] = useState<Catalog>();
-  const [kit, setKit] = useState<Order["kit"]>(() => {
-    const requested = new URLSearchParams(location.search).get("kit");
-    return requested === "2br" || requested === "3br" || requested === "4br"
-      ? requested
-      : "1br";
-  });
+  const [kit, setKit] = useState<Order["kit"]>(() =>
+    kitFromBookingSearch(location.search)
+  );
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
   const [date, setDate] = useState(() =>

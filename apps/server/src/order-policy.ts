@@ -2,30 +2,40 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { z } from "zod";
 
+// Two-week Ozark package prices. Extra weeks are $49.99; a 1-week rental is the
+// two-week price minus that extra-week step so late-pickup math stays consistent.
+const EXTRA_WEEK_CENTS = 4999;
+const twoWeekPrice = (cents: number) =>
+  ({
+    1: cents - EXTRA_WEEK_CENTS,
+    2: cents,
+    3: cents + EXTRA_WEEK_CENTS,
+  }) as const;
+
 export const kits = {
   "1br": {
-    name: "1-Bedroom / Dorm Kit",
-    totes: 20,
+    name: "Mini Move",
+    totes: 10,
     dollies: 1,
-    priceCents: { 1: 6900, 2: 8900, 3: 10_900 },
+    priceCents: twoWeekPrice(12_999),
   },
   "2br": {
-    name: "2-Bedroom Home Kit",
-    totes: 35,
-    dollies: 1,
-    priceCents: { 1: 9900, 2: 11_900, 3: 14_900 },
+    name: "Apartment Move",
+    totes: 20,
+    dollies: 2,
+    priceCents: twoWeekPrice(19_900),
   },
   "3br": {
-    name: "3-Bedroom House Kit",
-    totes: 55,
-    dollies: 2,
-    priceCents: { 1: 13_900, 2: 16_900, 3: 19_900 },
+    name: "Small Home Move",
+    totes: 40,
+    dollies: 4,
+    priceCents: twoWeekPrice(34_900),
   },
   "4br": {
-    name: "4-Bedroom+ Big Move",
-    totes: 75,
-    dollies: 2,
-    priceCents: { 1: 17_900, 2: 21_900, 3: 25_900 },
+    name: "Large Home Move",
+    totes: 80,
+    dollies: 8,
+    priceCents: twoWeekPrice(49_900),
   },
 } as const;
 export const cities = [

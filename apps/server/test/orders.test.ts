@@ -101,10 +101,10 @@ describe("orders", () => {
         weeks: 2,
       })
     ).toMatchObject({
-      subtotalCents: 11_900,
-      taxCents: 1339,
-      totalCents: 13_239,
-      totes: 35,
+      subtotalCents: 19_900,
+      taxCents: 2239,
+      totalCents: 22_139,
+      totes: 20,
     });
     expect(
       await bodyOf(alex, "POST", "/api/quote", {
@@ -112,7 +112,29 @@ describe("orders", () => {
         kit: "1br",
         weeks: 1,
       })
-    ).toMatchObject({ subtotalCents: 6900, taxCents: null, totalCents: null });
+    ).toMatchObject({ subtotalCents: 8000, taxCents: null, totalCents: null });
+  });
+
+  test("two-week Ozark package prices match the homepage", async () => {
+    const catalog = await bodyOf<{
+      kits: Record<string, { name: string; priceCents: { 2: number } }>;
+    }>(alex, "GET", "/api/catalog");
+    expect(catalog.kits["1br"]).toMatchObject({
+      name: "Mini Move",
+      priceCents: { 2: 12_999 },
+    });
+    expect(catalog.kits["2br"]).toMatchObject({
+      name: "Apartment Move",
+      priceCents: { 2: 19_900 },
+    });
+    expect(catalog.kits["3br"]).toMatchObject({
+      name: "Small Home Move",
+      priceCents: { 2: 34_900 },
+    });
+    expect(catalog.kits["4br"]).toMatchObject({
+      name: "Large Home Move",
+      priceCents: { 2: 49_900 },
+    });
   });
 
   test("books, scopes by owner, and enforces shared tote capacity", async () => {
@@ -120,12 +142,12 @@ describe("orders", () => {
     expect(created.status).toBe(201);
     const order = created.body as Order;
     expect(order).toMatchObject({ endDate: future(17), status: "booked" });
-    // 35 + 55 = 90 of 100 totes; another 35 overlapping must fail.
-    expect(await bookStatus(sam, { kit: "3br" })).toBe(201);
+    // 20 + 80 = 100 of 100 totes; another 20 overlapping must fail.
+    expect(await bookStatus(sam, { kit: "4br" })).toBe(201);
     const full = await book(sam, { deliveryAddress: "200 Second St, Searcy" });
     expect(full.status).toBe(409);
     expect(full.body).toMatchObject({
-      availableTotes: 10,
+      availableTotes: 0,
       error: "Insufficient totes",
     });
     expect(await bookStatus(sam, { startDate: future(30) })).toBe(201);
@@ -138,9 +160,9 @@ describe("orders", () => {
     expect(
       await bodyOf(alex, "GET", `/api/availability?start=${future(3)}&weeks=1`)
     ).toEqual({
-      availableDollies: 9,
+      availableDollies: 2,
       availableDonationTotes: null,
-      availableTotes: 10,
+      availableTotes: 0,
     });
   });
 
@@ -148,10 +170,10 @@ describe("orders", () => {
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) => book(customer(`u-burst-${i}`)))
     );
-    // 2br = 35 totes: two fit in 100, a third would need 105.
-    expect(results.filter((r) => r.status === 201)).toHaveLength(2);
-    expect(results.filter((r) => r.status === 409)).toHaveLength(18);
-    expect(await totesFree(future(3), 2)).toBe(30);
+    // Apartment Move = 20 totes: five fit in 100, a sixth would need 120.
+    expect(results.filter((r) => r.status === 201)).toHaveLength(5);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(15);
+    expect(await totesFree(future(3), 2)).toBe(0);
   });
 
   test("dollies are a shared limit too", async () => {
@@ -210,11 +232,11 @@ describe("idempotent retries", () => {
   });
 
   test("duplicates that take the last totes replay instead of 409", async () => {
-    // A 4br holds 75 of 100 totes, so only one 1br (20) fits: every copy must replay it.
+    // Large Home holds 80 of 100 totes, so only one Apartment Move (20) fits: every copy must replay it.
     await bookOrder(sam, { kit: "4br" });
     const key = newKey();
     const results = await Promise.all(
-      Array.from({ length: 10 }, () => book(alex, { kit: "1br" }, key))
+      Array.from({ length: 10 }, () => book(alex, { kit: "2br" }, key))
     );
     const statuses = results.map((r) => r.status);
     expect(statuses.filter((s) => s === 201)).toHaveLength(1);
@@ -345,26 +367,26 @@ describe("late pickups", () => {
   });
 
   test("customer not ready: the extra-week price per started week, taxed", async () => {
-    // 8 days late = 2 started weeks x $20 (2br 1->2 week difference), Searcy tax 11.25%.
+    // 8 days late = 2 started weeks x $49.99 extra week, Searcy tax 11.25%.
     const id = await deliveredLate(8);
     const done = await advanceBody(id, "delivered", { lateReason: "customer" });
     expect(done).toMatchObject({
       lateDays: 8,
-      lateFeeCents: 4000,
+      lateFeeCents: 9998,
       lateReason: "customer",
       status: "picked_up",
-      subtotalCents: 9900 + 4000,
-      taxCents: 1114 + 450,
-      totalCents: 11_014 + 4450,
+      subtotalCents: 14_901 + 9998,
+      taxCents: 1676 + 1125,
+      totalCents: 16_577 + 11_123,
     });
   });
 
   test("the fee is the kit's next-week price: 2-week 2br pays the 2->3 step", async () => {
-    // 2br: 2 weeks $119, 3 weeks $149, so one late week costs $30 plus Searcy tax.
+    // Apartment Move: 2 weeks $199, 3 weeks $248.99, so one late week costs $49.99 plus Searcy tax.
     const id = await deliveredLate(5, { weeks: 2 });
     expect(
       await advanceBody(id, "delivered", { lateReason: "customer" })
-    ).toMatchObject({ lateFeeCents: 3000, subtotalCents: 11_900 + 3000 });
+    ).toMatchObject({ lateFeeCents: 4999, subtotalCents: 19_900 + 4999 });
     const audit = await bodyOf<AuditEvent[]>(
       admin,
       "GET",
@@ -372,7 +394,7 @@ describe("late pickups", () => {
     );
     expect(audit.find((e) => e.action === "late_pickup")?.detail).toEqual({
       lateDays: 5,
-      lateFeeCents: 3000,
+      lateFeeCents: 4999,
       lateReason: "customer",
     });
   });
@@ -385,7 +407,7 @@ describe("late pickups", () => {
       lateDays: 2,
       lateFeeCents: 0,
       lateReason: "arkbins",
-      totalCents: 11_014,
+      totalCents: 16_577,
     });
   });
 
@@ -394,8 +416,8 @@ describe("late pickups", () => {
     expect(
       await advanceBody(id, "delivered", { lateReason: "customer" })
     ).toMatchObject({
-      lateFeeCents: 2000,
-      subtotalCents: 11_900,
+      lateFeeCents: 4999,
+      subtotalCents: 19_900,
       taxCents: null,
       totalCents: null,
     });
@@ -439,7 +461,7 @@ describe("fulfillment and cancellation", () => {
     const later = future(20);
     expect(await totesFree(later)).toBe(100);
     await advance(id, "booked");
-    expect(await totesFree(later)).toBe(65);
+    expect(await totesFree(later)).toBe(80);
     await advance(id, "delivered");
     expect(await totesFree(later)).toBe(100);
   });
@@ -467,8 +489,8 @@ describe("fulfillment and cancellation", () => {
       400
     );
     expect(await advanceBody(id, "delivered")).toMatchObject({
-      returnedDollies: 1,
-      returnedTotes: 35,
+      returnedDollies: 2,
+      returnedTotes: 20,
       status: "picked_up",
     });
   });
@@ -497,11 +519,11 @@ describe("fulfillment and cancellation", () => {
     await startedToday(id);
     await advance(id, "booked");
     const picked = await advance(id, "delivered", {
-      returnedDollies: 1,
-      returnedTotes: 30,
+      returnedDollies: 2,
+      returnedTotes: 15,
     });
     expect(picked.body).toMatchObject({
-      returnedTotes: 30,
+      returnedTotes: 15,
       status: "picked_up",
     });
     const [issue] = await bodyOf<Issue[]>(
@@ -516,7 +538,7 @@ describe("fulfillment and cancellation", () => {
     });
     expect(await totesFree(future(40))).toBe(95);
     // A retried pickup and a reconcile run do not duplicate the issue.
-    await advance(id, "delivered", { returnedTotes: 30 });
+    await advance(id, "delivered", { returnedTotes: 15 });
     const run = await bodyOf<{ repairedShortfallIssues: number }>(
       admin,
       "POST",
@@ -544,7 +566,7 @@ describe("fulfillment and cancellation", () => {
       // oxlint-disable-next-line no-await-in-loop
       await advance(id, "booked");
       // oxlint-disable-next-line no-await-in-loop
-      await advance(id, "delivered", { returnedTotes: 33 });
+      await advance(id, "delivered", { returnedTotes: 18 });
     }
     const open = await bodyOf<Issue[]>(admin, "GET", "/api/issues?status=open");
     expect(open.map((i) => i.orderId).toSorted()).toEqual(
@@ -677,7 +699,7 @@ describe("admin", () => {
     const { id } = await bookOrder();
     await startedToday(id);
     await advance(id, "booked");
-    await advance(id, "delivered", { returnedTotes: 34 });
+    await advance(id, "delivered", { returnedTotes: 19 });
     await call(admin, "PATCH", "/api/admin/inventory/tote", { total: 99 });
     const events = await bodyOf<AuditEvent[]>(
       admin,
@@ -691,7 +713,7 @@ describe("admin", () => {
     ]);
     expect(events[0]).toMatchObject({
       actorId: "u-admin",
-      detail: { from: "delivered", returnedTotes: 34, to: "picked_up" },
+      detail: { from: "delivered", returnedTotes: 19, to: "picked_up" },
     });
     expect(events[0]?.requestId).toBeString();
     const all = await bodyOf<AuditEvent[]>(admin, "GET", "/api/admin/audit");
@@ -709,7 +731,7 @@ describe("admin", () => {
 describe("admin order and issue queues", () => {
   test("order search matches email or order ID, and pages by cursor", async () => {
     const first = await bookOrder(sam);
-    // Spread the dates so three 35-tote kits fit the 100-tote fleet.
+    // Spread the dates so three 20-tote kits fit the 100-tote fleet.
     const second = await bookOrder(alex, { startDate: future(40) });
     const third = await bookOrder(sam, { startDate: future(41) });
     const byEmail = await bodyOf<Order[]>(admin, "GET", "/api/orders?q=U-SAM");

@@ -247,7 +247,7 @@ try {
       `WITH RECURSIVE n(i) AS (SELECT 0 UNION ALL SELECT i+1 FROM n WHERE i<?1-1)
  INSERT INTO rental_orders(id,user_id,email,kit,weeks,totes,dollies,city,start_date,end_date,delivery_window,
  delivery_address,contact_phone,subtotal_cents,status,returned_totes,returned_dollies)
- SELECT 'hist-'||i,'u-'||(i%2000),'seed@example.test','1br',1,20,1,'Searcy',date('now','-'||(30+i%1000)||' days'),
+ SELECT 'hist-'||i,'u-'||(i%2000),'seed@example.test','1br',1,10,1,'Searcy',date('now','-'||(30+i%1000)||' days'),
  date('now','-'||(23+i%1000)||' days'),'10-12','Seed','501-555-0100',6900,
  CASE WHEN i%7=0 THEN 'cancelled' ELSE 'picked_up' END,20,1 FROM n`
     )
