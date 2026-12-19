@@ -1,11 +1,12 @@
 import { createAuth as createConfiguredAuth } from "@arkbins/auth";
-import { type Database, createDb } from "@arkbins/db";
+import { createDb } from "@arkbins/db";
+import type { Database } from "@arkbins/db";
 
 import { ENV } from "./env.server";
 
-export function getDb(): Database {
-  return createDb(ENV);
-}
-export async function createAuth(database?: Database) {
-  return createConfiguredAuth(ENV, database ?? (await getDb()));
-}
+export const getDb = (): Database => createDb(ENV);
+
+export const createAuth = async (database?: Database) => {
+  const db = database ?? (await getDb());
+  return createConfiguredAuth(ENV, db);
+};

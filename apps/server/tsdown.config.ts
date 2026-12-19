@@ -6,7 +6,7 @@ export default defineConfig({
   outDir: "./dist",
   clean: true,
   deps: {
-    alwaysBundle: [/@arkbins\/.*/],
+    alwaysBundle: [/@arkbins\/.*/u],
     neverBundle: ["cloudflare:workers"],
   },
 });

@@ -1,0 +1,67 @@
+/* ArkBins — B1 Ozark Dusk Refined Design Tokens
+ * Warm limestone cream, deep Ozark pine, sage, and sunset coral/terracotta.
+ * Zero heavy colored card borders or loud eyebrow pills.
+ */
+
+:root {
+  /* Typography */
+  --font-display: 'Fraunces', Georgia, serif;
+  --font-wordmark: 'Archivo Black', 'Barlow Condensed', sans-serif;
+  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+
+  --display-tracking: -0.025em;
+
+  /* Core Brand Palette (B1 Ozark Dusk) */
+  --ozark-pine: #103F36;
+  --ozark-pine-deep: #0B2E27;
+  --ozark-pine-card: #154A3F;
+  --ozark-pine-border: rgba(255, 240, 214, 0.16);
+  --ozark-sage: #548674;
+  --ozark-cream: #FFF0D6;
+  --ozark-cream-bg: #FFF7E8;
+  --ozark-cream-border: #E5D7BD;
+  --ozark-coral: #FF9868;
+  --ozark-coral-text: #D86234;
+
+  /* Semantic UI Tokens */
+  --bg: #FFF7E8;
+  --surface: #FFFFFF;
+  --surface-soft: #FFF0D6;
+  --surface-tint: #FBF1DF;
+  --ink: #103F36;
+  --ink-soft: #3D5F56;
+  --ink-muted: #5F7E75;
+  --border: #E6DAC4;
+  --border-subtle: rgba(16, 63, 54, 0.11);
+
+  --nav-bg: rgba(255, 240, 214, 0.94);
+  --nav-ink: #103F36;
+  --nav-border: rgba(16, 63, 54, 0.1);
+
+  --hero-bg: #FFF0D6;
+  --hero-ink: #103F36;
+  --hero-sub: #35584F;
+
+  --brand-primary: #103F36;
+  --brand-primary-ink: #FFF7E8;
+  --brand-accent: #FF9868;
+  --brand-accent-strong: #D86234;
+  --brand-accent-ink: #103F36;
+
+  --dark-band: #103F36;
+  --dark-band-ink: #FFF0D6;
+  --dark-band-sub: rgba(255, 240, 214, 0.8);
+  --dark-card: #164C41;
+  --dark-border: rgba(255, 240, 214, 0.15);
+
+  /* Donation Tote Accent (used strictly on the small tote icon, never on loud cards) */
+  --donation-red: #C93B2B;
+
+  /* Radii & Layout */
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+  --container-max: 1180px;
+}

@@ -1,5 +1,6 @@
 {
   "extends": "@arkbins/config/tsconfig.base.json",
+  "exclude": ["test", "node_modules"],
   "compilerOptions": {
     "noEmit": true,
     "paths": {

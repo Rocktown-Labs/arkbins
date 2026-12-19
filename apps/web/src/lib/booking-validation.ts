@@ -1,0 +1,544 @@
+import { isPackageKey, isRentalWeeks, type PackageKey, type RentalWeeks } from './bundles'
+
+export const DELIVERY_WINDOWS = [
+  '8:00 AM – 10:00 AM',
+  '10:00 AM – 12:00 PM',
+  '1:00 PM – 3:00 PM',
+  '4:00 PM – 6:00 PM',
+] as const
+
+export type DeliveryWindow = (typeof DELIVERY_WINDOWS)[number]
+export type BookingStep = 1 | 2 | 3 | 4 | 5
+
+export interface BookingFormValues {
+  pkg: PackageKey
+  weeks: RentalWeeks
+  deliveryDate: string
+  deliveryWindow: string
+  pickupWindow: string
+  fullName: string
+  email: string
+  phone: string
+  deliveryStreet: string
+  deliveryUnit: string
+  deliveryCity: string
+  deliveryZip: string
+  deliveryAddressVerified: boolean
+  samePickupAddress: boolean
+  pickupStreet: string
+  pickupUnit: string
+  pickupCity: string
+  pickupZip: string
+  pickupAddressVerified: boolean
+  notes: string
+  discountCode: string
+  includeDonationTote: boolean
+  donationBins: number
+  extraTenBins: number
+  extraDollies: number
+  blanketPacks: number
+  outOfTownMove: boolean
+  acceptedPolicy: boolean
+  eSignature: string
+}
+
+export interface SanitizedBookingPayload extends BookingFormValues {
+  deliveryWindow: DeliveryWindow
+  pickupWindow: DeliveryWindow
+  pickupDate: string
+}
+
+export type FieldErrors = Partial<Record<keyof BookingFormValues, string>>
+
+export interface StepValidationResult {
+  valid: boolean
+  errors: FieldErrors
+}
+
+const BOOKING_DRAFT_STORAGE_KEY = 'arkbins-booking-draft-v2'
+
+export interface PersistedBookingDraft {
+  step: BookingStep
+  highestStep: BookingStep
+  values: BookingFormValues
+  updatedAt: string
+}
+
+const CONTROL_CHARS_RE = /[\u0000-\u001F\u007F]/g
+const HTML_BRACKETS_RE = /[<>]/g
+const MULTI_SPACE_RE = /\s+/g
+const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
+const NAME_CHARS_RE = /^[A-Za-zÀ-ÖØ-öø-ÿ' .-]+$/
+const CITY_CHARS_RE = /^[A-Za-z' .-]{2,60}$/
+const STREET_HAS_NUMBER_RE = /\d+/
+const STREET_HAS_LETTER_RE = /[A-Za-z]{2,}/
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}$/
+
+export function sanitizeText(value: string, maxLength = 120): string {
+  return value
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(HTML_BRACKETS_RE, '')
+    .replace(MULTI_SPACE_RE, ' ')
+    .trim()
+    .slice(0, maxLength)
+}
+
+export function sanitizeName(value: string): string {
+  return sanitizeText(value, 80)
+}
+
+export function sanitizeEmail(value: string): string {
+  return value
+    .replace(CONTROL_CHARS_RE, '')
+    .replace(HTML_BRACKETS_RE, '')
+    .replace(/\s+/g, '')
+    .toLowerCase()
+    .slice(0, 120)
+}
+
+export function sanitizeAddress(value: string): string {
+  return sanitizeText(value, 120)
+}
+
+export function sanitizeUnit(value: string): string {
+  return sanitizeText(value, 32)
+}
+
+export function sanitizeCity(value: string): string {
+  return sanitizeText(value, 60)
+}
+
+export function sanitizeZip(value: string): string {
+  return value.replace(/\D/g, '').slice(0, 5)
+}
+
+export function sanitizeNotes(value: string): string {
+  return sanitizeText(value, 280)
+}
+
+export function sanitizeDiscountCode(value: string): string {
+  return value.replace(/[^A-Za-z0-9_-]/g, '').toUpperCase().slice(0, 24)
+}
+
+export function extractUsPhoneDigits(value: string): string {
+  let digits = value.replace(/\D/g, '')
+  if (digits.length === 11 && digits.startsWith('1')) {
+    digits = digits.slice(1)
+  }
+  return digits.slice(0, 10)
+}
+
+export function formatUsPhone(value: string): string {
+  const digits = extractUsPhoneDigits(value)
+  if (digits.length === 0) return ''
+  if (digits.length <= 3) return `(${digits}`
+  if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
+}
+
+export function isValidDeliveryWindow(value: string): value is DeliveryWindow {
+  return (DELIVERY_WINDOWS as readonly string[]).includes(value)
+}
+
+export function isValidArkansasZip(zip: string): boolean {
+  const clean = sanitizeZip(zip)
+  if (clean.length !== 5) return false
+  const num = Number(clean)
+  return num >= 71601 && num <= 72959
+}
+
+export function addDaysToIsoDate(isoDate: string, days: number): string {
+  if (!ISO_DATE_RE.test(isoDate)) return isoDate
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d + days))
+  return date.toISOString().slice(0, 10)
+}
+
+export function getTodayIsoDate(now = new Date()): string {
+  const year = now.getFullYear()
+  const month = String(now.getMonth() + 1).padStart(2, '0')
+  const day = String(now.getDate()).padStart(2, '0')
+  return `${year}-${month}-${day}`
+}
+
+export function getMinDeliveryDate(now = new Date()): string {
+  return addDaysToIsoDate(getTodayIsoDate(now), 1)
+}
+
+export function getMaxDeliveryDate(now = new Date()): string {
+  return addDaysToIsoDate(getTodayIsoDate(now), 180)
+}
+
+export function getDefaultDeliveryDate(now = new Date()): string {
+  return addDaysToIsoDate(getTodayIsoDate(now), 2)
+}
+
+export function isIsoDateValid(isoDate: string): boolean {
+  if (!ISO_DATE_RE.test(isoDate)) return false
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const dt = new Date(Date.UTC(y, m - 1, d))
+  return (
+    dt.getUTCFullYear() === y &&
+    dt.getUTCMonth() === m - 1 &&
+    dt.getUTCDate() === d
+  )
+}
+
+export function formatReadableDate(isoDate: string): string {
+  if (!isIsoDateValid(isoDate)) return isoDate
+  const [y, m, d] = isoDate.split('-').map(Number)
+  const date = new Date(Date.UTC(y, m - 1, d))
+  return new Intl.DateTimeFormat('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    timeZone: 'UTC',
+  }).format(date)
+}
+
+function validateStreetAddress(raw: string): string | null {
+  const clean = sanitizeAddress(raw)
+  if (!clean) return 'Enter a street address.'
+  if (clean.length < 5) return 'Enter a complete street address.'
+  if (!STREET_HAS_NUMBER_RE.test(clean) || !STREET_HAS_LETTER_RE.test(clean)) {
+    return 'Include both a street number and street name (for example, 412 W Markham St).'
+  }
+  return null
+}
+
+function validateArkansasCity(raw: string): string | null {
+  const clean = sanitizeCity(raw)
+  if (!clean) return 'Enter your Arkansas city.'
+  if (!CITY_CHARS_RE.test(clean)) return 'Enter a valid city name.'
+  return null
+}
+
+export function validateStep(
+  step: BookingStep,
+  values: BookingFormValues,
+  now = new Date(),
+): StepValidationResult {
+  const errors: FieldErrors = {}
+
+  if (step === 1) {
+    if (!isPackageKey(values.pkg)) {
+      errors.pkg = 'Choose a moving bin package.'
+    }
+  }
+
+  if (step === 2) {
+    if (!isRentalWeeks(values.weeks)) {
+      errors.weeks = 'Choose a rental length (2 to 4 weeks).'
+    }
+    const minDate = getMinDeliveryDate(now)
+    const maxDate = getMaxDeliveryDate(now)
+    if (!values.deliveryDate || !isIsoDateValid(values.deliveryDate)) {
+      errors.deliveryDate = 'Tap a delivery date on the calendar.'
+    } else if (values.deliveryDate < minDate) {
+      errors.deliveryDate = `Delivery must be on or after ${minDate}.`
+    } else if (values.deliveryDate > maxDate) {
+      errors.deliveryDate = `Delivery must be within 180 days (on or before ${maxDate}).`
+    }
+
+    if (!isValidDeliveryWindow(values.deliveryWindow)) {
+      errors.deliveryWindow = 'Choose a 2-hour delivery window.'
+    }
+    if (!isValidDeliveryWindow(values.pickupWindow)) {
+      errors.pickupWindow = 'Choose a 2-hour pickup window.'
+    }
+  }
+
+  if (step === 3) {
+    const cleanName = sanitizeName(values.fullName)
+    if (!cleanName) {
+      errors.fullName = 'Enter your full name.'
+    } else if (!NAME_CHARS_RE.test(cleanName)) {
+      errors.fullName = 'Use letters, spaces, hyphens, or apostrophes only.'
+    } else if (cleanName.split(' ').filter((part) => part.length >= 2).length < 2) {
+      errors.fullName = 'Enter both your first and last name.'
+    }
+
+    const cleanEmail = sanitizeEmail(values.email)
+    if (!cleanEmail) {
+      errors.email = 'Enter your email address.'
+    } else if (!EMAIL_RE.test(cleanEmail)) {
+      errors.email = 'Enter a valid email address (for example, alex@example.com).'
+    }
+
+    const phoneDigits = extractUsPhoneDigits(values.phone)
+    if (!phoneDigits) {
+      errors.phone = 'Enter a 10-digit mobile number for arrival texts.'
+    } else if (phoneDigits.length !== 10 || /^(\d)\1{9}$/.test(phoneDigits)) {
+      errors.phone = 'Enter a valid 10-digit US mobile number.'
+    }
+
+    const deliveryStreetError = validateStreetAddress(values.deliveryStreet)
+    if (deliveryStreetError) {
+      errors.deliveryStreet = deliveryStreetError
+    }
+
+    const deliveryCityError = validateArkansasCity(values.deliveryCity)
+    if (deliveryCityError) {
+      errors.deliveryCity = deliveryCityError
+    }
+
+    if (!isValidArkansasZip(values.deliveryZip)) {
+      errors.deliveryZip = 'Enter a valid 5-digit Arkansas ZIP code (71601–72959).'
+    }
+
+    if (!values.samePickupAddress) {
+      const pickupStreetError = validateStreetAddress(values.pickupStreet)
+      if (pickupStreetError) {
+        errors.pickupStreet = pickupStreetError
+      }
+      const pickupCityError = validateArkansasCity(values.pickupCity)
+      if (pickupCityError) {
+        errors.pickupCity = pickupCityError
+      }
+      if (!isValidArkansasZip(values.pickupZip)) {
+        errors.pickupZip = 'Enter a valid 5-digit Arkansas pickup ZIP code.'
+      }
+    }
+  }
+
+  if (step === 4) {
+    if (
+      !Number.isInteger(values.extraTenBins) ||
+      values.extraTenBins < 0 ||
+      values.extraTenBins > 6
+    ) {
+      errors.extraTenBins = 'Extra bin packs must be between 0 and 6.'
+    }
+    if (
+      !Number.isInteger(values.extraDollies) ||
+      values.extraDollies < 0 ||
+      values.extraDollies > 4
+    ) {
+      errors.extraDollies = 'Extra dollies must be between 0 and 4.'
+    }
+    if (
+      !Number.isInteger(values.blanketPacks) ||
+      values.blanketPacks < 0 ||
+      values.blanketPacks > 6
+    ) {
+      errors.blanketPacks = 'Blanket packs must be between 0 and 6.'
+    }
+    if (
+      !Number.isInteger(values.donationBins) ||
+      values.donationBins < 1 ||
+      values.donationBins > 4
+    ) {
+      errors.donationBins = 'Every order includes 1 free red-lid donation bin (1 to 4 max).'
+    }
+  }
+
+  if (step === 5) {
+    if (!values.acceptedPolicy) {
+      errors.acceptedPolicy = 'Accept the rental agreement and non-refundable booking policy.'
+    }
+
+    const cleanSig = sanitizeName(values.eSignature)
+    const cleanName = sanitizeName(values.fullName)
+    if (!cleanSig) {
+      errors.eSignature = 'Type your full name to sign.'
+    } else if (cleanName && cleanSig.toLowerCase() !== cleanName.toLowerCase()) {
+      errors.eSignature = `Signature must match your full name (${cleanName}).`
+    }
+  }
+
+  return {
+    valid: Object.keys(errors).length === 0,
+    errors,
+  }
+}
+
+export function getFurthestValidStep(values: BookingFormValues, now = new Date()): BookingStep {
+  let maxAllowed: BookingStep = 1
+  for (const s of [1, 2, 3, 4] as const) {
+    if (validateStep(s, values, now).valid) {
+      maxAllowed = (s + 1) as BookingStep
+    } else {
+      break
+    }
+  }
+  return maxAllowed
+}
+
+export function sanitizeBookingPayload(values: BookingFormValues): SanitizedBookingPayload {
+  const deliveryWindow = isValidDeliveryWindow(values.deliveryWindow)
+    ? values.deliveryWindow
+    : DELIVERY_WINDOWS[1]
+  const pickupWindow = isValidDeliveryWindow(values.pickupWindow)
+    ? values.pickupWindow
+    : DELIVERY_WINDOWS[2]
+  const deliveryStreet = sanitizeAddress(values.deliveryStreet)
+  const deliveryUnit = sanitizeUnit(values.deliveryUnit)
+  const deliveryCity = sanitizeCity(values.deliveryCity) || 'Little Rock'
+  const deliveryZip = sanitizeZip(values.deliveryZip)
+  const pickupStreet = values.samePickupAddress
+    ? deliveryStreet
+    : sanitizeAddress(values.pickupStreet)
+  const pickupUnit = values.samePickupAddress
+    ? deliveryUnit
+    : sanitizeUnit(values.pickupUnit)
+  const pickupCity = values.samePickupAddress
+    ? deliveryCity
+    : sanitizeCity(values.pickupCity) || deliveryCity
+  const pickupZip = values.samePickupAddress ? deliveryZip : sanitizeZip(values.pickupZip)
+  const weeks = isRentalWeeks(values.weeks) ? values.weeks : 2
+  const donationBins = Math.max(1, Math.min(4, Math.trunc(values.donationBins)))
+
+  return {
+    pkg: isPackageKey(values.pkg) ? values.pkg : 'small-home',
+    weeks,
+    deliveryDate: values.deliveryDate,
+    pickupDate: addDaysToIsoDate(values.deliveryDate, weeks * 7),
+    deliveryWindow,
+    pickupWindow,
+    fullName: sanitizeName(values.fullName),
+    email: sanitizeEmail(values.email),
+    phone: formatUsPhone(values.phone),
+    deliveryStreet,
+    deliveryUnit,
+    deliveryCity,
+    deliveryZip,
+    deliveryAddressVerified: Boolean(values.deliveryAddressVerified),
+    samePickupAddress: values.samePickupAddress,
+    pickupStreet,
+    pickupUnit,
+    pickupCity,
+    pickupZip,
+    pickupAddressVerified: values.samePickupAddress
+      ? Boolean(values.deliveryAddressVerified)
+      : Boolean(values.pickupAddressVerified),
+    notes: sanitizeNotes(values.notes),
+    discountCode: sanitizeDiscountCode(values.discountCode),
+    includeDonationTote: true,
+    donationBins,
+    extraTenBins: Math.max(0, Math.min(6, Math.trunc(values.extraTenBins))),
+    extraDollies: Math.max(0, Math.min(4, Math.trunc(values.extraDollies))),
+    blanketPacks: Math.max(0, Math.min(6, Math.trunc(values.blanketPacks))),
+    outOfTownMove: Boolean(values.outOfTownMove),
+    acceptedPolicy: Boolean(values.acceptedPolicy),
+    eSignature: sanitizeName(values.eSignature),
+  }
+}
+
+export function validateFullBooking(
+  values: BookingFormValues,
+  now = new Date(),
+): {
+  valid: boolean
+  firstInvalidStep: BookingStep | null
+  errors: FieldErrors
+  sanitized: SanitizedBookingPayload | null
+} {
+  const allErrors: FieldErrors = {}
+  let firstInvalidStep: BookingStep | null = null
+
+  for (const step of [1, 2, 3, 4, 5] as const) {
+    const res = validateStep(step, values, now)
+    if (!res.valid) {
+      if (firstInvalidStep === null) firstInvalidStep = step
+      Object.assign(allErrors, res.errors)
+    }
+  }
+
+  if (firstInvalidStep !== null) {
+    return {
+      valid: false,
+      firstInvalidStep,
+      errors: allErrors,
+      sanitized: null,
+    }
+  }
+
+  return {
+    valid: true,
+    firstInvalidStep: null,
+    errors: {},
+    sanitized: sanitizeBookingPayload(values),
+  }
+}
+
+export function createInitialBookingValues(pkg?: PackageKey): BookingFormValues {
+  return {
+    pkg: pkg ?? 'small-home',
+    weeks: 2,
+    deliveryDate: getDefaultDeliveryDate(),
+    deliveryWindow: DELIVERY_WINDOWS[1],
+    pickupWindow: DELIVERY_WINDOWS[2],
+    fullName: '',
+    email: '',
+    phone: '',
+    deliveryStreet: '',
+    deliveryUnit: '',
+    deliveryCity: '',
+    deliveryZip: '',
+    deliveryAddressVerified: false,
+    samePickupAddress: true,
+    pickupStreet: '',
+    pickupUnit: '',
+    pickupCity: '',
+    pickupZip: '',
+    pickupAddressVerified: false,
+    notes: '',
+    discountCode: '',
+    includeDonationTote: true,
+    donationBins: 1,
+    extraTenBins: 0,
+    extraDollies: 0,
+    blanketPacks: 0,
+    outOfTownMove: false,
+    acceptedPolicy: false,
+    eSignature: '',
+  }
+}
+
+export function loadBookingDraft(): PersistedBookingDraft | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const raw = window.localStorage.getItem(BOOKING_DRAFT_STORAGE_KEY)
+    if (!raw) return null
+    const parsed = JSON.parse(raw) as Partial<PersistedBookingDraft>
+    if (!parsed.values || typeof parsed.step !== 'number') return null
+    const defaults = createInitialBookingValues()
+    const merged: BookingFormValues = {
+      ...defaults,
+      ...parsed.values,
+      includeDonationTote: true,
+      donationBins:
+        typeof parsed.values.donationBins === 'number'
+          ? Math.max(1, Math.min(4, Math.trunc(parsed.values.donationBins)))
+          : 1,
+    }
+    const maxAllowed = getFurthestValidStep(merged)
+    const clampedStep = Math.min(Math.max(1, parsed.step), maxAllowed) as BookingStep
+    return {
+      step: clampedStep,
+      highestStep: maxAllowed,
+      values: merged,
+      updatedAt: parsed.updatedAt || new Date().toISOString(),
+    }
+  } catch {
+    return null
+  }
+}
+
+export function saveBookingDraft(draft: PersistedBookingDraft): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.setItem(BOOKING_DRAFT_STORAGE_KEY, JSON.stringify(draft))
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+export function clearBookingDraft(): void {
+  if (typeof window === 'undefined') return
+  try {
+    window.localStorage.removeItem(BOOKING_DRAFT_STORAGE_KEY)
+  } catch {
+    // Ignore storage errors
+  }
+}
