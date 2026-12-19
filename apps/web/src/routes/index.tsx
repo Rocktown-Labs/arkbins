@@ -1,7 +1,10 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 
 import { BinsShowcase } from "../components/BinsShowcase";
-import { HowItWorksBand } from "../components/StatewideAndFaq";
+import { FamilyAppShowcase } from "../components/FamilyAppShowcase";
+import { MoveEstimator } from "../components/MoveEstimator";
+import { PackagesAndSizing } from "../components/PackagesAndSizing";
+import { HowItWorksBand, StatewideAndFaq } from "../components/StatewideAndFaq";
 
 const HomePage = () => (
   <>
@@ -23,11 +26,11 @@ const HomePage = () => (
           </h1>
           <p className="hero-sub">
             We drop off heavy-duty moving bins on your scheduled date, give you
-            up to three weeks to pack and unpack, then pick them up at your new
+            two full weeks to pack and unpack, then pick them up at your new
             place.
           </p>
           <p className="hero-price-line">
-            <strong>From $89</strong> for two weeks · Delivery and pickup
+            <strong>From $129.99</strong> for two weeks · Delivery and pickup
             included
           </p>
 
@@ -42,12 +45,12 @@ const HomePage = () => (
 
           <div className="hero-facts">
             <div className="hero-fact">
-              <strong>6 Arkansas cities</strong>
+              <strong>Statewide AR</strong>
               <span>Delivery &amp; pickup included</span>
             </div>
             <div className="hero-fact">
-              <strong>1–3 weeks</strong>
-              <span>Dollies, lids &amp; donation bin</span>
+              <strong>2 full weeks</strong>
+              <span>Dollies, QR app &amp; donation bin</span>
             </div>
             <div className="hero-fact">
               <strong>27-gal totes</strong>
@@ -56,50 +59,15 @@ const HomePage = () => (
           </div>
         </div>
 
-        <div id="packages" className="price-card">
-          <h2>Two-week rentals</h2>
-          {[
-            [20, 89],
-            [35, 119],
-            [55, 169],
-            [75, 219],
-          ].map(([bins, price]) => (
-            <p
-              key={bins}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                paddingBlock: "1rem",
-                borderBottom: "1px solid #9cb8aa",
-              }}
-            >
-              <span>{bins} totes</span>
-              <strong>${price}</strong>
-            </p>
-          ))}
-          <p>
-            Plus applicable tax. Select one, two or three weeks when booking.
-          </p>
-          <Link to="/book" className="btn btn-primary">
-            Check availability
-          </Link>
-        </div>
+        <MoveEstimator />
       </div>
     </section>
 
     <BinsShowcase />
-
+    <PackagesAndSizing />
     <HowItWorksBand />
-
-    <section id="faq" className="band container">
-      <h2>Where can I book?</h2>
-      <p>
-        Preview bookings cover Searcy, Beebe, Cabot, Conway, Little Rock and
-        Jonesboro.
-      </p>
-      <h2>Will I be charged?</h2>
-      <p>No. Preview bookings stay unpaid and no deliveries are sent.</p>
-    </section>
+    <FamilyAppShowcase />
+    <StatewideAndFaq />
   </>
 );
 

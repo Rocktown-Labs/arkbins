@@ -5,11 +5,16 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import type * as Redacted from "effect/Redacted";
 
+import { assertAllowedStage, stageResourceNames } from "./stage";
+
 export default Alchemy.Stack(
   "arkbins-demo",
   {
     providers: Cloudflare.providers(),
-    state: Alchemy.localState(),
+    // CI keeps state in the account Cloudflare store so a later synchronize
+    // or PR-close destroy can find the same pr-* resources. Local runs keep
+    // the on-disk store used by auth and local.
+    state: process.env.CI ? Cloudflare.state() : Alchemy.localState(),
   },
   Effect.gen(function* arkbins() {
     const stage = yield* Alchemy.Stage;
@@ -32,16 +37,15 @@ export default Alchemy.Stack(
           GOOGLE_CLIENT_SECRET: googleClientSecret.value,
         }
       : {};
-    if (!["auth", "local"].includes(stage)) {
-      throw new Error("Choose auth or local");
-    }
-    const suffix = `-${stage}`;
+    // auth and local stay long-lived. pr-<n> is one pull-request preview.
+    assertAllowedStage(stage);
+    const names = stageResourceNames(stage);
     const db = yield* Cloudflare.D1.Database("sandbox", {
-      name: `arkbins-sandbox${suffix}`,
+      name: names.database,
       migrations: "./migrations",
     });
     const server = yield* Cloudflare.Worker("server", {
-      name: `arkbins-server${suffix}`,
+      name: names.server,
       main: "../../apps/server/src/index.ts",
       observability: {
         enabled: true,
@@ -53,16 +57,16 @@ export default Alchemy.Stack(
         DB: db,
         BETTER_AUTH_SECRET: authSecret,
         ...google,
-        AUTH_URL: `https://arkbins-server${suffix}.rocktown-labs.workers.dev`,
+        AUTH_URL: `https://${names.server}.rocktown-labs.workers.dev`,
         ORIGIN:
           stage === "local"
             ? "http://localhost:3001"
-            : `https://arkbins-web${suffix}.rocktown-labs.workers.dev`,
+            : `https://${names.web}.rocktown-labs.workers.dev`,
       },
       dev: { port: 3000 },
     });
     const web = yield* Cloudflare.Website.Vite("web", {
-      name: `arkbins-web${suffix}`,
+      name: names.web,
       rootDir: "../../apps/web",
       observability: {
         enabled: true,

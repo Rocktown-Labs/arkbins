@@ -278,10 +278,10 @@ const DELIVERED_KINDS = new Set<Kind>([
   "problem:cancel_after_delivery",
 ]);
 const KIT_UNITS: Record<string, { totes: number; dollies: number }> = {
-  "1br": { totes: 20, dollies: 1 },
-  "2br": { totes: 35, dollies: 1 },
-  "3br": { totes: 55, dollies: 2 },
-  "4br": { totes: 75, dollies: 2 },
+  "1br": { totes: 10, dollies: 1 },
+  "2br": { totes: 20, dollies: 2 },
+  "3br": { totes: 40, dollies: 4 },
+  "4br": { totes: 80, dollies: 8 },
 };
 const HOT_HEADROOM_TOTES = 160;
 const rush = plan

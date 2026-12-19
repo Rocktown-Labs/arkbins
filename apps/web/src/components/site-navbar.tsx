@@ -63,7 +63,8 @@ export const Navbar = () => {
               className="btn btn-primary nav-book-btn"
               aria-current={pathname === "/book" ? "page" : undefined}
             >
-              Choose a package
+              <span className="nav-book-full">Book Bins in 2 Min →</span>
+              <span className="nav-book-short">Book Bins</span>
             </Link>
             <button
               type="button"

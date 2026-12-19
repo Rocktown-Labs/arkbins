@@ -125,19 +125,6 @@ const RootDocument = () => {
         </a>
         {!interactive && <Navbar />}
         <main id="main-content">
-          {!interactive && (
-            <div
-              style={{
-                textAlign: "center",
-                padding: 8,
-                background: "#ffddae",
-                color: "#16332c",
-              }}
-            >
-              Private testing · Use fictional details only. No payment or
-              dispatch.
-            </div>
-          )}
           {interactive ? <Rentals key={pathname} /> : <Outlet />}
         </main>
         {!interactive && <Footer />}
@@ -162,7 +149,7 @@ export const Route = createRootRoute({
       {
         name: "description",
         content:
-          "Reusable 27-gallon moving bin rentals across Arkansas from $89 for two weeks. Delivery, pickup, rolling dollies, built-in QR bin tracking, and 1 free red-lid donation bin included.",
+          "Reusable 27-gallon moving bin rentals across Arkansas from $129.99 for two weeks. Delivery, pickup, rolling dollies, built-in QR bin tracking, and 1 free red-lid donation bin included.",
       },
       {
         name: "theme-color",

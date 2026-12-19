@@ -20,10 +20,10 @@ const ADMIN = "qa-admin-orders@example.invalid";
 const DAY_MS = 86_400_000;
 const runId = Date.now().toString(36);
 const KITS = [
-  ["4br", 75],
-  ["3br", 55],
-  ["2br", 35],
-  ["1br", 20],
+  ["4br", 80],
+  ["3br", 40],
+  ["2br", 20],
+  ["1br", 10],
 ] as const;
 
 const secret = (account: string) => {
@@ -223,8 +223,8 @@ const report: Record<string, unknown> = {
 const raceForLastSlot = async () => {
   const left = await fillUntil(dates.race, 40, 20);
   const [a, b] = await Promise.all([
-    create(customer, booking(dates.race, "1br", "race A")),
-    create(customer2, booking(dates.race, "1br", "race B")),
+    create(customer, booking(dates.race, "2br", "race A")),
+    create(customer2, booking(dates.race, "2br", "race B")),
   ]);
   const wins = [a, b].filter((r) => r.status === 201).length;
   cases.push({
@@ -270,7 +270,7 @@ const overCapacity = async () => {
   );
   cases.push({
     id: "2a",
-    name: "Book past capacity for a date (75 booked, then 55 more)",
+    name: "Book past capacity for a date (80 booked, then 40 more)",
     expected: "409 Insufficient totes",
     pass: big.status === 201 && tooMany.status === 409,
     responses: { first: short(big), second: short(tooMany) },
@@ -288,18 +288,18 @@ const overCapacity = async () => {
   );
   cases.push({
     id: "2c",
-    name: "Cancel the 75-tote booking, then rebook the refused 55",
+    name: "Cancel the 80-tote booking, then rebook the refused 40",
     expected: "cancel 200, rebook 201",
     pass: cancel.status === 200 && rebook.status === 201,
     responses: { cancel: short(cancel), rebook: short(rebook) },
   });
 };
 const totesGone = async () => {
-  const left = await fillUntil(dates.totesGone, 20, 0);
+  const left = await fillUntil(dates.totesGone, 10, 0);
   const r = await create(customer, booking(dates.totesGone, "1br", "no totes"));
   cases.push({
     id: "2b-totes",
-    name: `All totes reserved (${left} left), book 20`,
+    name: `All totes reserved (${left} left), book 10`,
     expected: "409 Insufficient totes",
     pass: r.status === 409 && r.body.error === "Insufficient totes",
     responses: { attempt: short(r), totesLeft: left },
@@ -314,13 +314,13 @@ const dolliesGone = async (fleet: { tote: number; dolly: number }) => {
     for (let i = 0; i < MAX_ORDERS; i += 1) {
       // oxlint-disable-next-line no-await-in-loop
       const now = await free(dates.dolliesGone);
-      if (now.availableDollies < 2) {
+      if (now.availableDollies < 1) {
         break;
       }
       // oxlint-disable-next-line no-await-in-loop
       const r = await create(
         admin,
-        booking(dates.dolliesGone, "4br", `dolly filler ${i}`)
+        booking(dates.dolliesGone, "1br", `dolly filler ${i}`)
       );
       if (!r.id) {
         throw new Error(`Dolly filler failed: ${r.status}`);
