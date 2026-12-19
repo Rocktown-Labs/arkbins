@@ -7,11 +7,13 @@ import { Hono } from "hono";
 
 import { orders } from "../src/orders";
 import type { OrdersEnv } from "../src/orders";
+import { d1 } from "./d1-shim";
 
 const SEEDED_ORDERS = Number(process.env.ORDERS ?? 20_000);
 const SEEDED_USERS = 2000;
 const RUNS = 300;
 const DAY_MS = 86_400_000;
+const FLEET_TOTES_PER_BURST = 5;
 
 const db = new Database(":memory:");
 db.exec(
@@ -55,28 +57,7 @@ db.transaction(() => {
   }
 })();
 
-const d1 = {
-  prepare: (sql: string) => {
-    let args: unknown[] = [];
-    const stmt = {
-      all: () =>
-        Promise.resolve({ results: db.query(sql).all(...(args as never[])) }),
-      bind: (...values: unknown[]) => {
-        args = values;
-        return stmt;
-      },
-      first: (col?: string) => {
-        const row = db.query(sql).get(...(args as never[])) as Record<
-          string,
-          unknown
-        > | null;
-        return Promise.resolve(row && col ? row[col] : row);
-      },
-    };
-    return stmt;
-  },
-};
-const env = { DB: d1, ORIGIN: "http://localhost:3001" };
+const env = { DB: d1(db), ORIGIN: "http://localhost:3001" };
 const as = (user: OrdersEnv["Variables"]["user"]) =>
   new Hono<OrdersEnv>()
     .use("*", async (c, n) => {
@@ -151,7 +132,7 @@ await measure("POST /orders (20-tote fill)", (i) =>
       deliveryAddress: "100 Demo Lane",
       deliveryWindow: "08-10",
       kit: "1br",
-      startDate: day(200 + (i % 100)),
+      startDate: day(200 + (i % 100) * 8),
       weeks: 1,
     }),
     env
@@ -159,7 +140,7 @@ await measure("POST /orders (20-tote fill)", (i) =>
 );
 await measure("GET /availability 3wk", (i) =>
   customer.request(
-    `/api/availability?start=${day(200 + (i % 100))}&weeks=3`,
+    `/api/availability?start=${day(200 + (i % 100) * 8)}&weeks=3`,
     {},
     env
   )
@@ -174,7 +155,9 @@ await measure("POST /orders/:id/issues", (i) =>
 await measure("GET /issues (admin, open)", () =>
   admin.request("/api/issues?status=open", {}, env)
 );
-// Overbooking check: 20 simultaneous 20-tote bookings on one date; fleet is 100.
+// Overbooking check: 20 parallel 20-tote bookings on one date; fleet is 100, so exactly 5 fit.
+// bun:sqlite is synchronous, so this proves the capacity rule, not real D1 write races; the
+// single-statement INSERT ... WHERE capacity is what prevents those in production.
 const burst = await Promise.all(
   Array.from({ length: 20 }, () =>
     customer.request(
@@ -185,7 +168,7 @@ const burst = await Promise.all(
         deliveryAddress: "200 Sample Court",
         deliveryWindow: "12-14",
         kit: "1br",
-        startDate: day(400),
+        startDate: day(1200),
         weeks: 2,
       }),
       env
@@ -196,3 +179,6 @@ const won = burst.filter((r) => r.status === 201).length;
 console.log(
   `burst: 20 x 20-tote bookings -> ${won} booked, ${20 - won} rejected (409)`
 );
+if (won !== FLEET_TOTES_PER_BURST) {
+  throw new Error(`burst overbooked or underbooked: ${won} booked`);
+}

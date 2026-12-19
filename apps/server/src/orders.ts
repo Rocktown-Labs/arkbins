@@ -17,7 +17,7 @@ export interface OrdersEnv {
 
 // Launch fleet: 100 HDX 27-gal totes (research-pack.md). Red-lid donation totes are tracked separately.
 const FLEET_TOTES = 100;
-// Longest rental is 3 weeks, so only orders starting within 21 days before a date can overlap it.
+// Longest rental is 3 weeks, so only booked orders starting within 21 days before a date can overlap it.
 const MAX_DAYS = 21;
 const kits = {
   "1br": {
@@ -152,13 +152,17 @@ const quote = (input: z.infer<typeof quoteInput>) => {
 type Quote = ReturnType<typeof quote>;
 
 // Totes free on the busiest day of [?1, ?1 + ?2 days). Returned (picked_up) and cancelled totes are free.
+// Booked orders hold totes from start_date until end_date. Delivered orders hold them until an
+// admin marks them picked_up, even when overdue, so late returns never free totes early.
 const freeTotes = `WITH RECURSIVE days(day) AS (
  SELECT ?1 UNION ALL SELECT date(day,'+1 day') FROM days WHERE day < date(?1,'+'||(?2-1)||' days')
 ), live AS MATERIALIZED (
- SELECT start_date,end_date,totes FROM rental_orders WHERE status IN ('booked','delivered')
- AND start_date>date(?1,'-${MAX_DAYS} days') AND start_date<date(?1,'+'||?2||' days')
+ SELECT start_date,end_date,totes,status FROM rental_orders
+ WHERE (status='booked' AND start_date>date(?1,'-${MAX_DAYS} days') AND start_date<date(?1,'+'||?2||' days'))
+ OR (status='delivered' AND start_date<date(?1,'+'||?2||' days'))
 ) SELECT ${FLEET_TOTES}-COALESCE(MAX(used),0) AS free FROM (
- SELECT day,SUM(totes) used FROM days JOIN live ON start_date<=day AND end_date>day GROUP BY day
+ SELECT day,SUM(totes) used FROM days JOIN live
+ ON start_date<=day AND (end_date>day OR status='delivered') GROUP BY day
 )`;
 const columns = `id,user_id AS userId,email,kit,weeks,totes,dollies,donation_totes AS donationTotes,city,
 start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,delivery_address AS deliveryAddress,
@@ -201,7 +205,11 @@ const nextStatus = (
   return next[current as keyof typeof next];
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+// The fleet runs on Arkansas time; a UTC date would reject same-day bookings after ~6pm.
+const today = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(
+    new Date()
+  );
 
 export const orders = new Hono<OrdersEnv>()
   .use("*", async (c, n) => {

@@ -7,34 +7,13 @@ import { Hono } from "hono";
 
 import { orders } from "../src/orders";
 import type { Issue, Order, OrdersEnv } from "../src/orders";
+import { d1 } from "./d1-shim";
 
 const MIGRATION = new URL(
   "../../../packages/infra/migrations/003_orders.sql",
   import.meta.url
 );
 const DAY_MS = 86_400_000;
-
-const d1 = (db: Database) => ({
-  prepare: (sql: string) => {
-    let args: unknown[] = [];
-    const stmt = {
-      all: () =>
-        Promise.resolve({ results: db.query(sql).all(...(args as never[])) }),
-      bind: (...values: unknown[]) => {
-        args = values;
-        return stmt;
-      },
-      first: (col?: string) => {
-        const row = db.query(sql).get(...(args as never[])) as Record<
-          string,
-          unknown
-        > | null;
-        return Promise.resolve(row && col ? row[col] : row);
-      },
-    };
-    return stmt;
-  },
-});
 
 type User = OrdersEnv["Variables"]["user"];
 const alex: User = {
@@ -163,6 +142,21 @@ describe("orders", () => {
     expect(
       await bodyOf(alex, "GET", `/api/availability?start=${future(3)}&weeks=1`)
     ).toEqual({ availableTotes: 10 });
+  });
+
+  test("delivered totes stay out until picked up, even when overdue", async () => {
+    const { id } = await bodyOf<Order>(
+      alex,
+      "POST",
+      "/api/orders",
+      booking({ weeks: 1 })
+    );
+    const later = `/api/availability?start=${future(20)}&weeks=1`;
+    expect(await bodyOf(alex, "GET", later)).toEqual({ availableTotes: 100 });
+    await call(admin, "PATCH", `/api/orders/${id}`, { action: "advance" });
+    expect(await bodyOf(alex, "GET", later)).toEqual({ availableTotes: 65 });
+    await call(admin, "PATCH", `/api/orders/${id}`, { action: "advance" });
+    expect(await bodyOf(alex, "GET", later)).toEqual({ availableTotes: 100 });
   });
 
   test("validates input", async () => {
