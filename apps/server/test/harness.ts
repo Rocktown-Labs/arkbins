@@ -9,6 +9,7 @@ import type { OrdersEnv } from "../src/orders";
 export type User = OrdersEnv["Variables"]["user"];
 const MIGRATIONS = [
   "001_orders.sql",
+  "002_auth.sql",
   "003_orders.sql",
   "004_orders_production.sql",
 ];

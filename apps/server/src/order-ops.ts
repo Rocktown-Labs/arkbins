@@ -5,7 +5,8 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { MAX_RENTAL_DAYS, today } from "./order-policy";
 
 export const SHORTFALL_REPORTER = "system";
-export const SHORTFALL_KEY = "pickup-shortfall";
+// One system issue per order: the key embeds the order id. ":" never matches a client key.
+export const SHORTFALL_KEY = "pickup-shortfall:";
 const OPEN_ISSUE_ALERT_HOURS = 48;
 const HEALTH_HORIZON_DAYS = 90;
 
@@ -23,7 +24,7 @@ const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
  SELECT o.start_date,o.end_date,o.status,o.totes-o.returned_totes,o.dollies-o.returned_dollies,0 FROM rental_orders o
  WHERE o.status='picked_up' AND (o.returned_totes<o.totes OR o.returned_dollies<o.dollies)
  AND EXISTS (SELECT 1 FROM rental_order_issues i WHERE i.order_id=o.id AND i.reporter_id='${SHORTFALL_REPORTER}'
- AND i.idempotency_key='${SHORTFALL_KEY}' AND i.status='open')
+ AND i.idempotency_key='${SHORTFALL_KEY}'||o.id AND i.status='open')
 ), used AS (
  SELECT day,SUM(totes) t,SUM(dollies) d,SUM(donation_totes) n FROM days JOIN live
  ON start_date<=day AND (end_date>day OR status IN ('delivered','picked_up')) GROUP BY day
@@ -143,7 +144,7 @@ const healthRows = async (db: D1Database, day: string) => {
         .first<{ n: number; oldest: string | null }>(),
       db
         .prepare(
-          `SELECT COUNT(*) AS n FROM rental_order_issues WHERE status='open' AND reporter_id=?1 AND idempotency_key=?2`
+          `SELECT COUNT(*) AS n FROM rental_order_issues WHERE status='open' AND reporter_id=?1 AND idempotency_key LIKE ?2||'%'`
         )
         .bind(SHORTFALL_REPORTER, SHORTFALL_KEY)
         .first<{ n: number }>(),
@@ -260,9 +261,9 @@ const alertsFor = (s: {
 export const shortfallIssueSql = `INSERT INTO rental_order_issues(id,order_id,reporter_id,category,description,idempotency_key,updated_by,request_id)
  SELECT lower(hex(randomblob(16))),o.id,'${SHORTFALL_REPORTER}','missing_tote',
  'Pickup shortfall: '||o.returned_totes||' of '||o.totes||' totes, '||o.returned_dollies||' of '||o.dollies||' dollies returned',
- '${SHORTFALL_KEY}',?2,?3 FROM rental_orders o
+ '${SHORTFALL_KEY}'||o.id,?2,?3 FROM rental_orders o
  WHERE o.status='picked_up' AND (o.returned_totes<o.totes OR o.returned_dollies<o.dollies) AND (?1 IS NULL OR o.id=?1)
- AND NOT EXISTS (SELECT 1 FROM rental_order_issues i WHERE i.order_id=o.id AND i.reporter_id='${SHORTFALL_REPORTER}' AND i.idempotency_key='${SHORTFALL_KEY}')
+ AND NOT EXISTS (SELECT 1 FROM rental_order_issues i WHERE i.order_id=o.id AND i.reporter_id='${SHORTFALL_REPORTER}' AND i.idempotency_key='${SHORTFALL_KEY}'||o.id)
  ON CONFLICT DO NOTHING`;
 
 export const reconcile = async (

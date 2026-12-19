@@ -332,6 +332,24 @@ describe("fulfillment and cancellation", () => {
     });
     expect(await totesFree(future(40))).toBe(100);
   });
+
+  test("every short return gets its own issue", async () => {
+    const orders = [
+      await bookOrder(alex, { weeks: 1 }),
+      await bookOrder(sam, { weeks: 1 }),
+    ];
+    for (const { id } of orders) {
+      // oxlint-disable-next-line no-await-in-loop
+      await advance(id, "booked");
+      // oxlint-disable-next-line no-await-in-loop
+      await advance(id, "delivered", { returnedTotes: 33 });
+    }
+    const open = await bodyOf<Issue[]>(admin, "GET", "/api/issues?status=open");
+    expect(open.map((i) => i.orderId).toSorted()).toEqual(
+      orders.map((o) => o.id).toSorted()
+    );
+    expect(await totesFree(future(40))).toBe(96);
+  });
 });
 
 describe("issues", () => {
