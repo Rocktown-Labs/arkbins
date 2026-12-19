@@ -644,7 +644,6 @@ export function BookingWizard({
           >
             ← Return to ArkBins order
           </button>
-          <span className="stripe-test-pill">STRIPE CHECKOUT · DEMO</span>
         </div>
 
         <div className="stripe-checkout-grid">
@@ -773,7 +772,7 @@ export function BookingWizard({
                 <input
                   type="text"
                   defaultValue="4242 •••• •••• 4242"
-                  aria-label="Test card number"
+                  aria-label="Card number"
                   readOnly
                 />
                 <div className="stripe-card-split">
@@ -808,7 +807,7 @@ export function BookingWizard({
             </button>
 
             <p className="stripe-powered-note">
-              Powered by <strong>stripe</strong> · Simulated checkout in demo mode
+              Powered by <strong>stripe</strong>
             </p>
           </div>
         </div>

@@ -18,7 +18,6 @@ import {
   saveAdminState,
   saveScanDraft,
   setActiveOperatorInState,
-  setDemoToolsEnabledInState,
   type AdminBinKind,
   type AdminState,
 } from '../../lib/admin-store'
@@ -478,8 +477,6 @@ function AdminOrderScanPage() {
       staff={state.staff}
       activeOperator={activeOperator}
       onSwitchOperator={(staffId) => setState((prev) => setActiveOperatorInState(prev, staffId))}
-      demoToolsEnabled={state.demoToolsEnabled}
-      onToggleDemoTools={(enabled) => setState((prev) => setDemoToolsEnabledInState(prev, enabled))}
       primaryScanOrderRef={order?.reference}
     >
       {!order ? (
@@ -853,7 +850,7 @@ function AdminOrderScanPage() {
                         className="quick-beep-btn"
                         onClick={handleAttachDemoPhoto}
                       >
-                        Demo Porch Photo
+                        Attach porch photo
                       </button>
                     )}
                     {proofPhoto && (

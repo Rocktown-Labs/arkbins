@@ -10024,13 +10024,6 @@ html {
   color: #702500;
   padding: 1rem;
 }
-.rentals small {
-  background: #ffddae;
-  color: #16332c;
-  padding: 0.75rem;
-  border-radius: 0.75rem;
-}
-
 @media (max-width: 768px) {
   .nav-inner,
   .nav-cta-wrap {

@@ -38,12 +38,12 @@ export function FamilyAppShowcase() {
 
           <div className="app-showcase-actions">
             <Link to="/dashboard" search={{ tab: 'overview' }} className="btn btn-outline-clean">
-              Preview QR bin tracking →
+              See QR bin tracking →
             </Link>
           </div>
         </div>
 
-        <div className="app-preview-panel" aria-label="Interactive ArkBins QR Bin Tracking Preview">
+        <div className="app-preview-panel" aria-label="Interactive ArkBins QR bin tracking">
           <div className="app-preview-top">
             <div>
               <strong>The Carter Family Move</strong>
@@ -54,7 +54,7 @@ export function FamilyAppShowcase() {
             </Link>
           </div>
 
-          <div className="member-filter-row" role="tablist" aria-label="Filter preview by family member">
+          <div className="member-filter-row" role="tablist" aria-label="Filter by family member">
             <button
               type="button"
               role="tab"

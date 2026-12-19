@@ -30,7 +30,6 @@ import {
   parseScannedCode,
   saveAdminState,
   setActiveOperatorInState,
-  setDemoToolsEnabledInState,
   type AdminBinKind,
   type AdminBinStatus,
   type AdminOrderStatus,
@@ -465,10 +464,6 @@ function AdminDashboardPage() {
         const member = getStaffMember(state, staffId)
         if (member) showToast(`Switched view to ${member.name} (${member.role}).`)
       }}
-      demoToolsEnabled={state.demoToolsEnabled}
-      onToggleDemoTools={(enabled) =>
-        setState((prev) => setDemoToolsEnabledInState(prev, enabled))
-      }
       primaryScanOrderRef={primaryScanOrderRef}
     >
       {effectiveTab === 'overview' && (
@@ -567,7 +562,7 @@ function AdminDashboardPage() {
                       void navigate({ to: '/admin/bins/$binId', params: { binId: 'BIN-042' } })
                     }
                   >
-                    Demo: BIN-042
+                    Open BIN-042
                   </button>
                 )}
               </form>
@@ -915,7 +910,7 @@ function AdminDashboardPage() {
                         className={`btn btn-sm ${isCurrent ? 'btn-primary' : 'btn-outline-clean'}`}
                         onClick={() => {
                           setState((prev) => setActiveOperatorInState(prev, member.id))
-                          showToast(`Previewing app as ${member.name}.`)
+                          showToast(`Viewing app as ${member.name}.`)
                         }}
                       >
                         {isCurrent ? 'Active' : 'View As'}
@@ -1430,7 +1425,7 @@ function AdminDashboardPage() {
                           type="button"
                           className="sticker-preview-trigger"
                           onClick={() => setPreviewStickerCode(bin.code)}
-                          title={`Preview full printable sticker for ${bin.code}`}
+                          title={`View full printable sticker for ${bin.code}`}
                         >
                           <QrStickerPreview
                             code={bin.code}
@@ -1806,7 +1801,7 @@ function AdminDashboardPage() {
                 className="btn btn-outline-clean"
                 onClick={() => setPreviewStickerCode(null)}
               >
-                Simulate QR Scan →
+                Open QR scan page →
               </Link>
               <Link
                 to="/admin/bins/$binId"

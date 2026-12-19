@@ -14,7 +14,6 @@ import {
   loadAdminState,
   saveAdminState,
   setActiveOperatorInState,
-  setDemoToolsEnabledInState,
   type AdminOrder,
   type AdminState,
 } from '../../lib/admin-store'
@@ -191,8 +190,6 @@ function AdminOrderDetailPage() {
       staff={state.staff}
       activeOperator={activeOperator}
       onSwitchOperator={(staffId) => setState((prev) => setActiveOperatorInState(prev, staffId))}
-      demoToolsEnabled={state.demoToolsEnabled}
-      onToggleDemoTools={(enabled) => setState((prev) => setDemoToolsEnabledInState(prev, enabled))}
       primaryScanOrderRef={order?.status !== 'returned' ? order?.reference : null}
     >
       {!order ? (
