@@ -1,7 +1,7 @@
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
@@ -179,6 +179,7 @@ const Booking = () => {
   const [free, setFree] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   useEffect(() => {
     api.catalog
       .$get()
@@ -229,22 +230,53 @@ const Booking = () => {
     setBusy(true);
     const data = new FormData(e.currentTarget);
     const field = (key: string) => String(data.get(key)).trim();
+    const json = {
+      kit,
+      weeks,
+      city,
+      startDate: date,
+      deliveryWindow: field("window") as Order["deliveryWindow"],
+      contactPhone: field("phone"),
+      deliveryAddress: field("address"),
+      pickupAddress: field("pickup") || undefined,
+      notes: field("notes") || undefined,
+    };
+    const fingerprint = JSON.stringify(json);
+    const previous = bookingKey.current;
+    const attempt =
+      previous && previous.fingerprint === fingerprint
+        ? previous
+        : { fingerprint, key: crypto.randomUUID() };
+    bookingKey.current = attempt;
     try {
-      const response = await api.orders.$post({
-        json: {
-          kit,
-          weeks,
-          city,
-          startDate: date,
-          deliveryWindow: field("window") as Order["deliveryWindow"],
-          contactPhone: field("phone"),
-          deliveryAddress: field("address"),
-          pickupAddress: field("pickup") || undefined,
-          notes: field("notes") || undefined,
-        },
-      });
-      if (response.status === 201) {
+      const response = await api.orders.$post(
+        { json },
+        { headers: { "Idempotency-Key": attempt.key } }
+      );
+      if (response.status === 201 || response.status === 200) {
+        bookingKey.current = null;
         location.assign("/dashboard");
+        return;
+      }
+      if (response.status === 422) {
+        bookingKey.current = null;
+        setError(
+          "This booking was already sent with other details. Refresh and try again."
+        );
+        setBusy(false);
+        return;
+      }
+      if (response.status === 409) {
+        const body: unknown = await response.json().catch(() => null);
+        const reason =
+          typeof body === "object" &&
+          body !== null &&
+          "error" in body &&
+          typeof body.error === "string"
+            ? body.error
+            : message(409);
+        setError(reason);
+        setBusy(false);
         return;
       }
       setError(message(response.status));
@@ -337,8 +369,8 @@ const Booking = () => {
               name="phone"
               required
               type="tel"
-              pattern="[0-9]{7,15}"
-              placeholder="Digits only"
+              pattern="\+?[0-9\s\(\)\.\-]{7,20}"
+              placeholder="e.g. 501-555-0100"
             />
           </label>
           <label>
