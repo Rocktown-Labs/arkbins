@@ -417,6 +417,9 @@ const deliveryOpensOn = (order: Order) =>
   order.status === "booked" && order.startDate > chicagoToday()
     ? order.startDate
     : null;
+// Delivered but not picked up after the return date (Chicago time).
+const isOverdue = (order: Order) =>
+  order.status === "delivered" && order.endDate < chicagoToday();
 const nextStep = (order: Order) => {
   if (order.status === "booked") {
     return { expectedStatus: "booked", label: "Mark delivered" } as const;
@@ -725,12 +728,20 @@ const OrderCard = ({
 }) => {
   const step = admin ? nextStep(o) : null;
   const opensOn = deliveryOpensOn(o);
+  const overdue = isOverdue(o);
   const mine = issues.filter((i) => i.orderId === o.id);
   return (
     <article id={`order-${o.id}`}>
       <h2>
         {o.totes} totes · {humanize(o.status)}
+        {overdue && <span> · Overdue</span>}
       </h2>
+      {overdue && (
+        <p role="note">
+          Overdue: return date {o.endDate} has passed and the totes are not
+          picked up yet.
+        </p>
+      )}
       <p>
         <small>Order {o.id}</small>
       </p>
