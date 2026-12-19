@@ -2,8 +2,10 @@
 // 200 orders, about 70% good and 30% problem orders, to see how the admin views cope.
 // Good: bookings, deliveries, full pickups. Problem: short returns, cancel after delivery,
 // capacity conflicts on one date, duplicate-key replays, missing address.
-// Delivered orders hold totes until pickup, so the run raises the preview fleet for its
-// duration; every order gets its own 15-day slot far in the future. The run leaves its orders
+// The server refuses "delivered" before the start date, so every order that gets delivered
+// starts today (server time, America/Chicago). Those overlap, and delivered orders hold totes
+// until pickup, so the run raises the preview fleet for its duration. Other orders get their
+// own 15-day slot far in the future. The run leaves its orders
 // in place for admin screenshots. `--cleanup <report.json>` picks up delivered orders, cancels
 // booked ones, resolves the run's shortfall issues and restores the fleet.
 // Usage: bun test/preview.hunch.ts <server> <web-origin> <out.json> [--cleanup <report.json>]
@@ -258,13 +260,21 @@ const plan = counts.flatMap(([kind, n]) =>
 if (plan.length !== MAX_ORDERS) {
   throw new Error(`Plan has ${plan.length} orders, cap is ${MAX_ORDERS}`);
 }
-// Orders left delivered keep their totes until pickup, so they use the 1br kit (20 totes, 1 dolly).
-const HELD = counts
-  .filter(
-    ([kind]) =>
-      kind === "good:delivered" || kind === "problem:cancel_after_delivery"
-  )
-  .reduce((sum, [, n]) => sum + n, 0);
+const serverToday = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "America/Chicago",
+}).format(new Date());
+const DELIVERED_KINDS = new Set<Kind>([
+  "good:delivered",
+  "good:picked_up",
+  "problem:short_return",
+  "problem:cancel_after_delivery",
+]);
+const KIT_UNITS: Record<string, { totes: number; dollies: number }> = {
+  "1br": { totes: 20, dollies: 1 },
+  "2br": { totes: 35, dollies: 1 },
+  "3br": { totes: 55, dollies: 2 },
+  "4br": { totes: 75, dollies: 2 },
+};
 const HOT_HEADROOM_TOTES = 160;
 const rush = plan
   .filter((kind) => kind !== "problem:capacity_conflict")
@@ -366,7 +376,11 @@ const fulfil = async (kind: Kind, slot: number, id: string, o: Outcome) => {
 const runOne = async ({ kind, slot }: { kind: Kind; slot: number }) => {
   const o: Outcome = { kind, steps: {}, outcome: "" };
   outcomes.push(o);
-  const body = booking(slot, kitFor(kind, slot));
+  const body = booking(
+    slot,
+    kitFor(kind, slot),
+    DELIVERED_KINDS.has(kind) ? serverToday : slotDate(slot)
+  );
   if (kind === "problem:missing_address") {
     const r = await create(
       "POST /orders (no address)",
@@ -419,6 +433,26 @@ const runHot = async (i: number) => {
   }
 };
 
+// Every order that gets delivered starts today, so all of them can be out at once.
+// Orders still out after the rush (delivered, or cancel refused) keep holding their kit.
+const STILL_OUT = new Set<Kind>([
+  "good:delivered",
+  "problem:cancel_after_delivery",
+]);
+const todayNeeds = { totes: 0, dollies: 0 };
+const stillOut = { totes: 0, dollies: 0 };
+for (const { kind, slot } of rush) {
+  if (DELIVERED_KINDS.has(kind)) {
+    const units = KIT_UNITS[kitFor(kind, slot)];
+    todayNeeds.totes += units.totes;
+    todayNeeds.dollies += units.dollies;
+    if (STILL_OUT.has(kind)) {
+      stillOut.totes += units.totes;
+      stillOut.dollies += units.dollies;
+    }
+  }
+}
+
 const report: Record<string, unknown> = {
   target: server,
   runId,
@@ -432,14 +466,21 @@ try {
   const healthBefore = await call(admin, "GET", "/api/admin/health", "health");
   report.healthBefore = healthBefore.body;
   const fleetDuringRun = {
-    tote: fleetBefore.tote + HELD * 20 + HOT_HEADROOM_TOTES,
-    dolly: fleetBefore.dolly + HELD + 4,
+    tote: fleetBefore.tote + todayNeeds.totes + HOT_HEADROOM_TOTES,
+    dolly: fleetBefore.dolly + todayNeeds.dollies + 4,
   };
   report.fleetDuringRun = fleetDuringRun;
   await setTotal(admin, "tote", fleetDuringRun.tote);
   await setTotal(admin, "dolly", fleetDuringRun.dolly);
   const t0 = performance.now();
   await pool(rush, runOne);
+  // Same headroom for the hot slot as the earlier runs, so the capacity conflict stays real.
+  await setTotal(
+    admin,
+    "tote",
+    fleetBefore.tote + stillOut.totes + HOT_HEADROOM_TOTES
+  );
+  await setTotal(admin, "dolly", fleetBefore.dolly + stillOut.dollies + 4);
   await pool(
     Array.from({ length: 20 }, (_, i) => i),
     runHot
