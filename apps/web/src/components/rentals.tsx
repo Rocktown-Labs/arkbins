@@ -461,6 +461,70 @@ const failureMessage = async (response: Response) => {
   return typeof text === "string" ? text : message(409);
 };
 
+const lateDaysFor = (order: Order) =>
+  Math.round(
+    (Date.parse(chicagoToday()) - Date.parse(order.endDate)) / 86_400_000
+  );
+// Late pickup: the admin says who caused it. Only 'customer' adds the extra-week price
+// per started week late; the server computes and records the fee.
+const LatePickup = ({
+  order,
+  busy,
+  change,
+}: {
+  order: Order;
+  busy: boolean;
+  change: (send: () => Promise<Response>) => Promise<void>;
+}) => {
+  // Charging is a second click: a misclick on the fee button bills the customer.
+  const [confirming, setConfirming] = useState(false);
+  const send = (lateReason: NonNullable<Order["lateReason"]>) =>
+    change(() =>
+      api.orders[":id"].$patch({
+        param: { id: order.id },
+        json: { action: "advance", expectedStatus: "delivered", lateReason },
+      })
+    );
+  // The day count is a hint from this page's clock; the server sets the recorded fee.
+  return (
+    <fieldset>
+      <legend>
+        Mark picked up · about {lateDaysFor(order)} day(s) late. Who caused the
+        delay?
+      </legend>
+      {confirming ? (
+        <>
+          <button
+            disabled={busy}
+            type="button"
+            onClick={() => send("customer")}
+          >
+            Confirm late fee (one extra week per started week late)
+          </button>
+          <button
+            disabled={busy}
+            type="button"
+            onClick={() => setConfirming(false)}
+          >
+            Back
+          </button>
+        </>
+      ) : (
+        <button
+          disabled={busy}
+          type="button"
+          onClick={() => setConfirming(true)}
+        >
+          Customer wasn&rsquo;t ready · charge a late fee
+        </button>
+      )}
+      <button disabled={busy} type="button" onClick={() => send("arkbins")}>
+        We were late · no fee
+      </button>
+    </fieldset>
+  );
+};
+
 const IssueQueue = () => {
   const [status, setStatus] = useState("open");
   const [category, setCategory] = useState("");
@@ -766,7 +830,16 @@ const OrderCard = ({
         </strong>{" "}
         · Unpaid
       </p>
-      {step && (
+      {o.lateDays !== null && (
+        <p role="note">
+          Picked up {o.lateDays} day(s) late ·{" "}
+          {o.lateReason === "customer" &&
+            `customer wasn't ready · late fee ${money(o.lateFeeCents)} before tax (included above)`}
+          {o.lateReason === "arkbins" && "ArkBins was late · no fee"}
+        </p>
+      )}
+      {step && overdue && <LatePickup busy={busy} change={change} order={o} />}
+      {step && !overdue && (
         <button
           disabled={busy || opensOn !== null}
           type="button"

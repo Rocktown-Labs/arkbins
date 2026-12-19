@@ -58,6 +58,11 @@ const auth = (e: Bindings) => {
       },
     },
     emailAndPassword: { enabled: true, minPasswordLength: 12 },
+    // Encrypted session copy in a cookie: most API calls skip the D1 session read (Finding 8).
+    // Trade-off: a session revoked elsewhere keeps working for up to 5 minutes.
+    session: {
+      cookieCache: { enabled: true, maxAge: 5 * 60, strategy: "jwe" },
+    },
     socialProviders: google(e),
     account: { accountLinking: { enabled: false } },
     databaseHooks: {
@@ -178,9 +183,17 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   })
   .use("/api/*", async (c, proceed) => {
     // Session reads hit D1 on every API call, so they get the same bounded retry as order reads.
-    const session = await withRetry(() =>
-      auth(c.env).api.getSession({ headers: c.req.raw.headers })
+    // returnHeaders: the refreshed cache cookie must reach the browser, or every call after
+    // the first 5 minutes falls back to D1.
+    const { headers, response: session } = await withRetry(() =>
+      auth(c.env).api.getSession({
+        headers: c.req.raw.headers,
+        returnHeaders: true,
+      })
     );
+    for (const cookie of headers.getSetCookie()) {
+      c.header("Set-Cookie", cookie, { append: true });
+    }
     if (!session) {
       return c.json({ error: "Sign in required" }, 401);
     }

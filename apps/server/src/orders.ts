@@ -32,6 +32,8 @@ import {
   issueInput,
   issueListQuery,
   kits,
+  lateDays,
+  lateFee,
   orderAction,
   orderInput,
   orderListQuery,
@@ -41,7 +43,12 @@ import {
   today,
   windows,
 } from "./order-policy";
-import type { issueCategories, OrderStatus, Role } from "./order-policy";
+import type {
+  issueCategories,
+  LateReason,
+  OrderStatus,
+  Role,
+} from "./order-policy";
 
 export { reconcile } from "./order-ops";
 
@@ -71,6 +78,9 @@ export type Order = Omit<Quote, "city"> & {
   returnedDollies: number | null;
   cancelledAt: string | null;
   cancelReason: string | null;
+  lateDays: number | null;
+  lateReason: LateReason | null;
+  lateFeeCents: number;
   createdAt: string;
   updatedAt: string;
 };
@@ -114,7 +124,7 @@ start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,de
 pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,returned_totes AS returnedTotes,
 returned_dollies AS returnedDollies,cancelled_at AS cancelledAt,cancel_reason AS cancelReason,
-created_at AS createdAt,updated_at AS updatedAt`;
+late_days AS lateDays,late_reason AS lateReason,late_fee_cents AS lateFeeCents,created_at AS createdAt,updated_at AS updatedAt`;
 const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,bin_code AS binCode,description,status,
 resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -154,6 +164,12 @@ const shortage = (
   }
   return "Insufficient donation totes";
 };
+
+// One active booking per customer, start date and delivery address. A reload or a second tab
+// sends a new Idempotency-Key, so the key alone can't catch it. Arguments are SQL placeholders.
+const duplicateWhere = (start: string, userId: string, address: string) =>
+  `d.user_id=${userId} AND d.start_date=${start} AND d.status IN ('booked','delivered')
+ AND lower(trim(d.delivery_address))=lower(trim(${address}))`;
 
 const capacity = (db: D1Database, start: string, days: number) =>
   db.prepare(capacitySql).bind(start, days).first<Capacity>();
@@ -199,6 +215,58 @@ type Advance = Extract<z.infer<typeof orderAction>, { action: "advance" }>;
 type Cancel = Extract<z.infer<typeof orderAction>, { action: "cancel" }>;
 type ReadOrder = () => Promise<Order | null>;
 
+const returnError = (row: Order, b: Advance, pickingUp: boolean) => {
+  const returning =
+    b.returnedTotes !== undefined || b.returnedDollies !== undefined;
+  if (returning && !pickingUp) {
+    return "Returned counts apply only at pickup";
+  }
+  if (
+    (b.returnedTotes ?? 0) > row.totes ||
+    (b.returnedDollies ?? 0) > row.dollies
+  ) {
+    return "Returned more than the order holds";
+  }
+  return null;
+};
+const noLateCharge = {
+  days: null,
+  reason: null,
+  feeCents: 0,
+  taxCents: null,
+} as const;
+// A pickup after the return date must say who caused the delay; only 'customer' adds a fee.
+const latePickup = (row: Order, b: Advance, pickingUp: boolean) => {
+  const days = pickingUp ? lateDays(row.endDate, today()) : 0;
+  if (b.lateReason && days === 0) {
+    return {
+      error: { error: "lateReason applies only to late pickups" },
+      status: 400,
+    } as const;
+  }
+  if (!b.lateReason || days === 0) {
+    if (days > 0) {
+      return {
+        error: {
+          error: `Pickup is ${days} day(s) past the return date (${row.endDate}). Say whether the customer wasn't ready or ArkBins was late.`,
+          code: "late_reason_required",
+          lateDays: days,
+        },
+        status: 409,
+      } as const;
+    }
+    return { charge: noLateCharge };
+  }
+  const fee = lateFee({
+    kit: row.kit,
+    weeks: row.weeks,
+    days,
+    reason: b.lateReason,
+    taxRateBps: row.taxRateBps,
+  });
+  return { charge: { days, reason: b.lateReason, ...fee } };
+};
+
 // Fulfillment step. The status change and the shortfall issue commit together; audit rows come from triggers.
 const advanceOrder = async (
   c: OrderCtx,
@@ -221,23 +289,25 @@ const advanceOrder = async (
       409
     );
   }
-  const returning =
-    b.returnedTotes !== undefined || b.returnedDollies !== undefined;
-  if (returning && target !== "picked_up") {
-    return c.json({ error: "Returned counts apply only at pickup" }, 400);
+  const badReturn = returnError(row, b, target === "picked_up");
+  if (badReturn) {
+    return c.json({ error: badReturn }, 400);
   }
-  if (
-    (b.returnedTotes ?? 0) > row.totes ||
-    (b.returnedDollies ?? 0) > row.dollies
-  ) {
-    return c.json({ error: "Returned more than the order holds" }, 400);
+  const late = latePickup(row, b, target === "picked_up");
+  if ("error" in late) {
+    return c.json(late.error, late.status);
   }
   const [updated] = await withRetry(() =>
     c.env.DB.batch([
       c.env.DB.prepare(
         `UPDATE rental_orders SET status=?1,updated_at=${now},updated_by=?2,request_id=?3,
  returned_totes=CASE WHEN ?1='picked_up' THEN COALESCE(?4,totes) ELSE returned_totes END,
- returned_dollies=CASE WHEN ?1='picked_up' THEN COALESCE(?5,dollies) ELSE returned_dollies END
+ returned_dollies=CASE WHEN ?1='picked_up' THEN COALESCE(?5,dollies) ELSE returned_dollies END,
+ late_days=CASE WHEN ?1='picked_up' THEN ?8 ELSE late_days END,
+ late_reason=CASE WHEN ?1='picked_up' THEN ?9 ELSE late_reason END,
+ late_fee_cents=CASE WHEN ?1='picked_up' THEN ?10 ELSE late_fee_cents END,subtotal_cents=subtotal_cents+?10,
+ tax_cents=CASE WHEN tax_cents IS NULL OR ?11 IS NULL THEN tax_cents ELSE tax_cents+?11 END,
+ total_cents=CASE WHEN total_cents IS NULL OR ?11 IS NULL THEN total_cents ELSE total_cents+?10+?11 END
  WHERE id=?6 AND status=?7 RETURNING ${columns}`
       ).bind(
         target ?? null,
@@ -246,7 +316,11 @@ const advanceOrder = async (
         b.returnedTotes ?? null,
         b.returnedDollies ?? null,
         id,
-        b.expectedStatus
+        b.expectedStatus,
+        late.charge.days,
+        late.charge.reason,
+        late.charge.feeCents,
+        late.charge.taxCents
       ),
       c.env.DB.prepare(shortfallIssueSql).bind(id, user.id, requestId ?? null),
     ])
@@ -263,6 +337,9 @@ const advanceOrder = async (
         order.returnedDollies === null
           ? 0
           : order.dollies - order.returnedDollies,
+      lateDays: order.lateDays,
+      lateReason: order.lateReason,
+      lateFeeCents: order.lateFeeCents,
     });
     return c.json(order, 200);
   }
@@ -481,7 +558,8 @@ export const orders = new Hono<OrdersEnv>()
  idempotency_key,request_hash,updated_by,request_id)
  SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?4,?22
  FROM (${capacitySql}) cap WHERE ?8<=cap.freeTotes AND ?9<=cap.freeDollies
- AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=1) RETURNING ${columns}`
+ AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=1)
+ AND NOT EXISTS (SELECT 1 FROM rental_orders d WHERE ${duplicateWhere("?1", "?4", "?12")}) RETURNING ${columns}`
               )
                 .bind(
                   b.startDate,
@@ -546,6 +624,28 @@ export const orders = new Hono<OrdersEnv>()
           );
         }
         default: {
+          const duplicate = await withRetry(() =>
+            c.env.DB.prepare(
+              `SELECT d.id FROM rental_orders d WHERE ${duplicateWhere("?1", "?2", "?3")}`
+            )
+              .bind(b.startDate, user.id, b.deliveryAddress)
+              .first<string>("id")
+          );
+          if (duplicate) {
+            logEvent("order.rejected", requestId, {
+              reason: "duplicate",
+              orderId: duplicate,
+              ...timing,
+            });
+            return c.json(
+              {
+                error: `You already have a booking for this address starting ${b.startDate}. Cancel it from your orders while it is still booked, or contact ArkBins to change it.`,
+                code: "duplicate_booking",
+                orderId: duplicate,
+              },
+              409
+            );
+          }
           const free = await withRetry(() =>
             capacity(c.env.DB, b.startDate, b.weeks * 7)
           );
