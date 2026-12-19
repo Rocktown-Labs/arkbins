@@ -1,79 +1,36 @@
-// Runs with `bun test test/` against bun:sqlite through a small D1 shim (not workerd D1).
-import { Database } from "bun:sqlite";
-import { beforeEach, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+// Runs with `bun test test/` against workerd + local D1 through Miniflare (test/harness.ts).
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  test,
+} from "bun:test";
 
-import { Hono } from "hono";
+import type { AuditEvent, Issue, Order } from "../src/orders";
+import { admin, customer, future, startWorker } from "./harness";
 
-import { orders } from "../src/orders";
-import type { Issue, Order, OrdersEnv } from "../src/orders";
-import { d1 } from "./d1-shim";
+const alex = customer("u-alex");
+const sam = customer("u-sam");
 
-const MIGRATION = new URL(
-  "../../../packages/infra/migrations/003_orders.sql",
-  import.meta.url
-);
-const DAY_MS = 86_400_000;
-
-type User = OrdersEnv["Variables"]["user"];
-const alex: User = {
-  email: "alex@example.test",
-  id: "u-alex",
-  name: "Alex",
-  role: "customer",
+let worker: Awaited<ReturnType<typeof startWorker>>;
+let keyCount = 0;
+const newKey = () => {
+  keyCount += 1;
+  return `test-key-${keyCount}-${crypto.randomUUID()}`;
 };
-const sam: User = {
-  email: "sam@example.test",
-  id: "u-sam",
-  name: "Sam",
-  role: "customer",
-};
-const admin: User = {
-  email: "ops@example.test",
-  id: "u-admin",
-  name: "Ops",
-  role: "admin",
-};
-
-let env: { DB: unknown; ORIGIN: string };
-
-const call = async (
-  user: User | undefined,
-  method: string,
-  path: string,
-  body?: unknown
-) => {
-  const app = new Hono<OrdersEnv>()
-    .use("*", async (c, n) => {
-      if (user) {
-        c.set("user", user);
-      }
-      await n();
-    })
-    .route("/api", orders);
-  const res = await app.request(
-    path,
-    {
-      body: body === undefined ? undefined : JSON.stringify(body),
-      headers: { "Content-Type": "application/json" },
-      method,
-    },
-    env
-  );
-  const json = (await res.json()) as unknown;
-  return { body: json, status: res.status };
-};
-const statusOf = async (...args: Parameters<typeof call>) => {
+const call = (...args: Parameters<typeof worker.request>) =>
+  worker.request(...args);
+const statusOf = async (...args: Parameters<typeof worker.request>) => {
   const { status } = await call(...args);
   return status;
 };
-const bodyOf = async <T>(...args: Parameters<typeof call>) => {
+const bodyOf = async <T>(...args: Parameters<typeof worker.request>) => {
   const { body } = await call(...args);
   return body as T;
 };
 
-const future = (days: number) =>
-  new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
 const booking = (over: Record<string, unknown> = {}) => ({
   city: "Searcy",
   contactPhone: "501-555-0100",
@@ -84,11 +41,51 @@ const booking = (over: Record<string, unknown> = {}) => ({
   weeks: 2,
   ...over,
 });
+const book = (
+  user = alex,
+  over: Record<string, unknown> = {},
+  key = newKey()
+) =>
+  call(user, "POST", "/api/orders", booking(over), { "Idempotency-Key": key });
+const bookStatus = async (...args: Parameters<typeof book>) => {
+  const { status } = await book(...args);
+  return status;
+};
+const bookOrder = async (user = alex, over: Record<string, unknown> = {}) => {
+  const { body } = await book(user, over);
+  return body as Order;
+};
+const advance = (id: string, expectedStatus: string, extra = {}) =>
+  call(admin, "PATCH", `/api/orders/${id}`, {
+    action: "advance",
+    expectedStatus,
+    ...extra,
+  });
+const advanceStatus = async (...args: Parameters<typeof advance>) => {
+  const { status } = await advance(...args);
+  return status;
+};
+const advanceBody = async (...args: Parameters<typeof advance>) => {
+  const { body } = await advance(...args);
+  return body;
+};
+const totesFree = async (start: string, weeks = 1) => {
+  const body = await bodyOf<{ availableTotes: number }>(
+    alex,
+    "GET",
+    `/api/availability?start=${start}&weeks=${weeks}`
+  );
+  return body.availableTotes;
+};
 
-beforeEach(() => {
-  const db = new Database(":memory:");
-  db.exec(readFileSync(MIGRATION, "utf-8"));
-  env = { DB: d1(db), ORIGIN: "http://localhost:3001" };
+beforeAll(async () => {
+  worker = await startWorker();
+});
+beforeEach(async () => {
+  await worker.reset();
+});
+afterAll(async () => {
+  await worker.dispose();
 });
 
 describe("orders", () => {
@@ -118,45 +115,52 @@ describe("orders", () => {
     ).toMatchObject({ subtotalCents: 6900, taxCents: null, totalCents: null });
   });
 
-  test("books, scopes by owner, and enforces fleet capacity", async () => {
-    const created = await call(alex, "POST", "/api/orders", booking());
+  test("books, scopes by owner, and enforces shared tote capacity", async () => {
+    const created = await book();
     expect(created.status).toBe(201);
     const order = created.body as Order;
     expect(order).toMatchObject({ endDate: future(17), status: "booked" });
     // 35 + 55 = 90 of 100 totes; another 35 overlapping must fail.
-    expect(
-      await statusOf(sam, "POST", "/api/orders", booking({ kit: "3br" }))
-    ).toBe(201);
-    expect(await statusOf(sam, "POST", "/api/orders", booking())).toBe(409);
-    expect(
-      await statusOf(
-        sam,
-        "POST",
-        "/api/orders",
-        booking({ startDate: future(30) })
-      )
-    ).toBe(201);
+    expect(await bookStatus(sam, { kit: "3br" })).toBe(201);
+    const full = await book(sam);
+    expect(full.status).toBe(409);
+    expect(full.body).toMatchObject({
+      availableTotes: 10,
+      error: "Insufficient totes",
+    });
+    expect(await bookStatus(sam, { startDate: future(30) })).toBe(201);
     expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(1);
     expect(await bodyOf<Order[]>(admin, "GET", "/api/orders")).toHaveLength(3);
+    expect(
+      await bodyOf<Order[]>(admin, "GET", "/api/orders?limit=2")
+    ).toHaveLength(2);
     expect(await statusOf(sam, "GET", `/api/orders/${order.id}`)).toBe(404);
     expect(
       await bodyOf(alex, "GET", `/api/availability?start=${future(3)}&weeks=1`)
-    ).toEqual({ availableTotes: 10 });
+    ).toEqual({
+      availableDollies: 9,
+      availableDonationTotes: null,
+      availableTotes: 10,
+    });
   });
 
-  test("delivered totes stay out until picked up, even when overdue", async () => {
-    const { id } = await bodyOf<Order>(
-      alex,
-      "POST",
-      "/api/orders",
-      booking({ weeks: 1 })
+  test("concurrent bookings never oversell the last totes", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 20 }, (_, i) => book(customer(`u-burst-${i}`)))
     );
-    const later = `/api/availability?start=${future(20)}&weeks=1`;
-    expect(await bodyOf(alex, "GET", later)).toEqual({ availableTotes: 100 });
-    await call(admin, "PATCH", `/api/orders/${id}`, { action: "advance" });
-    expect(await bodyOf(alex, "GET", later)).toEqual({ availableTotes: 65 });
-    await call(admin, "PATCH", `/api/orders/${id}`, { action: "advance" });
-    expect(await bodyOf(alex, "GET", later)).toEqual({ availableTotes: 100 });
+    // 2br = 35 totes: two fit in 100, a third would need 105.
+    expect(results.filter((r) => r.status === 201)).toHaveLength(2);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(18);
+    expect(await totesFree(future(3), 2)).toBe(30);
+  });
+
+  test("dollies are a shared limit too", async () => {
+    await call(admin, "PATCH", "/api/admin/inventory/dolly", { total: 2 });
+    expect(await bookStatus(alex, { kit: "1br" })).toBe(201);
+    expect(await bookStatus(sam, { kit: "1br" })).toBe(201);
+    const third = await book(customer("u-3"), { kit: "1br" });
+    expect(third.status).toBe(409);
+    expect(third.body).toMatchObject({ error: "Insufficient dollies" });
   });
 
   test("validates input", async () => {
@@ -169,44 +173,194 @@ describe("orders", () => {
     ];
     for (const over of bad) {
       // oxlint-disable-next-line no-await-in-loop
-      expect(await statusOf(alex, "POST", "/api/orders", booking(over))).toBe(
-        400
-      );
+      expect(await bookStatus(alex, over)).toBe(400);
     }
   });
+});
 
-  test("status transitions", async () => {
-    const { id } = await bodyOf<Order>(alex, "POST", "/api/orders", booking());
+describe("idempotent retries", () => {
+  test("Idempotency-Key is required and well formed on create", async () => {
+    expect(await statusOf(alex, "POST", "/api/orders", booking())).toBe(400);
+    expect(await bookStatus(alex, {}, "short")).toBe(400);
+    expect(await bookStatus(alex, {}, "has space in it")).toBe(400);
+  });
+
+  test("same key replays, different body conflicts", async () => {
+    const key = newKey();
+    const first = await book(alex, {}, key);
+    const again = await book(alex, {}, key);
+    expect(first.status).toBe(201);
+    expect(again.status).toBe(200);
+    expect(again.headers.get("Idempotent-Replayed")).toBe("true");
+    expect((again.body as Order).id).toBe((first.body as Order).id);
+    expect(await bookStatus(alex, { kit: "1br" }, key)).toBe(422);
+    // Keys are per customer: Sam may reuse the same string.
+    expect(await bookStatus(sam, {}, key)).toBe(201);
+  });
+
+  test("parallel duplicates of one request create one order", async () => {
+    const key = newKey();
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => book(alex, {}, key))
+    );
+    const ids = new Set(results.map((r) => (r.body as Order).id));
+    expect(ids.size).toBe(1);
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(1);
+  });
+
+  test("lost replies and outages retry to exactly one order", async () => {
+    // Every write commits but its reply is lost: the internal retry finds the order by key.
+    const after = await call(alex, "POST", "/api/orders", booking(), {
+      "Idempotency-Key": newKey(),
+      "x-fault-mode": "after",
+      "x-fault-rate": "1",
+    });
+    expect(after.status).toBe(200);
+    expect(after.headers.get("Idempotent-Replayed")).toBe("true");
+    expect(after.headers.get("x-faults-injected")).toBe("1");
+    // D1 down for every attempt: 503 with Retry-After, then a client retry succeeds.
+    const outageKey = newKey();
+    const down = await call(alex, "POST", "/api/orders", booking(), {
+      "Idempotency-Key": outageKey,
+      "x-fault-mode": "before",
+      "x-fault-rate": "1",
+    });
+    expect(down.status).toBe(503);
+    expect(down.headers.get("Retry-After")).toBe("1");
+    expect(down.headers.get("x-faults-injected")).toBe("3");
+    expect(down.body).toMatchObject({ retryable: true });
+    expect(await bookStatus(alex, {}, outageKey)).toBe(201);
+    expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(2);
+  });
+});
+
+describe("fulfillment and cancellation", () => {
+  test("delivered totes stay out until picked up, even when overdue", async () => {
+    const { id } = await bookOrder(alex, { weeks: 1 });
+    const later = future(20);
+    expect(await totesFree(later)).toBe(100);
+    await advance(id, "booked");
+    expect(await totesFree(later)).toBe(65);
+    await advance(id, "delivered");
+    expect(await totesFree(later)).toBe(100);
+  });
+
+  test("transitions are admin-only, guarded and safe to retry", async () => {
+    const { id } = await bookOrder();
     const path = `/api/orders/${id}`;
-    const advance = { action: "advance" };
-    expect(await statusOf(alex, "PATCH", path, advance)).toBe(403);
-    expect(await bodyOf(admin, "PATCH", path, advance)).toMatchObject({
+    expect(
+      await statusOf(alex, "PATCH", path, {
+        action: "advance",
+        expectedStatus: "booked",
+      })
+    ).toBe(403);
+    expect(await advanceStatus(id, "delivered")).toBe(409);
+    expect(await advanceStatus(id, "booked", { returnedTotes: 3 })).toBe(400);
+    expect(await advanceBody(id, "booked")).toMatchObject({
       status: "delivered",
     });
+    const retry = await advance(id, "booked");
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("Idempotent-Replayed")).toBe("true");
     expect(await statusOf(alex, "PATCH", path, { action: "cancel" })).toBe(409);
-    expect(await bodyOf(admin, "PATCH", path, advance)).toMatchObject({
+    expect(await advanceStatus(id, "delivered", { returnedTotes: 99 })).toBe(
+      400
+    );
+    expect(await advanceBody(id, "delivered")).toMatchObject({
+      returnedDollies: 1,
+      returnedTotes: 35,
       status: "picked_up",
     });
-    expect(await statusOf(admin, "PATCH", path, advance)).toBe(409);
-    const other = await bodyOf<Order>(alex, "POST", "/api/orders", booking());
+  });
+
+  test("customers cancel their own booked orders with a reason", async () => {
+    const { id } = await bookOrder();
+    const path = `/api/orders/${id}`;
+    expect(await statusOf(sam, "PATCH", path, { action: "cancel" })).toBe(404);
+    const done = await call(alex, "PATCH", path, {
+      action: "cancel",
+      reason: "Move date changed",
+    });
+    expect(done.body).toMatchObject({
+      cancelReason: "Move date changed",
+      status: "cancelled",
+    });
+    expect((done.body as Order).cancelledAt).toBeString();
+    const again = await call(alex, "PATCH", path, { action: "cancel" });
+    expect(again.status).toBe(200);
+    expect(again.headers.get("Idempotent-Replayed")).toBe("true");
+    expect(await totesFree(future(3))).toBe(100);
+  });
+
+  test("a short return opens an issue and holds the missing totes", async () => {
+    const { id } = await bookOrder(alex, { weeks: 1 });
+    await advance(id, "booked");
+    const picked = await advance(id, "delivered", {
+      returnedDollies: 1,
+      returnedTotes: 30,
+    });
+    expect(picked.body).toMatchObject({
+      returnedTotes: 30,
+      status: "picked_up",
+    });
+    const [issue] = await bodyOf<Issue[]>(
+      admin,
+      "GET",
+      `/api/orders/${id}/issues`
+    );
+    expect(issue).toMatchObject({
+      category: "missing_tote",
+      reporterId: "system",
+      status: "open",
+    });
+    expect(await totesFree(future(40))).toBe(95);
+    // A retried pickup and a reconcile run do not duplicate the issue.
+    await advance(id, "delivered", { returnedTotes: 30 });
+    const run = await bodyOf<{ repairedShortfallIssues: number }>(
+      admin,
+      "POST",
+      "/api/admin/reconcile"
+    );
+    expect(run.repairedShortfallIssues).toBe(0);
     expect(
-      await bodyOf(alex, "PATCH", `/api/orders/${other.id}`, {
-        action: "cancel",
-      })
-    ).toMatchObject({ status: "cancelled" });
+      await bodyOf<Issue[]>(admin, "GET", `/api/orders/${id}/issues`)
+    ).toHaveLength(1);
+    await call(admin, "PATCH", `/api/issues/${issue?.id}`, {
+      action: "resolve",
+      resolution: "Customer returned 5 totes",
+    });
+    expect(await totesFree(future(40))).toBe(100);
   });
 });
 
 describe("issues", () => {
   test("report, list, resolve, reopen", async () => {
-    const { id } = await bodyOf<Order>(alex, "POST", "/api/orders", booking());
-    const report = await call(alex, "POST", `/api/orders/${id}/issues`, {
+    const { id } = await bookOrder();
+    const issueKey = newKey();
+    const reportBody = {
       binCode: "BIN-042",
       category: "damaged_tote",
       description: "Lid cracked on delivery",
-    });
+    };
+    const report = await call(
+      alex,
+      "POST",
+      `/api/orders/${id}/issues`,
+      reportBody,
+      { "Idempotency-Key": issueKey }
+    );
     expect(report.status).toBe(201);
     const issue = report.body as Issue;
+    const replay = await call(
+      alex,
+      "POST",
+      `/api/orders/${id}/issues`,
+      reportBody,
+      { "Idempotency-Key": issueKey }
+    );
+    expect(replay.status).toBe(200);
+    expect((replay.body as Issue).id).toBe(issue.id);
     expect(
       await statusOf(sam, "POST", `/api/orders/${id}/issues`, {
         category: "other",
@@ -232,15 +386,101 @@ describe("issues", () => {
       resolvedBy: "u-admin",
       status: "resolved",
     });
-    expect(await statusOf(admin, "PATCH", path, resolve)).toBe(409);
+    const twice = await call(admin, "PATCH", path, resolve);
+    expect(twice.status).toBe(200);
+    expect(twice.headers.get("Idempotent-Replayed")).toBe("true");
     expect(
       await bodyOf(admin, "PATCH", path, { action: "reopen" })
     ).toMatchObject({ status: "open" });
     expect(
-      await bodyOf<Issue[]>(admin, "GET", "/api/issues?status=open")
+      await bodyOf<Issue[]>(
+        admin,
+        "GET",
+        "/api/issues?status=open&category=damaged_tote"
+      )
     ).toHaveLength(1);
     expect(
       await statusOf(admin, "PATCH", "/api/issues/nope", { action: "reopen" })
     ).toBe(404);
+  });
+});
+
+describe("admin", () => {
+  test("customers cannot reach admin routes", async () => {
+    for (const [method, path] of [
+      ["GET", "/api/admin/inventory"],
+      ["PATCH", "/api/admin/inventory/tote"],
+      ["GET", "/api/admin/audit"],
+      ["GET", "/api/admin/health"],
+      ["POST", "/api/admin/reconcile"],
+    ] as const) {
+      const body = method === "GET" ? undefined : { total: 1 };
+      // oxlint-disable-next-line no-await-in-loop
+      expect(await statusOf(alex, method, path, body)).toBe(403);
+    }
+  });
+
+  test("inventory changes are validated and flag overbooking", async () => {
+    expect(await bodyOf(admin, "GET", "/api/admin/inventory")).toMatchObject({
+      items: [
+        { sku: "dolly", total: 12 },
+        { sku: "donation_tote", total: null },
+        { sku: "tote", total: 100 },
+      ],
+    });
+    expect(
+      await statusOf(admin, "PATCH", "/api/admin/inventory/crate", { total: 1 })
+    ).toBe(404);
+    expect(
+      await statusOf(admin, "PATCH", "/api/admin/inventory/tote", {
+        total: null,
+      })
+    ).toBe(400);
+    await bookOrder(alex, { kit: "4br" });
+    const shrink = await bodyOf<{ overbookedDays: number }>(
+      admin,
+      "PATCH",
+      "/api/admin/inventory/tote",
+      { total: 50 }
+    );
+    expect(shrink.overbookedDays).toBe(14);
+    const report = await bodyOf<{
+      status: string;
+      alerts: { check: string }[];
+    }>(admin, "GET", "/api/admin/health");
+    expect(report.status).toBe("critical");
+    expect(report.alerts.map((a) => a.check)).toContain("overbooked_days");
+    expect(await bookStatus(sam, { kit: "1br" })).toBe(409);
+  });
+
+  test("audit trail records each change without contact details", async () => {
+    const { id } = await bookOrder();
+    await advance(id, "booked");
+    await advance(id, "delivered", { returnedTotes: 34 });
+    await call(admin, "PATCH", "/api/admin/inventory/tote", { total: 99 });
+    const events = await bodyOf<AuditEvent[]>(
+      admin,
+      "GET",
+      `/api/admin/audit?entity=order&entityId=${id}`
+    );
+    expect(events.map((e) => e.action)).toEqual([
+      "picked_up",
+      "delivered",
+      "created",
+    ]);
+    expect(events[0]).toMatchObject({
+      actorId: "u-admin",
+      detail: { from: "delivered", returnedTotes: 34, to: "picked_up" },
+    });
+    expect(events[0]?.requestId).toBeString();
+    const all = await bodyOf<AuditEvent[]>(admin, "GET", "/api/admin/audit");
+    expect(all.map((e) => `${e.entity}:${e.action}`)).toContain(
+      "inventory:adjusted"
+    );
+    expect(all.map((e) => `${e.entity}:${e.action}`)).toContain("issue:opened");
+    const text = JSON.stringify(all);
+    for (const secret of ["example.test", "501-555", "Demo Lane"]) {
+      expect(text).not.toContain(secret);
+    }
   });
 });

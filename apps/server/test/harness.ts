@@ -1,0 +1,119 @@
+// Runs the orders router inside workerd (Miniflare) with a real local D1 SQLite database,
+// migrated from packages/infra/migrations. Local only: no Cloudflare account or network.
+import { readFileSync } from "node:fs";
+
+import { convertV4MiniflareOptions, Miniflare } from "miniflare";
+
+import type { OrdersEnv } from "../src/orders";
+
+export type User = OrdersEnv["Variables"]["user"];
+const MIGRATIONS = [
+  "001_orders.sql",
+  "003_orders.sql",
+  "004_orders_production.sql",
+];
+const DAY_MS = 86_400_000;
+
+// Splits a migration file into statements, keeping CREATE TRIGGER ... END; bodies whole.
+export const statements = (sql: string) => {
+  const out: string[] = [];
+  let current: string[] = [];
+  let trigger = false;
+  for (const line of sql.split("\n")) {
+    if (!current.length && (line.startsWith("--") || !line.trim())) {
+      continue;
+    }
+    current.push(line);
+    trigger ||= /^CREATE TRIGGER/iu.test(line);
+    if (trigger ? /^END;\s*$/iu.test(line) : /;\s*$/u.test(line)) {
+      out.push(current.join("\n"));
+      current = [];
+      trigger = false;
+    }
+  }
+  return out;
+};
+
+export const startWorker = async () => {
+  const built = await Bun.build({
+    entrypoints: [new URL("fixtures/worker.ts", import.meta.url).pathname],
+    format: "esm",
+    target: "browser",
+  });
+  if (!built.success) {
+    throw new AggregateError(built.logs, "worker build failed");
+  }
+  const mf = new Miniflare(
+    convertV4MiniflareOptions({
+      bindings: { ORIGIN: "http://localhost:3001" },
+      compatibilityDate: "2026-12-01",
+      d1Databases: { DB: `arkbins-${crypto.randomUUID()}` },
+      modules: true,
+      script: await built.outputs[0].text(),
+    })
+  );
+  // Plain fetch to the runtime URL: Miniflare 5 dispatchFetch cannot connect under Bun 1.3.
+  const base = await mf.ready;
+  const db = await mf.getD1Database("DB");
+  for (const file of MIGRATIONS) {
+    const sql = readFileSync(
+      new URL(`../../../packages/infra/migrations/${file}`, import.meta.url),
+      "utf-8"
+    );
+    for (const statement of statements(sql)) {
+      // oxlint-disable-next-line no-await-in-loop
+      await db.prepare(statement).run();
+    }
+  }
+  const request = async (
+    user: User | undefined,
+    method: string,
+    path: string,
+    body?: unknown,
+    headers: Record<string, string> = {}
+  ) => {
+    const res = await fetch(new URL(path, base), {
+      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: {
+        "Content-Type": "application/json",
+        ...(user ? { "x-test-user": JSON.stringify(user) } : {}),
+        ...headers,
+      },
+      method,
+    });
+    const text = await res.text();
+    return {
+      body: (text ? JSON.parse(text) : null) as unknown,
+      headers: res.headers,
+      status: res.status,
+    };
+  };
+  // Empties every table and restores the seeded inventory, so tests share one runtime.
+  const reset = async () => {
+    await db.batch(
+      [
+        "DELETE FROM audit_events",
+        "DELETE FROM rental_order_issues",
+        "DELETE FROM rental_orders",
+        "UPDATE inventory SET total=CASE sku WHEN 'tote' THEN 100 WHEN 'dolly' THEN 12 END",
+        "DELETE FROM audit_events",
+      ].map((sql) => db.prepare(sql))
+    );
+  };
+  return { db, dispose: () => mf.dispose(), mf, request, reset };
+};
+
+export const future = (days: number) =>
+  new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+export const customer = (id: string): User => ({
+  email: `${id}@example.test`,
+  id,
+  name: id,
+  role: "customer",
+});
+export const admin: User = {
+  email: "ops@example.test",
+  id: "u-admin",
+  name: "Ops",
+  role: "admin",
+};
