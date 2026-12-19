@@ -87,6 +87,12 @@ export interface Issue {
   resolvedAt: string | null;
   createdAt: string;
 }
+// Order context the admin issue queue shows next to each ticket.
+export interface IssueOrderContext {
+  orderEmail: string;
+  orderStartDate: string;
+  orderStatus: OrderStatus;
+}
 export interface AuditEvent {
   id: number;
   entity: "order" | "issue" | "inventory" | "ops";
@@ -207,6 +213,14 @@ const advanceOrder = async (
     return c.json({ error: "Admins only" }, 403);
   }
   const target = advanceFrom(b.expectedStatus);
+  if (target === "delivered" && row.startDate > today()) {
+    return c.json(
+      {
+        error: `Can't mark delivered before the start date (${row.startDate}).`,
+      },
+      409
+    );
+  }
   const returning =
     b.returnedTotes !== undefined || b.returnedDollies !== undefined;
   if (returning && target !== "picked_up") {
@@ -393,16 +407,19 @@ export const orders = new Hono<OrdersEnv>()
       const { user } = c.var;
       const q = c.req.valid("query");
       const all = can(user.role, { order: ["readAny"] });
+      const term = q.q ? q.q.toLowerCase() : null;
       const rows = await withRetry(() =>
         c.env.DB.prepare(
           `SELECT ${columns} FROM rental_orders WHERE (?1 OR user_id=?2) AND (?3 IS NULL OR status=?3)
- AND (?4 IS NULL OR created_at<?4) ORDER BY created_at DESC LIMIT ?5`
+ AND (?4 IS NULL OR created_at<?4) AND (?5 IS NULL OR instr(lower(email),?5)>0 OR instr(lower(id),?5)>0)
+ ORDER BY created_at DESC LIMIT ?6`
         )
           .bind(
             all ? 1 : 0,
             user.id,
             q.status ?? null,
             q.before ?? null,
+            term,
             q.limit
           )
           .all<Order>()
@@ -673,7 +690,11 @@ export const orders = new Hono<OrdersEnv>()
       const q = c.req.valid("query");
       const rows = await withRetry(() =>
         c.env.DB.prepare(
-          `SELECT ${issueColumns} FROM rental_order_issues i WHERE (?1 OR EXISTS
+          `SELECT ${issueColumns},
+ (SELECT email FROM rental_orders o WHERE o.id=i.order_id) AS orderEmail,
+ (SELECT start_date FROM rental_orders o WHERE o.id=i.order_id) AS orderStartDate,
+ (SELECT status FROM rental_orders o WHERE o.id=i.order_id) AS orderStatus
+ FROM rental_order_issues i WHERE (?1 OR EXISTS
  (SELECT 1 FROM rental_orders o WHERE o.id=i.order_id AND o.user_id=?2)) AND (?3 IS NULL OR status=?3)
  AND (?4 IS NULL OR category=?4) AND (?5 IS NULL OR created_at<?5) ORDER BY created_at DESC LIMIT ?6`
         )
@@ -685,7 +706,7 @@ export const orders = new Hono<OrdersEnv>()
             q.before ?? null,
             q.limit
           )
-          .all<Issue>()
+          .all<Issue & IssueOrderContext>()
       );
       return c.json(rows.results, 200);
     }

@@ -161,6 +161,8 @@ const page = {
   limit: z.coerce.number().int().min(1).max(100).default(50),
 };
 export const orderListQuery = z.object({
+  // Matches customer email or order ID, case-insensitive.
+  q: z.string().trim().max(100).optional(),
   status: z.enum(statuses).optional(),
   ...page,
 });
