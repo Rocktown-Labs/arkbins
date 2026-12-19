@@ -2,6 +2,8 @@ import * as Cloudflare from "@alchemy.run/cloudflare";
 import * as Alchemy from "alchemy";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import type * as Redacted from "effect/Redacted";
 
 export default Alchemy.Stack(
   "arkbins-demo",
@@ -11,10 +13,25 @@ export default Alchemy.Stack(
   },
   Effect.gen(function* arkbins() {
     const stage = yield* Alchemy.Stage;
-    // Google OAuth client, passed as redacted Worker bindings. Set both in the
-    // deploy shell (never in files): GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET.
-    const googleClientId = yield* Config.Redacted("GOOGLE_CLIENT_ID");
-    const googleClientSecret = yield* Config.Redacted("GOOGLE_CLIENT_SECRET");
+    // Redacted Worker bindings, supplied by the deploy shell (never in files).
+    // BETTER_AUTH_SECRET is required: a deploy without it fails instead of
+    // dropping sign-in. Google is optional: without both values, Google
+    // sign-in stays off and the sign-in page hides the button.
+    const authSecret = yield* Config.Redacted("BETTER_AUTH_SECRET");
+    const googleClientId = yield* Config.option(
+      Config.Redacted("GOOGLE_CLIENT_ID")
+    );
+    const googleClientSecret = yield* Config.option(
+      Config.Redacted("GOOGLE_CLIENT_SECRET")
+    );
+    const google: Record<string, Redacted.Redacted<string>> = Option.isSome(
+      googleClientId
+    ) && Option.isSome(googleClientSecret)
+      ? {
+          GOOGLE_CLIENT_ID: googleClientId.value,
+          GOOGLE_CLIENT_SECRET: googleClientSecret.value,
+        }
+      : {};
     if (!["auth", "local"].includes(stage)) {
       throw new Error("Choose auth or local");
     }
@@ -33,8 +50,8 @@ export default Alchemy.Stack(
       compatibility: { flags: ["nodejs_compat"] },
       env: {
         DB: db,
-        GOOGLE_CLIENT_ID: googleClientId,
-        GOOGLE_CLIENT_SECRET: googleClientSecret,
+        BETTER_AUTH_SECRET: authSecret,
+        ...google,
         AUTH_URL: `https://arkbins-server${suffix}.rocktown-labs.workers.dev`,
         ORIGIN:
           stage === "local"
