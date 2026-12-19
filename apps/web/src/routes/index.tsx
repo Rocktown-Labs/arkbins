@@ -1,7 +1,51 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { BinsShowcase } from "../components/BinsShowcase";
 import { HowItWorksBand } from "../components/StatewideAndFaq";
+
+const PackagePicker = () => {
+  const [kit, setKit] = useState("1br");
+  return (
+    <div id="packages" className="estimator-card">
+      <div className="est-header">
+        <h2>How much are you moving?</h2>
+      </div>
+      <p className="est-shared-note">
+        Two weeks with delivery and pickup included. Tax is extra. You can
+        change the rental length when booking.
+      </p>
+      <div className="pkg-radio-list">
+        {[
+          ["1br", "1-bedroom or dorm", 20, 89, 1],
+          ["2br", "2-bedroom home", 35, 119, 1],
+          ["3br", "3-bedroom house", 55, 169, 2],
+          ["4br", "4+ bedrooms", 75, 219, 2],
+        ].map(([id, name, bins, price, dollies]) => (
+          <button
+            type="button"
+            key={id}
+            aria-pressed={kit === id}
+            className={kit === id ? "pkg-radio-row selected" : "pkg-radio-row"}
+            onClick={() => setKit(String(id))}
+          >
+            <span className="pkg-radio-dot" aria-hidden="true" />
+            <span className="pkg-radio-copy">
+              <span className="pkg-radio-title">{name}</span>
+              <span className="pkg-radio-meta">
+                {bins} bins · {dollies} {dollies === 1 ? "dolly" : "dollies"}
+              </span>
+            </span>
+            <span className="pkg-radio-price">${price}</span>
+          </button>
+        ))}
+      </div>
+      <a className="btn btn-primary btn-block btn-lg" href={`/book?kit=${kit}`}>
+        Check availability →
+      </a>
+    </div>
+  );
+};
 
 const HomePage = () => (
   <>
@@ -56,34 +100,7 @@ const HomePage = () => (
           </div>
         </div>
 
-        <div id="packages" className="price-card">
-          <h2>Two-week rentals</h2>
-          {[
-            [20, 89],
-            [35, 119],
-            [55, 169],
-            [75, 219],
-          ].map(([bins, price]) => (
-            <p
-              key={bins}
-              style={{
-                display: "flex",
-                justifyContent: "space-between",
-                paddingBlock: "1rem",
-                borderBottom: "1px solid #9cb8aa",
-              }}
-            >
-              <span>{bins} totes</span>
-              <strong>${price}</strong>
-            </p>
-          ))}
-          <p>
-            Plus applicable tax. Select one, two or three weeks when booking.
-          </p>
-          <Link to="/book" className="btn btn-primary">
-            Check availability
-          </Link>
-        </div>
+        <PackagePicker />
       </div>
     </section>
 

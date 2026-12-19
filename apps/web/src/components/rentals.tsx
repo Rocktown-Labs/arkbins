@@ -161,7 +161,12 @@ const Login = () => {
 };
 const Booking = () => {
   const [catalog, setCatalog] = useState<Catalog>();
-  const [kit, setKit] = useState<Order["kit"]>("1br");
+  const [kit, setKit] = useState<Order["kit"]>(() => {
+    const requested = new URLSearchParams(location.search).get("kit");
+    return requested === "2br" || requested === "3br" || requested === "4br"
+      ? requested
+      : "1br";
+  });
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
   const [date, setDate] = useState(() =>
