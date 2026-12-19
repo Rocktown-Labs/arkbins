@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="none" role="img" aria-label="ArkBins B1 Ozark Dusk Favicon">
+  <rect width="64" height="64" rx="14" fill="#103F36"/>
+  <g transform="translate(6, 6) scale(0.52)">
+    <rect x="18" y="18" width="64" height="64" rx="12" transform="rotate(45 50 50)" fill="#FFF0D6" stroke="#FF9868" stroke-width="6"/>
+    <rect x="28" y="32" width="44" height="9" rx="2.5" fill="#FF9868"/>
+    <path d="M 31 44.5 L 69 44.5 L 66.5 53.5 L 33.5 53.5 Z" fill="#103F36"/>
+    <path d="M 32.5 56.5 L 67.5 56.5 L 65 65 L 35 65 Z" fill="#103F36"/>
+    <path d="M 34.5 68 L 65.5 68 L 63.5 75 L 36.5 75 Z" fill="#103F36"/>
+  </g>
+</svg>

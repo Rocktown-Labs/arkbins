@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="100" height="100" fill="none" role="img" aria-label="ArkBins B1 Ozark Dusk Diamond Stack Mark">
+  <rect x="18" y="18" width="64" height="64" rx="12" transform="rotate(45 50 50)" fill="#FFF0D6" stroke="#103F36" stroke-width="6.5"/>
+  <rect x="28" y="32" width="44" height="8.5" rx="2.5" fill="#FF9868"/>
+  <path d="M 31 44 L 69 44 L 66.5 53 L 33.5 53 Z" fill="#103F36"/>
+  <path d="M 32.5 56 L 67.5 56 L 65 64 L 35 64 Z" fill="#103F36"/>
+  <path d="M 34.5 67 L 65.5 67 L 63.5 74 L 36.5 74 Z" fill="#103F36"/>
+</svg>

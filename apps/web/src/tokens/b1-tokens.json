@@ -1,0 +1,76 @@
+{
+  "brand": "ArkBins",
+  "theme": "B1 — Ozark Dusk",
+  "version": "1.0.0",
+  "colors": {
+    "core": {
+      "pine": "#103F36",
+      "pineDeep": "#0B2E27",
+      "pineCard": "#164C41",
+      "pineBorder": "#246356",
+      "sage": "#548674",
+      "cream": "#FFF0D6",
+      "creamBg": "#FFF7E8",
+      "creamBorder": "#E5D7BD",
+      "coral": "#FF9868",
+      "coralText": "#D86234"
+    },
+    "semantic": {
+      "bg": "#FFF7E8",
+      "surface": "#FFFFFF",
+      "surfaceSoft": "#FFF0D6",
+      "ink": "#103F36",
+      "inkSoft": "#315D53",
+      "border": "#E5D7BD",
+      "navBg": "#FFF0D6",
+      "navInk": "#103F36",
+      "navBorder": "rgba(16, 63, 54, 0.14)",
+      "heroBg": "#FFF0D6",
+      "heroInk": "#103F36",
+      "heroSub": "#2B564C",
+      "brandPrimary": "#103F36",
+      "brandPrimaryInk": "#FFF0D6",
+      "brandAccent": "#FF9868",
+      "brandAccentInk": "#103F36",
+      "brandMid": "#548674",
+      "darkBand": "#103F36",
+      "darkBandInk": "#FFF0D6",
+      "darkCard": "#164C41",
+      "darkBorder": "#246356"
+    },
+    "accents": {
+      "donationRed": "#D92D20",
+      "donationRedBg": "#FDF2F1",
+      "donationRedBorder": "#F5C7C3",
+      "donationRedInk": "#7E2019",
+      "physicalYellowLid": "#F5C400",
+      "physicalBlackTote": "#14161A"
+    },
+    "qrDecal": {
+      "bg": "#FFF0D6",
+      "border": "#103F36",
+      "topBg": "#103F36",
+      "topInk": "#FFF0D6",
+      "accent": "#FF9868",
+      "qr": "#103F36",
+      "codeBg": "#103F36",
+      "codeInk": "#FFF0D6"
+    }
+  },
+  "typography": {
+    "googleFontsUrl": "https://fonts.googleapis.com/css2?family=Archivo+Black&family=Barlow+Condensed:wght@700;800;900&family=Fraunces:opsz,wght@9..144,700;9..144,800;9..144,900&family=JetBrains+Mono:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap",
+    "display": "'Fraunces', Georgia, serif",
+    "wordmark": "'Archivo Black', 'Barlow Condensed', sans-serif",
+    "sans": "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif",
+    "mono": "'JetBrains Mono', 'SF Mono', Menlo, monospace",
+    "displayTracking": "-0.025em"
+  },
+  "layout": {
+    "containerMaxWidth": "1240px",
+    "containerPaddingX": "28px",
+    "mobileBreakpoint": "960px",
+    "radiusCard": "16px",
+    "radiusCardLg": "18px",
+    "radiusButton": "9px"
+  }
+}

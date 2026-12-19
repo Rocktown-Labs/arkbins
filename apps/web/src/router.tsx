@@ -1,23 +1,18 @@
-import { createRouter as createTanStackRouter } from "@tanstack/react-router";
+import { createRouter } from '@tanstack/react-router'
+import { routeTree } from './routeTree.gen'
 
-import Loader from "./components/loader";
-import { routeTree } from "./routeTree.gen";
-
-export const getRouter = () => {
-  const router = createTanStackRouter({
+export function getRouter() {
+  const router = createRouter({
     routeTree,
     scrollRestoration: true,
-    defaultPreloadStaleTime: 0,
-    context: {},
-    defaultPendingComponent: () => <Loader />,
-    defaultNotFoundComponent: () => <div>Not Found</div>,
-  });
+    defaultPreload: 'intent',
+  })
 
-  return router;
-};
+  return router
+}
 
-declare module "@tanstack/react-router" {
+declare module '@tanstack/react-router' {
   interface Register {
-    router: ReturnType<typeof getRouter>;
+    router: ReturnType<typeof getRouter>
   }
 }
