@@ -169,6 +169,9 @@ const cleanup = async (file: string) => {
     throw new Error(`Refusing: report is for ${prior.target}, not ${server}`);
   }
   const steps: string[] = [];
+  const chicagoToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+  }).format(new Date());
   await pool(prior.createdIds, async (id) => {
     const o = await call(admin, "GET", `/api/orders/${id}`, "GET order");
     if (o.body.status === "delivered") {
@@ -177,6 +180,10 @@ const cleanup = async (file: string) => {
         expectedStatus: "delivered",
         returnedTotes: o.body.totes,
         returnedDollies: o.body.dollies,
+        // Synthetic late orders are closed as our delay, so no fee is recorded.
+        ...(String(o.body.endDate) < chicagoToday
+          ? { lateReason: "arkbins" }
+          : {}),
       });
       steps.push(`pickup ${r.status}`);
     } else if (o.body.status === "booked") {
@@ -224,7 +231,8 @@ const dayFrom = (offset: number) =>
 const booking = (slot: number, kit: string, startDate = slotDate(slot)) => ({
   city: "Searcy",
   contactPhone: "501-555-0100",
-  deliveryAddress: `${100 + slot} Hunch Test Lane, Searcy`,
+  // Run-scoped so a rerun on the same day isn't refused by the duplicate-booking guard.
+  deliveryAddress: `${100 + slot} Hunch Test Lane (${runId}), Searcy`,
   deliveryWindow: "10-12",
   kit,
   startDate,
@@ -420,7 +428,11 @@ const runHot = async (i: number) => {
   outcomes.push(o);
   const r = await create(
     "POST /orders (hot)",
-    booking(hotSlot, "4br"),
+    // Distinct addresses: the duplicate-booking guard would refuse the same one.
+    {
+      ...booking(hotSlot, "4br"),
+      deliveryAddress: `${i + 1} Hot Slot Way, Searcy`,
+    },
     key("h", i)
   );
   o.steps.create = r.status;

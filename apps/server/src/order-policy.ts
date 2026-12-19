@@ -89,6 +89,10 @@ type Request = Parameters<(typeof roles)["admin"]["authorize"]>[0];
 export const can = (role: Role, request: Request) =>
   roles[role].authorize(request).success;
 
+// null rate: tax is set at confirmation, never guessed.
+const taxOn = (cents: number, rateBps: number | null) =>
+  rateBps === null ? null : Math.round((cents * rateBps) / 10_000);
+
 export const quote = (input: {
   kit: keyof typeof kits;
   weeks: 1 | 2 | 3;
@@ -97,8 +101,7 @@ export const quote = (input: {
   const k = kits[input.kit];
   const subtotalCents = k.priceCents[input.weeks];
   const rate = taxRateBps[input.city] ?? null;
-  const taxCents =
-    rate === null ? null : Math.round((subtotalCents * rate) / 10_000);
+  const taxCents = taxOn(subtotalCents, rate);
   return {
     kit: input.kit,
     weeks: input.weeks,
@@ -111,6 +114,26 @@ export const quote = (input: {
     taxCents,
     totalCents: taxCents === null ? null : subtotalCents + taxCents,
   };
+};
+
+// Late pickups: 'customer' (not ready) pays the kit's price for one more week, per started
+// week late; 'arkbins' (our delay) pays nothing. 3-week orders use the 2->3 week step.
+export const lateReasons = ["customer", "arkbins"] as const;
+export type LateReason = (typeof lateReasons)[number];
+export const lateDays = (endDate: string, on: string) =>
+  Math.max(0, Math.round((Date.parse(on) - Date.parse(endDate)) / 86_400_000));
+export const lateFee = (input: {
+  kit: keyof typeof kits;
+  weeks: 1 | 2 | 3;
+  days: number;
+  reason: LateReason;
+  taxRateBps: number | null;
+}) => {
+  const p = kits[input.kit].priceCents;
+  const weekCents = input.weeks === 1 ? p[2] - p[1] : p[3] - p[2];
+  const feeCents =
+    input.reason === "customer" ? Math.ceil(input.days / 7) * weekCents : 0;
+  return { feeCents, taxCents: taxOn(feeCents, input.taxRateBps) };
 };
 
 const next = { booked: "delivered", delivered: "picked_up" } as const;
@@ -146,6 +169,7 @@ export const orderAction = z.discriminatedUnion("action", [
     expectedStatus: z.enum(["booked", "delivered"]),
     returnedTotes: z.int().min(0).max(1000).optional(),
     returnedDollies: z.int().min(0).max(100).optional(),
+    lateReason: z.enum(lateReasons).optional(),
   }),
   z.strictObject({
     action: z.literal("cancel"),

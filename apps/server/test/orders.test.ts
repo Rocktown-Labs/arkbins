@@ -122,7 +122,7 @@ describe("orders", () => {
     expect(order).toMatchObject({ endDate: future(17), status: "booked" });
     // 35 + 55 = 90 of 100 totes; another 35 overlapping must fail.
     expect(await bookStatus(sam, { kit: "3br" })).toBe(201);
-    const full = await book(sam);
+    const full = await book(sam, { deliveryAddress: "200 Second St, Searcy" });
     expect(full.status).toBe(409);
     expect(full.body).toMatchObject({
       availableTotes: 10,
@@ -247,7 +247,8 @@ describe("idempotent retries", () => {
     expect(after.headers.get("x-faults-injected")).toBe("1");
     // D1 down for every attempt: 503 with Retry-After, then a client retry succeeds.
     const outageKey = newKey();
-    const down = await call(alex, "POST", "/api/orders", booking(), {
+    const later = { startDate: future(4) };
+    const down = await call(alex, "POST", "/api/orders", booking(later), {
       "Idempotency-Key": outageKey,
       "x-fault-mode": "before",
       "x-fault-rate": "1",
@@ -256,7 +257,7 @@ describe("idempotent retries", () => {
     expect(down.headers.get("Retry-After")).toBe("1");
     expect(down.headers.get("x-faults-injected")).toBe("3");
     expect(down.body).toMatchObject({ retryable: true });
-    expect(await bookStatus(alex, {}, outageKey)).toBe(201);
+    expect(await bookStatus(alex, later, outageKey)).toBe(201);
     expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(2);
   });
 });
@@ -269,6 +270,151 @@ const startedToday = (id: string) =>
     )
     .bind(id)
     .run();
+
+describe("duplicate bookings", () => {
+  test("a second booking for the same start date and address is refused", async () => {
+    const first = await bookOrder(alex);
+    // New key, same booking: a reload or a second tab.
+    const again = await book(alex);
+    expect(again.status).toBe(409);
+    expect(again.body).toEqual({
+      code: "duplicate_booking",
+      error: `You already have a booking for this address starting ${future(3)}. Cancel it from your orders while it is still booked, or contact ArkBins to change it.`,
+      orderId: first.id,
+    });
+    // Case and spacing don't make it a different address; another kit doesn't either.
+    expect(
+      await bookStatus(alex, {
+        deliveryAddress: "  100 demo lane, SEARCY ",
+        kit: "1br",
+      })
+    ).toBe(409);
+    // Other customers, dates and addresses are fine.
+    expect(await bookStatus(sam)).toBe(201);
+    expect(await bookStatus(alex, { startDate: future(40) })).toBe(201);
+    expect(
+      await bookStatus(alex, {
+        deliveryAddress: "9 Other Rd, Searcy",
+        kit: "1br",
+      })
+    ).toBe(201);
+    // After a cancel the slot is free to book again.
+    await call(alex, "PATCH", `/api/orders/${first.id}`, { action: "cancel" });
+    expect(await bookStatus(alex)).toBe(201);
+  });
+
+  test("parallel submits with different keys create one order", async () => {
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => book(alex, { kit: "1br" }))
+    );
+    expect(results.filter((r) => r.status === 201)).toHaveLength(1);
+    expect(results.filter((r) => r.status === 409)).toHaveLength(7);
+    expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(1);
+  });
+});
+
+// Moves a delivered order's return date back so its pickup is late.
+const overdueBy = (id: string, days: number) =>
+  worker.db
+    .prepare(
+      "UPDATE rental_orders SET start_date=date('now','-30 days'),end_date=date('now',?2) WHERE id=?1"
+    )
+    .bind(id, `-${days} days`)
+    .run();
+
+const deliveredLate = async (days: number, over = {}) => {
+  const { id } = await bookOrder(alex, { weeks: 1, ...over });
+  await startedToday(id);
+  await advance(id, "booked");
+  await overdueBy(id, days);
+  return id;
+};
+
+describe("late pickups", () => {
+  test("a late pickup must say who caused it", async () => {
+    const id = await deliveredLate(3);
+    const blocked = await advance(id, "delivered");
+    expect(blocked.status).toBe(409);
+    expect(blocked.body).toMatchObject({
+      code: "late_reason_required",
+      lateDays: 3,
+    });
+    expect(
+      await bodyOf<Order>(admin, "GET", `/api/orders/${id}`)
+    ).toMatchObject({ status: "delivered" });
+  });
+
+  test("customer not ready: the extra-week price per started week, taxed", async () => {
+    // 8 days late = 2 started weeks x $20 (2br 1->2 week difference), Searcy tax 11.25%.
+    const id = await deliveredLate(8);
+    const done = await advanceBody(id, "delivered", { lateReason: "customer" });
+    expect(done).toMatchObject({
+      lateDays: 8,
+      lateFeeCents: 4000,
+      lateReason: "customer",
+      status: "picked_up",
+      subtotalCents: 9900 + 4000,
+      taxCents: 1114 + 450,
+      totalCents: 11_014 + 4450,
+    });
+  });
+
+  test("the fee is the kit's next-week price: 2-week 2br pays the 2->3 step", async () => {
+    // 2br: 2 weeks $119, 3 weeks $149, so one late week costs $30 plus Searcy tax.
+    const id = await deliveredLate(5, { weeks: 2 });
+    expect(
+      await advanceBody(id, "delivered", { lateReason: "customer" })
+    ).toMatchObject({ lateFeeCents: 3000, subtotalCents: 11_900 + 3000 });
+    const audit = await bodyOf<AuditEvent[]>(
+      admin,
+      "GET",
+      `/api/admin/audit?entity=order&entityId=${id}`
+    );
+    expect(audit.find((e) => e.action === "late_pickup")?.detail).toEqual({
+      lateDays: 5,
+      lateFeeCents: 3000,
+      lateReason: "customer",
+    });
+  });
+
+  test("our delay records the lateness without a fee", async () => {
+    const id = await deliveredLate(2);
+    expect(
+      await advanceBody(id, "delivered", { lateReason: "arkbins" })
+    ).toMatchObject({
+      lateDays: 2,
+      lateFeeCents: 0,
+      lateReason: "arkbins",
+      totalCents: 11_014,
+    });
+  });
+
+  test("cities without a known tax rate get the fee untaxed", async () => {
+    const id = await deliveredLate(1, { city: "Conway" });
+    expect(
+      await advanceBody(id, "delivered", { lateReason: "customer" })
+    ).toMatchObject({
+      lateFeeCents: 2000,
+      subtotalCents: 11_900,
+      taxCents: null,
+      totalCents: null,
+    });
+  });
+
+  test("on-time pickups take no late reason", async () => {
+    const { id } = await bookOrder(alex, { weeks: 1 });
+    await startedToday(id);
+    await advance(id, "booked");
+    expect(
+      await advanceStatus(id, "delivered", { lateReason: "customer" })
+    ).toBe(400);
+    expect(await advanceBody(id, "delivered")).toMatchObject({
+      lateDays: null,
+      lateFeeCents: 0,
+      status: "picked_up",
+    });
+  });
+});
 
 describe("fulfillment and cancellation", () => {
   test("delivery is blocked until the start date, with a clear message", async () => {

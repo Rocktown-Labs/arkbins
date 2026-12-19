@@ -139,6 +139,7 @@ const booking = (startDate: string, kit: string, label: string) => ({
   notes: `edge ${runId} ${label}`,
 });
 let made = 0;
+let fillers = 0;
 let keys = 0;
 const createdIds = new Set<string>();
 const create = async (
@@ -185,8 +186,10 @@ const fillUntil = async (date: string, limit: number, floor: number) => {
     if (!fit) {
       break;
     }
+    // Distinct addresses: the duplicate-booking guard would refuse a repeated one.
+    fillers += 1;
     // oxlint-disable-next-line no-await-in-loop
-    const r = await create(admin, booking(date, fit[0], "filler"));
+    const r = await create(admin, booking(date, fit[0], `filler ${fillers}`));
     if (r.status !== 201) {
       throw new Error(`Filler booking failed: ${r.status}`);
     }
@@ -238,12 +241,16 @@ const sameBookingTwice = async () => {
   const second = await create(customer, body);
   const replay = await create(customer, body, first.key);
   const both = first.status === 201 && second.status === 201;
-  const caught = first.status === 201 && second.status !== 201;
+  const caught =
+    first.status === 201 &&
+    second.status === 409 &&
+    second.body.code === "duplicate_booking" &&
+    replay.status === 200 &&
+    replay.id === first.id;
   cases.push({
     id: "1b",
     name: "Same customer submits the same booking twice with different keys",
-    expected:
-      "second is caught as a duplicate (product call); same key replays",
+    expected: "second refused 409 duplicate_booking; same key replays 200",
     pass: caught,
     responses: {
       first: short(first),
@@ -313,7 +320,7 @@ const dolliesGone = async (fleet: { tote: number; dolly: number }) => {
       // oxlint-disable-next-line no-await-in-loop
       const r = await create(
         admin,
-        booking(dates.dolliesGone, "4br", "dolly filler")
+        booking(dates.dolliesGone, "4br", `dolly filler ${i}`)
       );
       if (!r.id) {
         throw new Error(`Dolly filler failed: ${r.status}`);
