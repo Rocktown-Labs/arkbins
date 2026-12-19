@@ -9,7 +9,9 @@ export default Alchemy.Stack(
   "arkbins-demo",
   {
     providers: Cloudflare.providers(),
-    state: Alchemy.localState(),
+    // CI (PR previews) keeps state remotely so the destroy job on PR close
+    // can find what the deploy job created. Local runs keep the local store.
+    state: process.env.CI ? Cloudflare.state() : Alchemy.localState(),
   },
   Effect.gen(function* arkbins() {
     const stage = yield* Alchemy.Stage;
@@ -32,8 +34,9 @@ export default Alchemy.Stack(
           GOOGLE_CLIENT_SECRET: googleClientSecret.value,
         }
       : {};
-    if (!["auth", "local"].includes(stage)) {
-      throw new Error("Choose auth or local");
+    // auth and local are long-lived; pr-<n> is one PR preview, destroyed on close.
+    if (!/^(?:auth|local|pr-\d+)$/u.test(stage)) {
+      throw new Error("Choose auth, local, or pr-<number>");
     }
     const suffix = `-${stage}`;
     const db = yield* Cloudflare.D1.Database("sandbox", {
