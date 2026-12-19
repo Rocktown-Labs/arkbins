@@ -47,13 +47,65 @@ export interface Capacity {
   freeDonationTotes: number | null;
 }
 
-// D1 errors worth retrying (Cloudflare D1 docs: "Retry failed queries"). Constraint errors never are.
-const transientPattern =
-  /network connection lost|internal error|overloaded|timed? ?out|transient|reset because|SQLITE_BUSY|database is locked/iu;
-export const isTransient = (error: unknown) =>
-  error instanceof Error &&
-  transientPattern.test(error.message) &&
-  !/constraint/iu.test(error.message);
+// D1 failure classes, as fixed labels so a raw message (which can echo SQL values) never
+// reaches logs. Constraint comes first: it is never retried, even inside a wrapper whose own
+// message looks transient. Transient classes follow Cloudflare's "Retry failed queries" list.
+const ERROR_KINDS = [
+  ["constraint", /constraint/iu, false],
+  ["overloaded", /overloaded|too many requests|queued/iu, true],
+  ["timeout", /timed? ?out|exceeded/iu, true],
+  ["network", /network connection lost|reset because|transient/iu, true],
+  ["busy", /SQLITE_BUSY|database is locked/iu, true],
+  ["internal", /internal error/iu, true],
+  ["d1", /D1_/u, false],
+] as const;
+const messageOf = (value: unknown) => {
+  if (typeof value === "string") {
+    return value;
+  }
+  const message =
+    typeof value === "object" && value !== null && "message" in value
+      ? value.message
+      : undefined;
+  return typeof message === "string" ? message : undefined;
+};
+// Libraries (Better Auth, Kysely) wrap the D1 error, so walk the cause chain, innermost first:
+// the root cause names the failure, wrapper messages are generic.
+const messagesOf = (error: unknown): string[] => {
+  const messages: string[] = [];
+  let current = error;
+  for (let depth = 0; depth < 5 && current !== undefined; depth += 1) {
+    const message = messageOf(current);
+    if (message !== undefined) {
+      messages.unshift(message);
+    }
+    current =
+      typeof current === "object" && current !== null && "cause" in current
+        ? current.cause
+        : undefined;
+  }
+  return messages;
+};
+const classify = (error: unknown) => {
+  const messages = messagesOf(error);
+  if (messages.some((message) => ERROR_KINDS[0][1].test(message))) {
+    return ERROR_KINDS[0];
+  }
+  for (const message of messages) {
+    const kind = ERROR_KINDS.find(([, pattern]) => pattern.test(message));
+    if (kind) {
+      return kind;
+    }
+  }
+  return null;
+};
+export const errorKind = (error: unknown) => classify(error)?.[0] ?? "other";
+export const isTransient = (error: unknown) => classify(error)?.[2] === true;
+// One 503 body for every handler, so clients retry on `retryable` (with Retry-After: 1).
+export const UNAVAILABLE = {
+  error: "Temporarily unavailable, retry",
+  retryable: true,
+} as const;
 export const isUniqueViolation = (error: unknown) =>
   error instanceof Error && /UNIQUE constraint failed/iu.test(error.message);
 

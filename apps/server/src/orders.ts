@@ -10,7 +10,9 @@ import {
   capacitySql,
   fingerprint,
   health,
+  errorKind,
   isTransient,
+  UNAVAILABLE,
   isUniqueViolation,
   logEvent,
   reconcile,
@@ -324,18 +326,17 @@ export const orders = new Hono<OrdersEnv>()
     const requestId = c.get("requestId");
     if (isTransient(error)) {
       logEvent("db.unavailable", requestId, {
+        kind: errorKind(error),
         method: c.req.method,
         route: routePath(c),
       });
       c.header("Retry-After", "1");
-      return c.json(
-        { error: "Temporarily unavailable, retry", retryable: true },
-        503
-      );
+      return c.json(UNAVAILABLE, 503);
     }
     // Class name only: messages can echo SQL values.
     logEvent("api.error", requestId, {
       name: error.name,
+      kind: errorKind(error),
       method: c.req.method,
       route: routePath(c),
     });
