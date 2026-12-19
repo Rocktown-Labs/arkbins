@@ -29,6 +29,23 @@ const locationError = () =>
     ? "Sign-in failed. Try again."
     : "";
 
+const isProtectedPath = (path: string) =>
+  path === "/dashboard" ||
+  path.startsWith("/dashboard/") ||
+  path === "/admin" ||
+  path.startsWith("/admin/");
+
+// Only same-site paths; never "//host", "/\\host", or the sign-in page itself.
+const nextPathFrom = (search: string) => {
+  const raw = new URLSearchParams(search).get("next") ?? "";
+  const safe =
+    raw.startsWith("/") &&
+    !raw.startsWith("//") &&
+    !raw.startsWith("/\\") &&
+    !raw.startsWith("/sign-in");
+  return safe ? raw : "/dashboard";
+};
+
 const Login = () => {
   const [register, setRegister] = useState(false);
   const [google, setGoogle] = useState(false);
@@ -124,8 +141,8 @@ const Login = () => {
             try {
               const result = await authClient.signIn.social({
                 provider: "google",
-                callbackURL: `${location.origin}/dashboard`,
-                errorCallbackURL: `${location.origin}/dashboard?error=google`,
+                callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
+                errorCallbackURL: `${location.origin}/sign-in?error=google`,
               });
               if (result.error) {
                 setError("Google sign-in failed.");
@@ -398,13 +415,14 @@ const Workspace = ({ profile }: { profile: Profile }) => {
     }
     setBusy(false);
   };
-  if (location.pathname.startsWith("/admin") && !admin) {
-    return (
-      <>
-        <h1>Admin access required</h1>
-        <a href="/dashboard">My orders</a>
-      </>
-    );
+  const customerOnAdmin = !admin && location.pathname.startsWith("/admin");
+  useEffect(() => {
+    if (customerOnAdmin) {
+      location.replace("/dashboard");
+    }
+  }, [customerOnAdmin]);
+  if (customerOnAdmin) {
+    return null;
   }
   return (
     <>
@@ -612,6 +630,21 @@ export const Rentals = () => {
       })
       .catch(() => setError("Cannot load your account. Refresh to retry."));
   }, []);
+  useEffect(() => {
+    if (profile === undefined) {
+      return;
+    }
+    const here = location.pathname;
+    if (profile === null && isProtectedPath(here)) {
+      location.replace(
+        `/sign-in?next=${encodeURIComponent(here + location.search)}`
+      );
+      return;
+    }
+    if (profile && here === "/sign-in") {
+      location.replace(nextPathFrom(location.search));
+    }
+  }, [profile]);
   return (
     <section className="demo-orders rentals">
       <header>
