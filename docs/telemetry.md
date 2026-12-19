@@ -8,13 +8,14 @@ Every request writes one JSON log line through `console`, which Cloudflare Worke
 
 | Field | Example | Notes |
 | --- | --- | --- |
-| `event` | `request` | `unhandled_error` is written for each thrown error. |
+| `event` | `request` | `unhandled_error` is written for each thrown error that is not a temporary D1 failure; `db.unavailable` for one that is (answered 503). |
 | `requestId` | UUID v4 | Also returned as the `X-Request-Id` response header. |
 | `area` | `auth`, `orders` | Coarse route group. Path ids and query strings are dropped. |
 | `method` | `POST` |  |
 | `status` | `401` |  |
 | `latencyMs` | `42` | Time from middleware entry to response. |
 | `errorName` | `BetterAuthError` | Error class name only. Messages are never logged. |
+| `errorKind` | `overloaded` | Fixed label from the error and its causes: `constraint`, `overloaded`, `timeout`, `network`, `busy`, `internal`, `d1` or `other`. Never the message. |
 | `level` | `warn`, `error` | `error` for 5xx, `warn` for 4xx, `info` otherwise. |
 
 Cloudflare invocation logs (status, CPU, duration per request) are enabled on the server Worker in `packages/infra/alchemy.run.ts`.
@@ -47,7 +48,7 @@ Thresholds are starting points for the preview stage. Tune them after a week of 
 ## Recovery
 
 - **Bad deploy:** roll back with `wrangler rollback` for the Worker, or redeploy the previous Git commit with `bunx alchemy deploy --stage auth`.
-- **D1 unavailable:** `unhandled_error` lines with `errorName` pointing at D1 or Better Auth. Check Cloudflare status, then retry. Sign-in and order routes fail closed (500), so no partial writes are reported as success.
+- **D1 unavailable:** `db.unavailable` lines, with `errorKind` naming the class (for example `overloaded`). Reads, session lookups and keyed writes are retried up to 3 times inside the request; if that is not enough the API answers 503 with `Retry-After: 1` and `retryable: true`, so clients retry with the same `Idempotency-Key`. Nothing is reported as success unless it committed. Check Cloudflare status if this lasts more than a few minutes.
 - **Origin rejected spikes:** usually a web URL change. Check the `ORIGIN` binding in `alchemy.run.ts`.
 
 ## Verifying telemetry

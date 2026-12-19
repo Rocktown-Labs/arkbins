@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 
+import { errorKind, isTransient, UNAVAILABLE, withRetry } from "./order-ops";
 import { orders } from "./orders";
 
 interface Bindings {
@@ -170,18 +171,19 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     return auth(c.env).handler(c.req.raw);
   })
   .use("/api/*", async (c, proceed) => {
-    const session = await auth(c.env).api.getSession({
-      headers: c.req.raw.headers,
-    });
+    // Session reads hit D1 on every API call, so they get the same bounded retry as order reads.
+    const session = await withRetry(() =>
+      auth(c.env).api.getSession({ headers: c.req.raw.headers })
+    );
     if (!session) {
       return c.json({ error: "Sign in required" }, 401);
     }
     const { id, email, name } = session.user;
-    const grant = await c.env.DB.prepare(
-      "SELECT 1 FROM admin_grants WHERE user_id=?"
-    )
-      .bind(id)
-      .first();
+    const grant = await withRetry(() =>
+      c.env.DB.prepare("SELECT 1 FROM admin_grants WHERE user_id=?")
+        .bind(id)
+        .first()
+    );
     c.set("user", { id, email, name, role: grant ? "admin" : "customer" });
     await proceed();
   })
@@ -190,12 +192,18 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   // Hono's onError takes a callback by design; keep it as the single error hook.
   // oxlint-disable-next-line promise/prefer-await-to-callbacks
   .onError((error, c) => {
+    const transient = isTransient(error);
     logLine("error", {
-      event: "unhandled_error",
+      event: transient ? "db.unavailable" : "unhandled_error",
       requestId: c.var.requestId ?? "none",
       area: areaOf(c.req.path),
       errorName: error instanceof Error ? error.name : "NonError",
+      errorKind: errorKind(error),
     });
+    if (transient) {
+      c.header("Retry-After", "1");
+      return c.json(UNAVAILABLE, 503);
+    }
     return c.json({ error: "Request failed" }, 500);
   });
 export type AppType = typeof app;

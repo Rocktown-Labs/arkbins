@@ -1,121 +1,79 @@
+// Order, inventory and issue API (Hono RPC). Mounted by index.ts under /api after the session middleware.
 import type { D1Database } from "@cloudflare/workers-types";
 import { Hono } from "hono";
+import type { Context } from "hono";
+import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
+
+import {
+  capacitySql,
+  fingerprint,
+  health,
+  errorKind,
+  isTransient,
+  UNAVAILABLE,
+  isUniqueViolation,
+  logEvent,
+  reconcile,
+  shortfallIssueSql,
+  withRetry,
+} from "./order-ops";
+import type { Capacity } from "./order-ops";
+import {
+  advanceFrom,
+  auditQuery,
+  availabilityQuery,
+  can,
+  cities,
+  idempotencyKey,
+  inventoryInput,
+  issueAction,
+  issueInput,
+  issueListQuery,
+  kits,
+  orderAction,
+  orderInput,
+  orderListQuery,
+  quote,
+  quoteInput,
+  skus,
+  today,
+  windows,
+} from "./order-policy";
+import type { issueCategories, OrderStatus, Role } from "./order-policy";
+
+export { reconcile } from "./order-ops";
 
 export interface OrdersEnv {
   Bindings: { DB: D1Database; ORIGIN: string };
   Variables: {
-    user: {
-      id: string;
-      email: string;
-      name: string;
-      role: "customer" | "admin";
-    };
+    user: { id: string; email: string; name: string; role: Role };
+    requestId: string;
   };
 }
 
-// Launch fleet: 100 HDX 27-gal totes (research-pack.md). Red-lid donation totes are tracked separately.
-const FLEET_TOTES = 100;
-// Longest rental is 3 weeks, so only orders starting within 21 days before a date can overlap it.
-const MAX_DAYS = 21;
-const kits = {
-  "1br": {
-    name: "1-Bedroom / Dorm Kit",
-    totes: 20,
-    dollies: 1,
-    priceCents: { 1: 6900, 2: 8900, 3: 10_900 },
-  },
-  "2br": {
-    name: "2-Bedroom Home Kit",
-    totes: 35,
-    dollies: 1,
-    priceCents: { 1: 9900, 2: 11_900, 3: 14_900 },
-  },
-  "3br": {
-    name: "3-Bedroom House Kit",
-    totes: 55,
-    dollies: 2,
-    priceCents: { 1: 13_900, 2: 16_900, 3: 19_900 },
-  },
-  "4br": {
-    name: "4-Bedroom+ Big Move",
-    totes: 75,
-    dollies: 2,
-    priceCents: { 1: 17_900, 2: 21_900, 3: 25_900 },
-  },
-} as const;
-const cities = [
-  "Searcy",
-  "Beebe",
-  "Cabot",
-  "Conway",
-  "Little Rock",
-  "Jonesboro",
-] as const;
-const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
-// Only Searcy's combined rate is verified (B1 spec §6.3: 10.25% sales + 1% short-term rental).
-// Other cities are destination-sourced and get tax at confirmation, never a guessed rate.
-const taxRateBps: Partial<Record<(typeof cities)[number], number>> = {
-  Searcy: 1125,
+type Quote = ReturnType<typeof quote>;
+export type Order = Omit<Quote, "city"> & {
+  id: string;
+  userId: string;
+  email: string;
+  city: (typeof cities)[number];
+  startDate: string;
+  endDate: string;
+  deliveryWindow: (typeof windows)[number];
+  deliveryAddress: string;
+  pickupAddress: string | null;
+  contactPhone: string;
+  notes: string | null;
+  status: OrderStatus;
+  returnedTotes: number | null;
+  returnedDollies: number | null;
+  cancelledAt: string | null;
+  cancelReason: string | null;
+  createdAt: string;
+  updatedAt: string;
 };
-const statuses = ["booked", "delivered", "picked_up", "cancelled"] as const;
-const next = { booked: "delivered", delivered: "picked_up" } as const;
-
-const kit = z.enum(["1br", "2br", "3br", "4br"]);
-const weeks = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-const city = z.enum(cities);
-const quoteInput = z.strictObject({ kit, weeks, city });
-const orderInput = z.strictObject({
-  kit,
-  weeks,
-  city,
-  startDate: z.iso.date(),
-  deliveryWindow: z.enum(windows),
-  deliveryAddress: z.string().trim().min(5).max(200),
-  pickupAddress: z.string().trim().min(5).max(200).optional(),
-  contactPhone: z
-    .string()
-    .trim()
-    .regex(/^\+?[\d\s().-]{7,20}$/u),
-  notes: z.string().trim().max(500).optional(),
-});
-const actionInput = z.strictObject({ action: z.enum(["advance", "cancel"]) });
-const availabilityQuery = z.object({
-  start: z.iso.date(),
-  weeks: z.coerce.number().pipe(weeks),
-});
-const listQuery = z.object({ status: z.enum(statuses).optional() });
-const issueCategories = [
-  "missing_tote",
-  "damaged_tote",
-  "delivery",
-  "pickup",
-  "billing",
-  "other",
-] as const;
-const issueInput = z.strictObject({
-  category: z.enum(issueCategories),
-  // Matches printed QR stickers: BIN-042, DON-01.
-  binCode: z
-    .string()
-    .regex(/^(?:BIN-\d{3}|DON-\d{2})$/u)
-    .optional(),
-  description: z.string().trim().min(3).max(1000),
-});
-const issueAction = z.discriminatedUnion("action", [
-  z.strictObject({
-    action: z.literal("resolve"),
-    resolution: z.string().trim().min(3).max(1000),
-  }),
-  z.strictObject({ action: z.literal("reopen") }),
-]);
-const issueQuery = z.object({
-  status: z.enum(["open", "resolved"]).optional(),
-});
-const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,bin_code AS binCode,description,status,
-resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
-
 export interface Issue {
   id: string;
   orderId: string;
@@ -129,58 +87,32 @@ export interface Issue {
   resolvedAt: string | null;
   createdAt: string;
 }
+export interface AuditEvent {
+  id: number;
+  entity: "order" | "issue" | "inventory" | "ops";
+  entityId: string;
+  action: string;
+  actorId: string | null;
+  requestId: string | null;
+  detail: Record<string, unknown> | null;
+  createdAt: string;
+}
+export interface InventoryItem {
+  sku: (typeof skus)[number];
+  total: number | null;
+  updatedAt: string;
+}
 
-const quote = (input: z.infer<typeof quoteInput>) => {
-  const k = kits[input.kit];
-  const subtotalCents = k.priceCents[input.weeks];
-  const rate = taxRateBps[input.city] ?? null;
-  const taxCents =
-    rate === null ? null : Math.round((subtotalCents * rate) / 10_000);
-  return {
-    kit: input.kit,
-    weeks: input.weeks,
-    city: input.city,
-    totes: k.totes,
-    dollies: k.dollies,
-    donationTotes: 1,
-    subtotalCents,
-    taxRateBps: rate,
-    taxCents,
-    totalCents: taxCents === null ? null : subtotalCents + taxCents,
-  };
-};
-type Quote = ReturnType<typeof quote>;
-
-// Totes free on the busiest day of [?1, ?1 + ?2 days). Returned (picked_up) and cancelled totes are free.
-const freeTotes = `WITH RECURSIVE days(day) AS (
- SELECT ?1 UNION ALL SELECT date(day,'+1 day') FROM days WHERE day < date(?1,'+'||(?2-1)||' days')
-), live AS MATERIALIZED (
- SELECT start_date,end_date,totes FROM rental_orders WHERE status IN ('booked','delivered')
- AND start_date>date(?1,'-${MAX_DAYS} days') AND start_date<date(?1,'+'||?2||' days')
-) SELECT ${FLEET_TOTES}-COALESCE(MAX(used),0) AS free FROM (
- SELECT day,SUM(totes) used FROM days JOIN live ON start_date<=day AND end_date>day GROUP BY day
-)`;
 const columns = `id,user_id AS userId,email,kit,weeks,totes,dollies,donation_totes AS donationTotes,city,
 start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,delivery_address AS deliveryAddress,
 pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
-tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,created_at AS createdAt,updated_at AS updatedAt`;
-
-export type Order = Omit<Quote, "city"> & {
-  id: string;
-  userId: string;
-  email: string;
-  city: (typeof cities)[number];
-  startDate: string;
-  endDate: string;
-  deliveryWindow: (typeof windows)[number];
-  deliveryAddress: string;
-  pickupAddress: string | null;
-  contactPhone: string;
-  notes: string | null;
-  status: (typeof statuses)[number];
-  createdAt: string;
-  updatedAt: string;
-};
+tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,returned_totes AS returnedTotes,
+returned_dollies AS returnedDollies,cancelled_at AS cancelledAt,cancel_reason AS cancelReason,
+created_at AS createdAt,updated_at AS updatedAt`;
+const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,bin_code AS binCode,description,status,
+resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
+const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
+const REPLAYED = "Idempotent-Replayed";
 
 const parse =
   <T extends z.ZodType>(schema: T, message: string) =>
@@ -191,38 +123,264 @@ const parse =
       : c.json({ error: message, issues: z.flattenError(result.error) }, 400);
   };
 
-const nextStatus = (
-  current: Order["status"],
-  action: "advance" | "cancel"
-): Order["status"] | undefined => {
-  if (action === "cancel") {
-    return current === "booked" ? "cancelled" : undefined;
+const keyError = {
+  error: "Idempotency-Key header must be 8-100 letters, digits, - or _",
+} as const;
+// undefined: header absent. null: header present but malformed.
+const readKey = (header: string | undefined) => {
+  if (header === undefined) {
+    return;
   }
-  return next[current as keyof typeof next];
+  const parsed = idempotencyKey.safeParse(header);
+  return parsed.success ? parsed.data : null;
 };
 
-const today = () => new Date().toISOString().slice(0, 10);
+// Names the first resource that ran out, in the order the booking statement checks them.
+const shortage = (
+  free: Capacity | null,
+  need: { totes: number; dollies: number }
+) => {
+  if ((free?.freeTotes ?? 0) < need.totes) {
+    return "Insufficient totes";
+  }
+  if ((free?.freeDollies ?? 0) < need.dollies) {
+    return "Insufficient dollies";
+  }
+  return "Insufficient donation totes";
+};
+
+const capacity = (db: D1Database, start: string, days: number) =>
+  db.prepare(capacitySql).bind(start, days).first<Capacity>();
+
+type Keyed<T> = T & { requestHash: string | null };
+const strip = <T>({ requestHash: _, ...row }: Keyed<T>) => row as T;
+
+// Find-or-create keyed on (owner, Idempotency-Key). A retry after a lost reply finds the first
+// row; a racing duplicate hits the unique index and reads the winner.
+const keyed = async <T>(options: {
+  find: () => Promise<Keyed<T> | null>;
+  create: () => Promise<T | null>;
+  hash: string;
+}) => {
+  const settle = (row: Keyed<T>) =>
+    row.requestHash === options.hash
+      ? ({ kind: "replayed", row: strip(row) } as const)
+      : ({ kind: "conflict" } as const);
+  const existing = await options.find();
+  if (existing) {
+    return settle(existing);
+  }
+  try {
+    const row = await options.create();
+    if (row) {
+      return { kind: "created", row } as const;
+    }
+    // A racing duplicate may have taken the last units, so the capacity WHERE dropped this row
+    // before the unique index could fire. Read the winner before calling it a rejection.
+    const winner = await options.find();
+    return winner ? settle(winner) : ({ kind: "rejected" } as const);
+  } catch (error) {
+    const winner = isUniqueViolation(error) ? await options.find() : null;
+    if (winner) {
+      return settle(winner);
+    }
+    throw error;
+  }
+};
+
+type OrderCtx = Context<OrdersEnv>;
+type Advance = Extract<z.infer<typeof orderAction>, { action: "advance" }>;
+type Cancel = Extract<z.infer<typeof orderAction>, { action: "cancel" }>;
+type ReadOrder = () => Promise<Order | null>;
+
+// Fulfillment step. The status change and the shortfall issue commit together; audit rows come from triggers.
+const advanceOrder = async (
+  c: OrderCtx,
+  row: Order,
+  b: Advance,
+  read: ReadOrder
+) => {
+  const { user } = c.var;
+  const requestId = c.get("requestId");
+  const { id } = row;
+  if (!can(user.role, { order: ["fulfill"] })) {
+    return c.json({ error: "Admins only" }, 403);
+  }
+  const target = advanceFrom(b.expectedStatus);
+  const returning =
+    b.returnedTotes !== undefined || b.returnedDollies !== undefined;
+  if (returning && target !== "picked_up") {
+    return c.json({ error: "Returned counts apply only at pickup" }, 400);
+  }
+  if (
+    (b.returnedTotes ?? 0) > row.totes ||
+    (b.returnedDollies ?? 0) > row.dollies
+  ) {
+    return c.json({ error: "Returned more than the order holds" }, 400);
+  }
+  const [updated] = await withRetry(() =>
+    c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE rental_orders SET status=?1,updated_at=${now},updated_by=?2,request_id=?3,
+ returned_totes=CASE WHEN ?1='picked_up' THEN COALESCE(?4,totes) ELSE returned_totes END,
+ returned_dollies=CASE WHEN ?1='picked_up' THEN COALESCE(?5,dollies) ELSE returned_dollies END
+ WHERE id=?6 AND status=?7 RETURNING ${columns}`
+      ).bind(
+        target ?? null,
+        user.id,
+        requestId ?? null,
+        b.returnedTotes ?? null,
+        b.returnedDollies ?? null,
+        id,
+        b.expectedStatus
+      ),
+      c.env.DB.prepare(shortfallIssueSql).bind(id, user.id, requestId ?? null),
+    ])
+  );
+  const order = (updated?.results as Order[] | undefined)?.[0];
+  if (order) {
+    logEvent("order.status", requestId, {
+      orderId: id,
+      from: b.expectedStatus,
+      to: order.status,
+      missingTotes:
+        order.returnedTotes === null ? 0 : order.totes - order.returnedTotes,
+      missingDollies:
+        order.returnedDollies === null
+          ? 0
+          : order.dollies - order.returnedDollies,
+    });
+    return c.json(order, 200);
+  }
+  const current = await withRetry(read);
+  if (current && current.status === target) {
+    c.header(REPLAYED, "true");
+    return c.json(current, 200);
+  }
+  return c.json(
+    { error: "Order changed, refresh", status: current?.status ?? null },
+    409
+  );
+};
+
+const cancelOrder = async (
+  c: OrderCtx,
+  row: Order,
+  b: Cancel,
+  read: ReadOrder
+) => {
+  const { user } = c.var;
+  const requestId = c.get("requestId");
+  const { id } = row;
+  const any = can(user.role, { order: ["cancelAny"] });
+  if (!(any || can(user.role, { order: ["cancel"] }))) {
+    return c.json({ error: "Forbidden" }, 403);
+  }
+  if (row.status === "cancelled") {
+    c.header(REPLAYED, "true");
+    return c.json(row, 200);
+  }
+  if (row.status !== "booked") {
+    return c.json(
+      { error: "Only booked orders can be cancelled", status: row.status },
+      409
+    );
+  }
+  if (!any && row.startDate < today()) {
+    return c.json(
+      { error: "Rental has started; contact ArkBins to cancel" },
+      409
+    );
+  }
+  const cancelled = await withRetry(() =>
+    c.env.DB.prepare(
+      `UPDATE rental_orders SET status='cancelled',cancelled_at=${now},updated_at=${now},cancel_reason=?1,
+ updated_by=?2,request_id=?3 WHERE id=?4 AND status='booked' RETURNING ${columns}`
+    )
+      .bind(b.reason ?? null, user.id, requestId ?? null, id)
+      .first<Order>()
+  );
+  if (cancelled) {
+    logEvent("order.status", requestId, {
+      orderId: id,
+      from: "booked",
+      to: "cancelled",
+      byAdmin: user.role === "admin",
+    });
+    return c.json(cancelled, 200);
+  }
+  const current = await withRetry(read);
+  if (current?.status === "cancelled") {
+    c.header(REPLAYED, "true");
+    return c.json(current, 200);
+  }
+  return c.json(
+    { error: "Order changed, refresh", status: current?.status ?? null },
+    409
+  );
+};
 
 export const orders = new Hono<OrdersEnv>()
-  .use("*", async (c, n) => {
+  // oxlint-disable-next-line promise/prefer-await-to-callbacks
+  .onError((error, c) => {
+    const requestId = c.get("requestId");
+    if (isTransient(error)) {
+      logEvent("db.unavailable", requestId, {
+        kind: errorKind(error),
+        method: c.req.method,
+        route: routePath(c),
+      });
+      c.header("Retry-After", "1");
+      return c.json(UNAVAILABLE, 503);
+    }
+    // Class name only: messages can echo SQL values.
+    logEvent("api.error", requestId, {
+      name: error.name,
+      kind: errorKind(error),
+      method: c.req.method,
+      route: routePath(c),
+    });
+    return c.json({ error: "Internal error", requestId }, 500);
+  })
+  .use("*", async (c, proceed) => {
     if (!c.var.user) {
       return c.json({ error: "Unauthorized" }, 401);
     }
     c.header("Cache-Control", "private, no-store");
-    await n();
+    await proceed();
   })
-  .get("/catalog", (c) =>
-    c.json({ kits, cities, windows, fleetTotes: FLEET_TOTES }, 200)
-  )
+  .use("/admin/*", async (c, proceed) => {
+    if (c.var.user.role !== "admin") {
+      return c.json({ error: "Admins only" }, 403);
+    }
+    await proceed();
+  })
+  .get("/catalog", async (c) => {
+    const tote = await withRetry(() =>
+      c.env.DB.prepare("SELECT total FROM inventory WHERE sku='tote'").first<
+        number | null
+      >("total")
+    );
+    return c.json({ kits, cities, windows, fleetTotes: tote ?? 0 }, 200);
+  })
   .get(
     "/availability",
     validator("query", parse(availabilityQuery, "Invalid availability query")),
     async (c) => {
       const q = c.req.valid("query");
-      const free = await c.env.DB.prepare(freeTotes)
-        .bind(q.start, q.weeks * 7)
-        .first<number>("free");
-      return c.json({ availableTotes: free ?? 0 }, 200);
+      const free = await withRetry(() =>
+        capacity(c.env.DB, q.start, q.weeks * 7)
+      );
+      const donation = free?.freeDonationTotes ?? null;
+      return c.json(
+        {
+          availableTotes: Math.max(free?.freeTotes ?? 0, 0),
+          availableDollies: Math.max(free?.freeDollies ?? 0, 0),
+          availableDonationTotes:
+            donation === null ? null : Math.max(donation, 0),
+        },
+        200
+      );
     }
   )
   .post("/quote", validator("json", parse(quoteInput, "Invalid quote")), (c) =>
@@ -230,113 +388,190 @@ export const orders = new Hono<OrdersEnv>()
   )
   .get(
     "/orders",
-    validator("query", parse(listQuery, "Invalid status")),
+    validator("query", parse(orderListQuery, "Invalid order query")),
     async (c) => {
       const { user } = c.var;
-      const { status } = c.req.valid("query");
-      const where: string[] = [];
-      const binds: string[] = [];
-      if (user.role !== "admin") {
-        where.push("user_id=?");
-        binds.push(user.id);
-      }
-      if (status) {
-        where.push("status=?");
-        binds.push(status);
-      }
-      const rows = await c.env.DB.prepare(
-        `SELECT ${columns} FROM rental_orders ${where.length ? `WHERE ${where.join(" AND ")}` : ""} ORDER BY created_at DESC LIMIT 100`
-      )
-        .bind(...binds)
-        .all<Order>();
+      const q = c.req.valid("query");
+      const all = can(user.role, { order: ["readAny"] });
+      const rows = await withRetry(() =>
+        c.env.DB.prepare(
+          `SELECT ${columns} FROM rental_orders WHERE (?1 OR user_id=?2) AND (?3 IS NULL OR status=?3)
+ AND (?4 IS NULL OR created_at<?4) ORDER BY created_at DESC LIMIT ?5`
+        )
+          .bind(
+            all ? 1 : 0,
+            user.id,
+            q.status ?? null,
+            q.before ?? null,
+            q.limit
+          )
+          .all<Order>()
+      );
       return c.json(rows.results, 200);
     }
   )
   .get("/orders/:id", async (c) => {
     const { user } = c.var;
-    const row = await c.env.DB.prepare(
-      `SELECT ${columns} FROM rental_orders WHERE id=?1 AND (?2 OR user_id=?3)`
-    )
-      .bind(c.req.param("id"), user.role === "admin" ? 1 : 0, user.id)
-      .first<Order>();
+    const row = await withRetry(() =>
+      c.env.DB.prepare(
+        `SELECT ${columns} FROM rental_orders WHERE id=?1 AND (?2 OR user_id=?3)`
+      )
+        .bind(
+          c.req.param("id"),
+          can(user.role, { order: ["readAny"] }) ? 1 : 0,
+          user.id
+        )
+        .first<Order>()
+    );
     return row ? c.json(row, 200) : c.json({ error: "Not found" }, 404);
   })
   .post(
     "/orders",
     validator("json", parse(orderInput, "Invalid order")),
     async (c) => {
+      const started = Date.now();
+      const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { order: ["create"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const key = readKey(c.req.header("Idempotency-Key"));
+      if (!key) {
+        return c.json(keyError, 400);
+      }
       const b = c.req.valid("json");
       if (b.startDate < today() || b.startDate > "9999-12-01") {
         return c.json({ error: "Start date must be today or later" }, 400);
       }
-      const { user } = c.var;
       const q = quote(b);
-      // Capacity check and insert run as one statement, so two bookings cannot both take the last totes.
-      const row = await c.env.DB.prepare(
-        `INSERT INTO rental_orders(start_date,end_date,id,user_id,email,kit,weeks,totes,dollies,city,delivery_window,
- delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents)
- SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19
- WHERE ?8 <= (${freeTotes}) RETURNING ${columns}`
-      )
-        .bind(
-          b.startDate,
-          b.weeks * 7,
-          crypto.randomUUID(),
-          user.id,
-          user.email,
-          b.kit,
-          b.weeks,
-          q.totes,
-          q.dollies,
-          b.city,
-          b.deliveryWindow,
-          b.deliveryAddress,
-          b.pickupAddress ?? null,
-          b.contactPhone,
-          b.notes ?? null,
-          q.subtotalCents,
-          q.taxRateBps,
-          q.taxCents,
-          q.totalCents
-        )
-        .first<Order>();
-      return row
-        ? c.json(row, 201)
-        : c.json({ error: "Insufficient totes" }, 409);
+      const hash = await fingerprint(b);
+      let attempts = 1;
+      const result = await withRetry(
+        () =>
+          keyed<Order>({
+            find: () =>
+              c.env.DB.prepare(
+                `SELECT ${columns},request_hash AS requestHash FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2`
+              )
+                .bind(user.id, key)
+                .first<Keyed<Order>>(),
+            hash,
+            // Capacity check and insert are one statement, so two bookings cannot both take the last units.
+            create: () =>
+              c.env.DB.prepare(
+                `INSERT INTO rental_orders(start_date,end_date,id,user_id,email,kit,weeks,totes,dollies,city,delivery_window,
+ delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents,
+ idempotency_key,request_hash,updated_by,request_id)
+ SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?4,?22
+ FROM (${capacitySql}) cap WHERE ?8<=cap.freeTotes AND ?9<=cap.freeDollies
+ AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=1) RETURNING ${columns}`
+              )
+                .bind(
+                  b.startDate,
+                  b.weeks * 7,
+                  crypto.randomUUID(),
+                  user.id,
+                  user.email,
+                  b.kit,
+                  b.weeks,
+                  q.totes,
+                  q.dollies,
+                  b.city,
+                  b.deliveryWindow,
+                  b.deliveryAddress,
+                  b.pickupAddress ?? null,
+                  b.contactPhone,
+                  b.notes ?? null,
+                  q.subtotalCents,
+                  q.taxRateBps,
+                  q.taxCents,
+                  q.totalCents,
+                  key,
+                  hash,
+                  requestId ?? null
+                )
+                .first<Order>(),
+          }),
+        (attempt) => {
+          attempts = attempt + 1;
+          logEvent("db.retry", requestId, { route: "POST /orders", attempt });
+        }
+      );
+      const timing = { latencyMs: Date.now() - started, attempts };
+      switch (result.kind) {
+        case "created": {
+          logEvent("order.created", requestId, {
+            orderId: result.row.id,
+            kit: b.kit,
+            weeks: b.weeks,
+            city: b.city,
+            totes: q.totes,
+            dollies: q.dollies,
+            ...timing,
+          });
+          return c.json(result.row, 201);
+        }
+        case "replayed": {
+          logEvent("order.replayed", requestId, {
+            orderId: result.row.id,
+            ...timing,
+          });
+          c.header(REPLAYED, "true");
+          return c.json(result.row, 200);
+        }
+        case "conflict": {
+          logEvent("order.key_conflict", requestId, timing);
+          return c.json(
+            {
+              error: "Idempotency-Key was already used with a different order",
+            },
+            422
+          );
+        }
+        default: {
+          const free = await withRetry(() =>
+            capacity(c.env.DB, b.startDate, b.weeks * 7)
+          );
+          logEvent("order.rejected", requestId, {
+            reason: "capacity",
+            kit: b.kit,
+            weeks: b.weeks,
+            freeTotes: free?.freeTotes,
+            freeDollies: free?.freeDollies,
+            ...timing,
+          });
+          return c.json(
+            {
+              error: shortage(free, q),
+              availableTotes: Math.max(free?.freeTotes ?? 0, 0),
+              availableDollies: Math.max(free?.freeDollies ?? 0, 0),
+            },
+            409
+          );
+        }
+      }
     }
   )
   .patch(
     "/orders/:id",
-    validator("json", parse(actionInput, "Invalid action")),
+    validator("json", parse(orderAction, "Invalid action")),
     async (c) => {
       const { user } = c.var;
       const id = c.req.param("id");
-      const isAdmin = user.role === "admin";
-      const row = await c.env.DB.prepare(
-        "SELECT status FROM rental_orders WHERE id=?1 AND (?2 OR user_id=?3)"
-      )
-        .bind(id, isAdmin ? 1 : 0, user.id)
-        .first<Pick<Order, "status">>();
+      const b = c.req.valid("json");
+      const read = () =>
+        c.env.DB.prepare(
+          `SELECT ${columns} FROM rental_orders WHERE id=?1 AND (?2 OR user_id=?3)`
+        )
+          .bind(id, can(user.role, { order: ["readAny"] }) ? 1 : 0, user.id)
+          .first<Order>();
+      const row = await withRetry(read);
       if (!row) {
         return c.json({ error: "Not found" }, 404);
       }
-      const { action } = c.req.valid("json");
-      if (action === "advance" && !isAdmin) {
-        return c.json({ error: "Admins only" }, 403);
-      }
-      const status = nextStatus(row.status, action);
-      if (!status) {
-        return c.json({ error: "Invalid transition" }, 409);
-      }
-      const updated = await c.env.DB.prepare(
-        `UPDATE rental_orders SET status=?1,updated_at=strftime('%Y-%m-%dT%H:%M:%fZ','now')
- WHERE id=?2 AND status=?3 RETURNING ${columns}`
-      )
-        .bind(status, id, row.status)
-        .first<Order>();
-      return updated
-        ? c.json(updated, 200)
-        : c.json({ error: "Order changed, refresh" }, 409);
+      return b.action === "advance"
+        ? advanceOrder(c, row, b, read)
+        : cancelOrder(c, row, b, read);
     }
   )
   .post(
@@ -344,48 +579,114 @@ export const orders = new Hono<OrdersEnv>()
     validator("json", parse(issueInput, "Invalid issue")),
     async (c) => {
       const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { issue: ["create"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const key = readKey(c.req.header("Idempotency-Key"));
+      if (key === null) {
+        return c.json(keyError, 400);
+      }
       const b = c.req.valid("json");
-      // Insert only when the caller can see the order; no row means 404.
-      const row = await c.env.DB.prepare(
-        `INSERT INTO rental_order_issues(id,order_id,reporter_id,category,bin_code,description)
- SELECT ?1,id,?2,?3,?4,?5 FROM rental_orders WHERE id=?6 AND (?7 OR user_id=?2) RETURNING ${issueColumns}`
-      )
-        .bind(
-          crypto.randomUUID(),
-          user.id,
-          b.category,
-          b.binCode ?? null,
-          b.description,
-          c.req.param("id"),
-          user.role === "admin" ? 1 : 0
-        )
-        .first<Issue>();
-      return row ? c.json(row, 201) : c.json({ error: "Not found" }, 404);
+      const hash = await fingerprint({ ...b, orderId: c.req.param("id") });
+      // Without a key a lost reply cannot be told apart from a failed insert, so only keyed creates retry.
+      const open = () =>
+        keyed<Issue>({
+          find: async () =>
+            key
+              ? await c.env.DB.prepare(
+                  `SELECT ${issueColumns},request_hash AS requestHash FROM rental_order_issues WHERE reporter_id=?1 AND idempotency_key=?2`
+                )
+                  .bind(user.id, key)
+                  .first<Keyed<Issue>>()
+              : null,
+          hash,
+          // Insert only when the caller can see the order; no row means 404.
+          create: () =>
+            c.env.DB.prepare(
+              `INSERT INTO rental_order_issues(id,order_id,reporter_id,category,bin_code,description,idempotency_key,request_hash,updated_by,request_id)
+ SELECT ?1,id,?2,?3,?4,?5,?8,?9,?2,?10 FROM rental_orders WHERE id=?6 AND (?7 OR user_id=?2) RETURNING ${issueColumns}`
+            )
+              .bind(
+                crypto.randomUUID(),
+                user.id,
+                b.category,
+                b.binCode ?? null,
+                b.description,
+                c.req.param("id"),
+                can(user.role, { order: ["readAny"] }) ? 1 : 0,
+                key ?? null,
+                hash,
+                requestId ?? null
+              )
+              .first<Issue>(),
+        });
+      const result = key ? await withRetry(open) : await open();
+      switch (result.kind) {
+        case "created": {
+          logEvent("issue.opened", requestId, {
+            issueId: result.row.id,
+            orderId: result.row.orderId,
+            category: b.category,
+          });
+          return c.json(result.row, 201);
+        }
+        case "replayed": {
+          c.header(REPLAYED, "true");
+          return c.json(result.row, 200);
+        }
+        case "conflict": {
+          return c.json(
+            {
+              error: "Idempotency-Key was already used with a different issue",
+            },
+            422
+          );
+        }
+        default: {
+          return c.json({ error: "Not found" }, 404);
+        }
+      }
     }
   )
   .get("/orders/:id/issues", async (c) => {
     const { user } = c.var;
-    const rows = await c.env.DB.prepare(
-      `SELECT ${issueColumns} FROM rental_order_issues WHERE order_id=?1 AND EXISTS
+    const rows = await withRetry(() =>
+      c.env.DB.prepare(
+        `SELECT ${issueColumns} FROM rental_order_issues WHERE order_id=?1 AND EXISTS
  (SELECT 1 FROM rental_orders o WHERE o.id=?1 AND (?2 OR o.user_id=?3)) ORDER BY created_at DESC LIMIT 100`
-    )
-      .bind(c.req.param("id"), user.role === "admin" ? 1 : 0, user.id)
-      .all<Issue>();
+      )
+        .bind(
+          c.req.param("id"),
+          can(user.role, { order: ["readAny"] }) ? 1 : 0,
+          user.id
+        )
+        .all<Issue>()
+    );
     return c.json(rows.results, 200);
   })
   .get(
     "/issues",
-    validator("query", parse(issueQuery, "Invalid status")),
+    validator("query", parse(issueListQuery, "Invalid issue query")),
     async (c) => {
       const { user } = c.var;
-      const { status } = c.req.valid("query");
-      const rows = await c.env.DB.prepare(
-        `SELECT ${issueColumns} FROM rental_order_issues i WHERE (?1 OR EXISTS
+      const q = c.req.valid("query");
+      const rows = await withRetry(() =>
+        c.env.DB.prepare(
+          `SELECT ${issueColumns} FROM rental_order_issues i WHERE (?1 OR EXISTS
  (SELECT 1 FROM rental_orders o WHERE o.id=i.order_id AND o.user_id=?2)) AND (?3 IS NULL OR status=?3)
- ORDER BY created_at DESC LIMIT 100`
-      )
-        .bind(user.role === "admin" ? 1 : 0, user.id, status ?? null)
-        .all<Issue>();
+ AND (?4 IS NULL OR category=?4) AND (?5 IS NULL OR created_at<?5) ORDER BY created_at DESC LIMIT ?6`
+        )
+          .bind(
+            can(user.role, { issue: ["readAny"] }) ? 1 : 0,
+            user.id,
+            q.status ?? null,
+            q.category ?? null,
+            q.before ?? null,
+            q.limit
+          )
+          .all<Issue>()
+      );
       return c.json(rows.results, 200);
     }
   )
@@ -394,34 +695,155 @@ export const orders = new Hono<OrdersEnv>()
     validator("json", parse(issueAction, "Invalid issue action")),
     async (c) => {
       const { user } = c.var;
-      if (user.role !== "admin") {
+      const requestId = c.get("requestId");
+      if (!can(user.role, { issue: ["resolve"] })) {
         return c.json({ error: "Admins only" }, 403);
       }
       const b = c.req.valid("json");
       const resolve = b.action === "resolve";
-      const row = await c.env.DB.prepare(
-        `UPDATE rental_order_issues SET status=?1,resolution=?2,resolved_by=?3,
- resolved_at=CASE WHEN ?1='resolved' THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END
+      const id = c.req.param("id");
+      const row = await withRetry(() =>
+        c.env.DB.prepare(
+          `UPDATE rental_order_issues SET status=?1,resolution=?2,resolved_by=?3,updated_by=?6,request_id=?7,
+ resolved_at=CASE WHEN ?1='resolved' THEN ${now} END
  WHERE id=?4 AND status=?5 RETURNING ${issueColumns}`
-      )
-        .bind(
-          resolve ? "resolved" : "open",
-          resolve ? b.resolution : null,
-          resolve ? user.id : null,
-          c.req.param("id"),
-          resolve ? "open" : "resolved"
         )
-        .first<Issue>();
+          .bind(
+            resolve ? "resolved" : "open",
+            resolve ? b.resolution : null,
+            resolve ? user.id : null,
+            id,
+            resolve ? "open" : "resolved",
+            user.id,
+            requestId ?? null
+          )
+          .first<Issue>()
+      );
       if (row) {
+        logEvent(resolve ? "issue.resolved" : "issue.reopened", requestId, {
+          issueId: id,
+          orderId: row.orderId,
+          category: row.category,
+        });
         return c.json(row, 200);
       }
-      const exists = await c.env.DB.prepare(
-        "SELECT 1 AS one FROM rental_order_issues WHERE id=?"
-      )
-        .bind(c.req.param("id"))
-        .first<number>("one");
-      return exists
-        ? c.json({ error: "Invalid transition" }, 409)
-        : c.json({ error: "Not found" }, 404);
+      const current = await withRetry(() =>
+        c.env.DB.prepare(
+          `SELECT ${issueColumns} FROM rental_order_issues WHERE id=?`
+        )
+          .bind(id)
+          .first<Issue>()
+      );
+      if (!current) {
+        return c.json({ error: "Not found" }, 404);
+      }
+      // Already in the requested state: a retried request, so answer as if it just happened.
+      c.header(REPLAYED, "true");
+      return c.json(current, 200);
     }
-  );
+  )
+  .get("/admin/inventory", async (c) => {
+    const rows = await withRetry(() =>
+      c.env.DB.prepare(
+        "SELECT sku,total,updated_at AS updatedAt FROM inventory ORDER BY sku"
+      ).all<InventoryItem>()
+    );
+    const free = await withRetry(() => capacity(c.env.DB, today(), 1));
+    return c.json({ items: rows.results, today: free }, 200);
+  })
+  .patch(
+    "/admin/inventory/:sku",
+    validator(
+      "json",
+      parse(
+        z.strictObject({ total: inventoryInput.shape.total.nullable() }),
+        "Invalid inventory"
+      )
+    ),
+    async (c) => {
+      const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { inventory: ["adjust"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const sku = z.enum(skus).safeParse(c.req.param("sku"));
+      if (!sku.success) {
+        return c.json({ error: "Not found" }, 404);
+      }
+      const { total } = c.req.valid("json");
+      if (total === null && sku.data !== "donation_tote") {
+        return c.json(
+          { error: "Only donation totes can be untracked (null)" },
+          400
+        );
+      }
+      const row = await withRetry(() =>
+        c.env.DB.prepare(
+          `UPDATE inventory SET total=?1,updated_by=?2,request_id=?3,updated_at=${now} WHERE sku=?4
+ RETURNING sku,total,updated_at AS updatedAt`
+        )
+          .bind(total, user.id, requestId ?? null, sku.data)
+          .first<InventoryItem>()
+      );
+      const report = await withRetry(() => health(c.env.DB));
+      logEvent("inventory.adjusted", requestId, {
+        sku: sku.data,
+        total,
+        overbookedDays: report.overbookedDays,
+      });
+      return c.json(
+        {
+          item: row,
+          overbookedDays: report.overbookedDays,
+          firstOverbookedDay: report.firstOverbookedDay,
+        },
+        200
+      );
+    }
+  )
+  .get(
+    "/admin/audit",
+    validator("query", parse(auditQuery, "Invalid audit query")),
+    async (c) => {
+      if (!can(c.var.user.role, { audit: ["read"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const q = c.req.valid("query");
+      const rows = await withRetry(() =>
+        c.env.DB.prepare(
+          `SELECT id,entity,entity_id AS entityId,action,actor_id AS actorId,request_id AS requestId,detail,
+ created_at AS createdAt FROM audit_events WHERE (?1 IS NULL OR entity=?1) AND (?2 IS NULL OR entity_id=?2)
+ AND (?3 IS NULL OR created_at<?3) ORDER BY id DESC LIMIT ?4`
+        )
+          .bind(q.entity ?? null, q.entityId ?? null, q.before ?? null, q.limit)
+          .all<Omit<AuditEvent, "detail"> & { detail: string | null }>()
+      );
+      return c.json(
+        rows.results.map((r): AuditEvent => ({
+          ...r,
+          detail: r.detail ? JSON.parse(r.detail) : null,
+        })),
+        200
+      );
+    }
+  )
+  .get("/admin/health", async (c) => {
+    if (!can(c.var.user.role, { ops: ["health"] })) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    const report = await withRetry(() => health(c.env.DB));
+    logEvent("ops.health", c.get("requestId"), {
+      status: report.status,
+      alerts: report.alerts.length,
+    });
+    return c.json(report, 200);
+  })
+  .post("/admin/reconcile", async (c) => {
+    if (!can(c.var.user.role, { ops: ["health"] })) {
+      return c.json({ error: "Forbidden" }, 403);
+    }
+    return c.json(
+      await reconcile(c.env.DB, c.var.user.id, c.get("requestId")),
+      200
+    );
+  });
