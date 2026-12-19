@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 
-import app from "./src/index";
+import app from "./src/demo";
 
 test("isolated demo rentals enforce availability and transitions", async () => {
   const db = new Database(":memory:");
@@ -27,11 +27,11 @@ test("isolated demo rentals enforce availability and transitions", async () => {
       }),
     },
   };
-  const call = (route, method = "GET", body, user = "a") =>
+  const call = (route, method, body, user = "a") =>
     app.request(
       `/api/${route}`,
       {
-        method,
+        method: method ?? "GET",
         headers: {
           "Content-Type": "application/json",
           Authorization: `Bearer ${user.repeat(64)}`,
@@ -41,36 +41,33 @@ test("isolated demo rentals enforce availability and transitions", async () => {
       env
     );
   const data = { customer: "Alex", package: "large-home", start: "2035-04-01" };
-  expect((await call("orders", "GET", undefined, "")).status).toBe(401);
+  const statusOf = async (...args) => {
+    const response = await call(...args);
+    return response.status;
+  };
+  const read = async (...args) => {
+    const response = await call(...args);
+    return response.json();
+  };
+  expect(await statusOf("orders", "GET", undefined, "")).toBe(401);
   expect(
-    (await call("orders", "POST", { ...data, email: "fake@example.invalid" }))
-      .status
+    await statusOf("orders", "POST", { ...data, email: "fake@example.invalid" })
   ).toBe(400);
   const result = await call("orders", "POST", data);
   expect(result.status).toBe(201);
   const { id } = await result.json();
-  expect((await call("orders", "POST", data)).status).toBe(409);
-  expect(await (await call("availability/2035-04-14")).json()).toEqual({
-    available: 20,
-  });
-  expect(await (await call("availability/2035-04-15")).json()).toEqual({
-    available: 100,
-  });
-  expect(await (await call("orders", "GET", undefined, "b")).json()).toEqual(
-    []
-  );
+  expect(await statusOf("orders", "POST", data)).toBe(409);
+  expect(await read("availability/2035-04-14")).toEqual({ available: 20 });
+  expect(await read("availability/2035-04-15")).toEqual({ available: 100 });
+  expect(await read("orders", "GET", undefined, "b")).toEqual([]);
   const path = `orders/${id}`;
-  expect((await call(path, "PATCH", { action: "advance" }, "b")).status).toBe(
-    404
-  );
-  for (const status of ["Loaded", "Delivered", "Returned"]) {
-    expect(
-      (await (await call(path, "PATCH", { action: "advance" })).json()).status
-    ).toBe(status);
-  }
-  expect((await call(path, "PATCH", { action: "advance" })).status).toBe(409);
-  expect(await (await call("availability/2035-04-01")).json()).toEqual({
-    available: 100,
-  });
+  const advance = { action: "advance" };
+  expect(await statusOf(path, "PATCH", advance, "b")).toBe(404);
+  const step = () => read(path, "PATCH", advance);
+  expect(await step()).toMatchObject({ status: "Loaded" });
+  expect(await step()).toMatchObject({ status: "Delivered" });
+  expect(await step()).toMatchObject({ status: "Returned" });
+  expect(await statusOf(path, "PATCH", advance)).toBe(409);
+  expect(await read("availability/2035-04-01")).toEqual({ available: 100 });
   db.close();
 });

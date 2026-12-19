@@ -1,0 +1,645 @@
+import { createAuthClient } from "better-auth/react";
+import { hc } from "hono/client";
+import type { InferResponseType } from "hono/client";
+import { useState, useEffect } from "react";
+import type { FormEvent } from "react";
+
+import type { AppType } from "../../../server/src/index";
+import type { Order, Issue } from "../../../server/src/orders";
+
+const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
+export const authClient = createAuthClient({ baseURL });
+const client = hc<AppType>(baseURL, { init: { credentials: "include" } });
+const { api } = client;
+type Catalog = InferResponseType<typeof api.catalog.$get, 200>;
+type Profile = InferResponseType<typeof api.me.$get, 200>;
+type Quote = InferResponseType<typeof api.quote.$post, 200>;
+const money = (value: number) => `$${(value / 100).toFixed(2)}`;
+const message = (status: number) =>
+  ({
+    400: "Check your dates and details.",
+    401: "Sign in again.",
+    403: "You don’t have permission.",
+    409: "Availability or status changed. Refresh and try again.",
+    429: "Too many attempts. Try again later.",
+  })[status] ?? "Request failed. Refresh to check before retrying.";
+const locationError = () =>
+  typeof window !== "undefined" &&
+  new URLSearchParams(window.location.search).has("error")
+    ? "Sign-in failed. Try again."
+    : "";
+
+const Login = () => {
+  const [register, setRegister] = useState(false);
+  const [google, setGoogle] = useState(false);
+  const [error, setError] = useState(locationError);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    client.index
+      .$get()
+      .then((r) => r.json())
+      .then((r) => setGoogle(r.google))
+      .catch(() => setError("Cannot reach sign-in."));
+  }, []);
+  const submit = async (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const input = {
+      email: String(data.get("email")),
+      password: String(data.get("password")),
+    };
+    setBusy(true);
+    try {
+      const result = register
+        ? await authClient.signUp.email({
+            ...input,
+            name: String(data.get("name")),
+          })
+        : await authClient.signIn.email(input);
+      if (result.error) {
+        setError(
+          result.error.status === 429
+            ? message(429)
+            : "Check your test email and password, then try again."
+        );
+        setBusy(false);
+        return;
+      }
+      location.reload();
+    } catch {
+      setError("Connection failed. Try again.");
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <h1>{register ? "Create a test account" : "Sign in"}</h1>
+      <form onSubmit={submit}>
+        {register && (
+          <label>
+            Name
+            <input required name="name" maxLength={80} />
+          </label>
+        )}
+        <label>
+          Test email
+          <input
+            required
+            type="email"
+            name="email"
+            pattern=".+@example[.]invalid"
+            placeholder="name@example.invalid"
+            autoComplete="email"
+          />
+        </label>
+        <label>
+          Password · 12 or more characters
+          <input
+            required
+            type="password"
+            name="password"
+            minLength={12}
+            autoComplete={register ? "new-password" : "current-password"}
+          />
+        </label>
+        <button disabled={busy} type="submit">
+          {register ? "Create account" : "Sign in"}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => {
+          setRegister(!register);
+          setError("");
+        }}
+      >
+        {register ? "Back to sign in" : "Create a test account"}
+      </button>
+      {google && (
+        <button
+          type="button"
+          onClick={async () => {
+            try {
+              const result = await authClient.signIn.social({
+                provider: "google",
+                callbackURL: `${location.origin}/dashboard`,
+                errorCallbackURL: `${location.origin}/dashboard?error=google`,
+              });
+              if (result.error) {
+                setError("Google sign-in failed.");
+              }
+            } catch {
+              setError("Google sign-in failed.");
+            }
+          }}
+        >
+          Continue with Google
+        </button>
+      )}
+    </>
+  );
+};
+const Booking = () => {
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [kit, setKit] = useState<Order["kit"]>("1br");
+  const [weeks, setWeeks] = useState<Order["weeks"]>(2);
+  const [city, setCity] = useState<Order["city"]>("Searcy");
+  const [date, setDate] = useState(() =>
+    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
+  );
+  const [today, setToday] = useState("");
+  const [quotedDate, setQuotedDate] = useState("");
+  const [quoted, setQuoted] = useState<Quote>();
+  const price =
+    quotedDate === date &&
+    quoted?.city === city &&
+    quoted.kit === kit &&
+    quoted.weeks === weeks
+      ? quoted
+      : undefined;
+  const [free, setFree] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    api.catalog
+      .$get()
+      .then((r) => r.json())
+      .then((data) => {
+        setToday(new Date().toISOString().slice(0, 10));
+        return setCatalog(data);
+      })
+      .catch(() => setError("Cannot load kits."));
+  }, []);
+  useEffect(() => {
+    let active = true;
+
+    if (date) {
+      Promise.all([
+        api.quote.$post({ json: { kit, weeks, city } }),
+        api.availability.$get({ query: { start: date, weeks: String(weeks) } }),
+      ])
+        .then(async ([q, a]) => {
+          if (q.status !== 200 || a.status !== 200) {
+            throw new Error("Request failed");
+          }
+          const quote = await q.json();
+          const stock = await a.json();
+          if (active) {
+            setError("");
+            setQuoted(quote);
+            setQuotedDate(date);
+            setFree(stock.availableTotes);
+          }
+          return null;
+        })
+        .catch(() => {
+          if (active) {
+            setError("Couldn’t check availability. Try another date.");
+          }
+        });
+    }
+    return () => {
+      active = false;
+    };
+  }, [kit, weeks, city, date]);
+  const submit = async (e: FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    if (busy || !price || price.totes > free) {
+      return;
+    }
+    setBusy(true);
+    const data = new FormData(e.currentTarget);
+    const field = (key: string) => String(data.get(key)).trim();
+    try {
+      const response = await api.orders.$post({
+        json: {
+          kit,
+          weeks,
+          city,
+          startDate: date,
+          deliveryWindow: field("window") as Order["deliveryWindow"],
+          contactPhone: field("phone"),
+          deliveryAddress: field("address"),
+          pickupAddress: field("pickup") || undefined,
+          notes: field("notes") || undefined,
+        },
+      });
+      if (response.status === 201) {
+        location.assign("/dashboard");
+        return;
+      }
+      setError(message(response.status));
+    } catch {
+      setError(message(500));
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <h2>Book a test rental</h2>
+      {catalog && (
+        <form onSubmit={submit}>
+          <label>
+            Kit
+            <select
+              value={kit}
+              onChange={(e) => setKit(e.target.value as Order["kit"])}
+            >
+              {Object.entries(catalog.kits).map(([k, v]) => (
+                <option key={k} value={k}>
+                  {v.name} · {v.totes} totes
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Weeks
+            <select
+              value={weeks}
+              onChange={(e) =>
+                setWeeks(Number(e.target.value) as Order["weeks"])
+              }
+            >
+              {[1, 2, 3].map((w) => (
+                <option key={w}>{w}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            City
+            <select
+              value={city}
+              onChange={(e) => setCity(e.target.value as Order["city"])}
+            >
+              {catalog.cities.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Delivery date
+            <input
+              type="date"
+              required
+              min={today}
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </label>
+          <label>
+            Delivery window · Central time
+            <select name="window">
+              {catalog.windows.map((w) => (
+                <option key={w}>{w}</option>
+              ))}
+            </select>
+          </label>
+          {price && (
+            <p>
+              {free} totes available ·{" "}
+              {price.totalCents === null
+                ? `${money(price.subtotalCents)} + tax at confirmation`
+                : `${money(price.totalCents)} including tax`}
+              {price.totes > free &&
+                " · Choose a smaller kit or different dates."}
+            </p>
+          )}
+          <label>
+            Delivery address
+            <input name="address" required minLength={5} maxLength={200} />
+          </label>
+          <label>
+            Pickup address if different
+            <input name="pickup" minLength={5} maxLength={200} />
+          </label>
+          <label>
+            Phone
+            <input
+              name="phone"
+              required
+              type="tel"
+              pattern="[0-9]{7,15}"
+              placeholder="Digits only"
+            />
+          </label>
+          <label>
+            Notes (optional)
+            <input name="notes" maxLength={500} />
+          </label>
+          <button type="submit" disabled={busy || !price || price.totes > free}>
+            Save unpaid booking
+          </button>
+        </form>
+      )}
+      {error && <p role="alert">{error}</p>}
+    </>
+  );
+};
+
+const Workspace = ({ profile }: { profile: Profile }) => {
+  const admin = profile.role === "admin";
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [issues, setIssues] = useState<Issue[]>([]);
+  const [cancel, setCancel] = useState("");
+  const [version, setVersion] = useState(0);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    let active = true;
+    Promise.all([
+      api.orders.$get(
+        { query: {} },
+        { init: { cache: version ? "reload" : "no-store" } }
+      ),
+      api.issues.$get({ query: {} }),
+    ])
+      .then(async ([a, b]) => {
+        if (a.status !== 200 || b.status !== 200) {
+          throw new Error("Request failed");
+        }
+        const rows = await a.json();
+        const tickets = await b.json();
+        if (active) {
+          setOrders(rows);
+          setIssues(tickets);
+          setReady(true);
+        }
+        return null;
+      })
+      .catch(() => {
+        if (active) {
+          setError("Couldn’t load orders. Refresh to try again.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [version]);
+  const change = async (send: () => Promise<Response>) => {
+    if (busy) {
+      return;
+    }
+    setBusy(true);
+    setError("");
+    try {
+      const response = await send();
+      if (!response.ok) {
+        setError(message(response.status));
+        setBusy(false);
+        return;
+      }
+      setReady(false);
+      setVersion((v) => v + 1);
+    } catch {
+      setError(message(500));
+    }
+    setBusy(false);
+  };
+  if (location.pathname.startsWith("/admin") && !admin) {
+    return (
+      <>
+        <h1>Admin access required</h1>
+        <a href="/dashboard">My orders</a>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>{admin ? "Manage orders" : "My rentals"}</h1>
+      <p>
+        {profile.name} · {profile.role}
+      </p>
+      <nav>
+        <a href="/dashboard">Orders</a> · <a href="/book">New booking</a>
+      </nav>
+      {error && <p role="alert">{error}</p>}
+      {location.pathname === "/book" && <Booking />}
+      {!ready && !error && "Loading orders…"}
+      {ready && !orders.length && <p>No orders yet.</p>}
+      {ready &&
+        orders.map((o) => (
+          <article key={o.id}>
+            <h2>
+              {o.totes} totes · {o.status.replace("_", " ")}
+            </h2>
+            <p>
+              {o.startDate} ({o.deliveryWindow}) → {o.endDate}
+            </p>
+            <p>
+              {o.deliveryAddress}, {o.city} · {o.contactPhone}
+            </p>
+            <p>Pickup at {o.pickupAddress || o.deliveryAddress}</p>
+            {admin && (
+              <p>
+                {o.email} · {o.notes}
+              </p>
+            )}
+            <strong>
+              {o.totalCents === null
+                ? `${money(o.subtotalCents)} + tax at confirmation`
+                : money(o.totalCents)}{" "}
+              · Unpaid
+            </strong>
+            {admin && (o.status === "booked" || o.status === "delivered") && (
+              <button
+                disabled={busy}
+                type="button"
+                onClick={() =>
+                  change(() =>
+                    api.orders[":id"].$patch({
+                      param: { id: o.id },
+                      json: { action: "advance" },
+                    })
+                  )
+                }
+              >
+                {o.status === "booked" ? "Mark delivered" : "Mark picked up"}
+              </button>
+            )}
+            {o.status === "booked" && (
+              <button
+                disabled={busy}
+                type="button"
+                onClick={() => {
+                  if (cancel === o.id) {
+                    change(() =>
+                      api.orders[":id"].$patch({
+                        param: { id: o.id },
+                        json: { action: "cancel" },
+                      })
+                    );
+                  } else {
+                    setCancel(o.id);
+                  }
+                }}
+              >
+                {cancel === o.id ? "Confirm cancellation" : "Cancel booking"}
+              </button>
+            )}
+            {issues
+              .filter((i) => i.orderId === o.id)
+              .map((i) => (
+                <div key={i.id}>
+                  <h3>
+                    {i.category.replace("_", " ")} · {i.status}
+                  </h3>
+                  <p>
+                    {i.binCode} {i.description}
+                  </p>
+                  <p>{i.resolution}</p>
+                  {admin && i.status === "open" && (
+                    <form
+                      onSubmit={(e) => {
+                        e.preventDefault();
+                        const resolution = String(
+                          new FormData(e.currentTarget).get("resolution")
+                        );
+                        change(() =>
+                          api.issues[":id"].$patch({
+                            param: { id: i.id },
+                            json: { action: "resolve", resolution },
+                          })
+                        );
+                      }}
+                    >
+                      <label>
+                        Resolution
+                        <input required minLength={3} name="resolution" />
+                      </label>
+                      <button disabled={busy} type="submit">
+                        Resolve issue
+                      </button>
+                    </form>
+                  )}
+                  {admin && i.status === "resolved" && (
+                    <button
+                      disabled={busy}
+                      type="button"
+                      onClick={() =>
+                        change(() =>
+                          api.issues[":id"].$patch({
+                            param: { id: i.id },
+                            json: { action: "reopen" },
+                          })
+                        )
+                      }
+                    >
+                      Reopen issue
+                    </button>
+                  )}
+                </div>
+              ))}
+            <details>
+              <summary>Report an issue</summary>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const data = new FormData(e.currentTarget);
+                  change(() =>
+                    api.orders[":id"].issues.$post({
+                      param: { id: o.id },
+                      json: {
+                        category: data.get("category") as Issue["category"],
+                        description: String(data.get("description")),
+                        binCode: String(data.get("binCode")) || undefined,
+                      },
+                    })
+                  );
+                }}
+              >
+                <label>
+                  Category
+                  <select name="category">
+                    {[
+                      "delivery",
+                      "pickup",
+                      "missing_tote",
+                      "damaged_tote",
+                      "billing",
+                      "other",
+                    ].map((k) => (
+                      <option key={k} value={k}>
+                        {k.replace("_", " ")}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Sticker (optional)
+                  <input
+                    name="binCode"
+                    pattern="BIN-[0-9]{3}|DON-[0-9]{2}"
+                    placeholder="BIN-042"
+                  />
+                </label>
+                <label>
+                  What happened?
+                  <input
+                    required
+                    minLength={3}
+                    maxLength={1000}
+                    name="description"
+                  />
+                </label>
+                <button disabled={busy} type="submit">
+                  Submit issue
+                </button>
+              </form>
+            </details>
+          </article>
+        ))}
+    </>
+  );
+};
+export const Rentals = () => {
+  const [profile, setProfile] = useState<Profile | null>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    api.me
+      .$get()
+      .then(async (r) => {
+        if (r.status === 200) {
+          setProfile(await r.json());
+        } else if (Number(r.status) === 401) {
+          setProfile(null);
+        } else {
+          setError(message(r.status));
+        }
+        return null;
+      })
+      .catch(() => setError("Cannot load your account. Refresh to retry."));
+  }, []);
+  return (
+    <section className="demo-orders rentals">
+      <header>
+        <a href="/">← ArkBins</a>
+        {profile && (
+          <button
+            type="button"
+            onClick={async () => {
+              try {
+                const result = await authClient.signOut();
+                if (result.error) {
+                  return setError("Sign out failed. Try again.");
+                }
+                location.replace("/");
+              } catch {
+                setError("Sign out failed. Try again.");
+              }
+            }}
+          >
+            Sign out
+          </button>
+        )}
+      </header>
+      <small>Preview · Fictional details only. No payments or dispatch.</small>
+      {error && <p role="alert">{error}</p>}
+      {profile === undefined && !error && "Checking account…"}
+      {profile === null && <Login />}
+      {profile && <Workspace profile={profile} />}
+    </section>
+  );
+};

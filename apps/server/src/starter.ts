@@ -15,13 +15,14 @@ app.use(
     allowMethods: ["GET", "POST", "OPTIONS"],
     allowHeaders: ["Content-Type", "Authorization"],
     credentials: true,
-  }),
+  })
 );
 
-app.on(["POST", "GET"], "/api/auth/*", async (c) => (await createAuth()).handler(c.req.raw));
-
-app.get("/", (c) => {
-  return c.text("OK");
+app.on(["POST", "GET"], "/api/auth/*", async (c) => {
+  const auth = await createAuth();
+  return auth.handler(c.req.raw);
 });
+
+app.get("/", (c) => c.text("OK"));
 
 export default app;

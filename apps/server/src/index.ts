@@ -1,178 +1,202 @@
 import type { D1Database } from "@cloudflare/workers-types";
+import { betterAuth } from "better-auth";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
-import { validator } from "hono/validator";
-import { z } from "zod";
 
-const FLEET_SIZE = 100;
-const sizes = { mini: 10, apartment: 20, "small-home": 40, "large-home": 80 };
-const customers = {
-  Alex: {
-    email: "alex@example.invalid",
-    city: "Little Rock",
-    address: "100 Demo Lane",
-  },
-  Sam: {
-    email: "sam@example.invalid",
-    city: "Fayetteville",
-    address: "200 Sample Court",
-  },
-} as const;
-const booking = z.strictObject({
-  customer: z.enum(["Alex", "Sam"]),
-  package: z.enum(["mini", "apartment", "small-home", "large-home"]),
-  start: z.iso.date(),
-});
-const action = z.strictObject({ action: z.enum(["advance", "cancel"]) });
-const next = {
-  Booked: "Loaded",
-  Loaded: "Delivered",
-  Delivered: "Returned",
-} as const;
-interface Order {
-  id: string;
-  customer: "Alex" | "Sam";
-  package: keyof typeof sizes;
-  bins: number;
-  start: string;
-  end: string;
-  status: keyof typeof next | "Cancelled" | "Returned";
+import { orders } from "./orders";
+
+interface Bindings {
+  DB: D1Database;
+  ORIGIN: string;
+  AUTH_URL: string;
+  BETTER_AUTH_SECRET: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
 }
-// Each demo session has its own fleet. Count peak concurrent rentals over 14 days.
-const capacity = `WITH RECURSIVE days(day) AS (
- SELECT ?1 UNION ALL SELECT date(day,'+1 day') FROM days WHERE day < date(?1,'+13 days')
-) SELECT ${FLEET_SIZE}-COALESCE(MAX(used),0) AS available FROM (
- SELECT day,SUM(bins) used FROM days JOIN orders ON start<=day AND end>day
- WHERE owner=?2 AND status IN ('Booked','Loaded','Delivered') GROUP BY day
-)`;
-const fields = "id,customer,package,bins,start,end,status";
-const app = new Hono<{
-  Bindings: { DB: D1Database; ORIGIN: string };
-  Variables: { owner: string };
-}>()
+interface User {
+  id: string;
+  email: string;
+  name: string;
+  role: "customer" | "admin";
+}
+const google = (e: Bindings) =>
+  e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET
+    ? {
+        google: {
+          clientId: e.GOOGLE_CLIENT_ID,
+          clientSecret: e.GOOGLE_CLIENT_SECRET,
+        },
+      }
+    : {};
+const auth = (e: Bindings) => {
+  if (!e.BETTER_AUTH_SECRET) {
+    throw new Error("Missing auth configuration");
+  }
+  return betterAuth({
+    database: e.DB,
+    baseURL: e.AUTH_URL,
+    secret: e.BETTER_AUTH_SECRET,
+    trustedOrigins: [e.ORIGIN],
+    logger: { disabled: true },
+    rateLimit: { enabled: true, storage: "database" },
+    advanced: {
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+      useSecureCookies: true,
+      // Web and API are different sites (*.workers.dev), so cookies must be
+      // sent on cross-site fetches with credentials.
+      defaultCookieAttributes: {
+        sameSite: "none",
+        secure: true,
+        httpOnly: true,
+      },
+    },
+    emailAndPassword: { enabled: true, minPasswordLength: 12 },
+    socialProviders: google(e),
+    account: { accountLinking: { enabled: false } },
+    databaseHooks: {
+      user: {
+        create: {
+          before: (user) =>
+            Promise.resolve(
+              user.email.toLowerCase().endsWith("@example.invalid") ||
+                user.emailVerified
+                ? { data: user }
+                : false
+            ),
+        },
+      },
+    },
+  });
+};
+interface Variables {
+  user: User;
+  requestId: string;
+}
+const LOG_AREAS = [
+  "auth",
+  "orders",
+  "issues",
+  "availability",
+  "quote",
+  "catalog",
+  "me",
+  "admin",
+  "inventory",
+] as const;
+// Logs carry only: request id, coarse area, method, status, latency and the
+// error class name. Never paths with ids, query strings, headers, cookies,
+// bodies, emails or error messages (those can contain private data).
+const areaOf = (path: string) =>
+  LOG_AREAS.find((name) => path.startsWith(`/api/${name}`)) ?? "other";
+const logLine = (
+  level: "info" | "warn" | "error",
+  fields: Record<string, string | number>
+) => {
+  const line = JSON.stringify({ level, ...fields });
+  if (level === "error") {
+    console.error(line);
+  } else if (level === "warn") {
+    console.warn(line);
+  } else {
+    console.info(line);
+  }
+};
+const levelFor = (status: number) => {
+  if (status >= 500) {
+    return "error";
+  }
+  return status >= 400 ? "warn" : "info";
+};
+const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
+  .use("*", async (c, proceed) => {
+    const requestId = crypto.randomUUID();
+    const start = Date.now();
+    c.set("requestId", requestId);
+    await proceed();
+    const { status } = c.res;
+    c.header("X-Request-Id", requestId);
+    c.header("Cache-Control", "private, no-store");
+    logLine(levelFor(status), {
+      event: "request",
+      requestId,
+      area: areaOf(c.req.path),
+      method: c.req.method,
+      status,
+      latencyMs: Date.now() - start,
+    });
+  })
   .use("*", (c, n) =>
     cors({
       origin: c.env.ORIGIN,
-      allowHeaders: ["Authorization", "Content-Type"],
+      credentials: true,
+      allowHeaders: ["Content-Type", "Idempotency-Key"],
+      exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
       allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
     })(c, n)
   )
+  .use("*", async (c, proceed) => {
+    if (
+      !["GET", "HEAD", "OPTIONS"].includes(c.req.method) &&
+      c.req.header("origin") !== c.env.ORIGIN
+    ) {
+      return c.json({ error: "Origin rejected" }, 403);
+    }
+    await proceed();
+  })
   .get("/", (c) =>
     c.json({
       service: "arkbins-server",
-      mode: "demo",
+      mode: "auth-preview",
+      google: Boolean(google(c.env).google),
       payments: false,
       dispatch: false,
     })
   )
-  .use("/api/*", async (c, n) => {
-    c.header("Cache-Control", "private, no-store");
-    const token = c.req
-      .header("Authorization")
-      ?.match(/^Bearer (?<key>[a-f0-9]{64})$/u)?.groups?.key;
-    if (!token) {
-      return c.json({ error: "Unauthorized" }, 401);
+  .on(["POST", "GET"], "/api/auth/*", (c) => {
+    const path = c.req.path.slice("/api/auth/".length);
+    if (
+      ![
+        "sign-up/email",
+        "sign-in/email",
+        "sign-in/social",
+        "callback/google",
+        "sign-out",
+        "get-session",
+        "error",
+      ].includes(path)
+    ) {
+      return c.json({ error: "Not available" }, 404);
     }
-    const hash = await crypto.subtle.digest(
-      "SHA-256",
-      new TextEncoder().encode(token)
-    );
-    c.set(
-      "owner",
-      Array.from(new Uint8Array(hash), (v) =>
-        v.toString(16).padStart(2, "0")
-      ).join("")
-    );
-    await n();
+    return auth(c.env).handler(c.req.raw);
   })
-  .get("/api/customers", (c) => c.json(customers))
-  .get("/api/availability/:date", async (c) => {
-    const date = c.req.param("date");
-    if (!z.iso.date().safeParse(date).success) {
-      return c.json({ error: "Invalid date" }, 400);
+  .use("/api/*", async (c, proceed) => {
+    const session = await auth(c.env).api.getSession({
+      headers: c.req.raw.headers,
+    });
+    if (!session) {
+      return c.json({ error: "Sign in required" }, 401);
     }
-    const available = await c.env.DB.prepare(capacity)
-      .bind(date, c.get("owner"))
-      .first<number>("available");
-    return c.json({ available: available ?? 0 }, 200);
-  })
-  .get("/api/orders", async (c) => {
-    const rows = await c.env.DB.prepare(
-      `SELECT ${fields} FROM orders WHERE owner=? ORDER BY rowid DESC LIMIT 100`
+    const { id, email, name } = session.user;
+    const grant = await c.env.DB.prepare(
+      "SELECT 1 FROM admin_grants WHERE user_id=?"
     )
-      .bind(c.get("owner"))
-      .all<Order>();
-    return c.json(
-      rows.results.map((row) => ({ ...row, details: customers[row.customer] }))
-    );
+      .bind(id)
+      .first();
+    c.set("user", { id, email, name, role: grant ? "admin" : "customer" });
+    await proceed();
   })
-  .post(
-    "/api/orders",
-    validator("json", (v: z.infer<typeof booking>, c) => {
-      const result = booking.safeParse(v);
-      if (
-        !result.success ||
-        result.data.start < new Date().toISOString().slice(0, 10) ||
-        result.data.start > "9999-12-16"
-      ) {
-        return c.json({ error: "Invalid demo booking" }, 400);
-      }
-      return result.data;
-    }),
-    async (c) => {
-      const b = c.req.valid("json");
-      const row =
-        await c.env.DB.prepare(`INSERT INTO orders(start,owner,id,customer,package,bins,end)
- SELECT ?1,?2,?3,?4,?5,?6,date(?1,'+14 days') WHERE ?6 <= (${capacity}) RETURNING ${fields}`)
-          .bind(
-            b.start,
-            c.get("owner"),
-            crypto.randomUUID(),
-            b.customer,
-            b.package,
-            sizes[b.package]
-          )
-          .first<Order>();
-      return row
-        ? c.json(row, 201)
-        : c.json({ error: "Insufficient bins" }, 409);
-    }
-  )
-  .patch(
-    "/api/orders/:id",
-    validator("json", (v: z.infer<typeof action>, c) => {
-      const result = action.safeParse(v);
-      return result.success
-        ? result.data
-        : c.json({ error: "Invalid action" }, 400);
-    }),
-    async (c) => {
-      const id = c.req.param("id");
-      const owner = c.get("owner");
-      const row = await c.env.DB.prepare(
-        "SELECT status FROM orders WHERE owner=? AND id=?"
-      )
-        .bind(owner, id)
-        .first<Order>();
-      if (!row) {
-        return c.json({ error: "Not found" }, 404);
-      }
-      let status: string | undefined = next[row.status as keyof typeof next];
-      if (c.req.valid("json").action === "cancel") {
-        status = row.status === "Booked" ? "Cancelled" : undefined;
-      }
-      if (!status) {
-        return c.json({ error: "Invalid transition" }, 409);
-      }
-      const updated = await c.env.DB.prepare(
-        `UPDATE orders SET status=? WHERE owner=? AND id=? AND status=? RETURNING ${fields}`
-      )
-        .bind(status, owner, id, row.status)
-        .first<Order>();
-      return updated
-        ? c.json(updated, 200)
-        : c.json({ error: "Refresh orders" }, 409);
-    }
-  );
+  .get("/api/me", (c) => c.json(c.var.user))
+  .route("/api", orders)
+  // Hono's onError takes a callback by design; keep it as the single error hook.
+  // oxlint-disable-next-line promise/prefer-await-to-callbacks
+  .onError((error, c) => {
+    logLine("error", {
+      event: "unhandled_error",
+      requestId: c.var.requestId ?? "none",
+      area: areaOf(c.req.path),
+      errorName: error instanceof Error ? error.name : "NonError",
+    });
+    return c.json({ error: "Request failed" }, 500);
+  });
 export type AppType = typeof app;
 export default app;

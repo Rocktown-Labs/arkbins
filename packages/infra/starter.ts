@@ -9,7 +9,7 @@ import "varlock/auto-load";
 // Child builds and migrations load their own schemas with the credentials Alchemy injects.
 delete process.env.__VARLOCK_ENV;
 
-const managedDatabase = Effect.gen(function* () {
+const managedDatabase = Effect.gen(function* managedDatabase() {
   const database = yield* Planetscale.PostgresDatabase("database", {
     clusterSize: "PS_DEV",
     migrations: "../../packages/db/src/migrations",
@@ -25,10 +25,14 @@ const managedDatabase = Effect.gen(function* () {
   };
 });
 
-export const databaseEnv = managedDatabase.pipe(Effect.map(({ runtimeEnv }) => runtimeEnv));
+export const databaseEnv = managedDatabase.pipe(
+  Effect.map(({ runtimeEnv }) => runtimeEnv)
+);
 
 export const databaseBindings = {
-  DATABASE_URL: databaseEnv.pipe(Effect.map(({ DATABASE_URL }) => DATABASE_URL)),
+  DATABASE_URL: databaseEnv.pipe(
+    Effect.map(({ DATABASE_URL }) => DATABASE_URL)
+  ),
 };
 
 export const databaseProviders = Layer.mergeAll(Planetscale.providers());
@@ -57,7 +61,7 @@ export default Alchemy.Stack(
     providers: Layer.mergeAll(Cloudflare.providers(), databaseProviders),
     state: Cloudflare.state(),
   },
-  Effect.gen(function* () {
+  Effect.gen(function* infraStack() {
     const serverWorker = yield* server;
     const webWorker = yield* Cloudflare.Website.Vite("web", {
       rootDir: "../../apps/web",
@@ -76,5 +80,5 @@ export default Alchemy.Stack(
       web: webWorker.url,
       server: serverWorker.url,
     };
-  }),
+  })
 );
