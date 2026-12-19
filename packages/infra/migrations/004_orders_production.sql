@@ -5,15 +5,17 @@ CREATE TABLE inventory (
  total INTEGER CHECK(total IS NULL OR total >= 0),
  updated_by TEXT,
  request_id TEXT,
- updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ','now')),
+ -- Only donation totes may be untracked; a NULL tote or dolly total would block every booking.
+ CHECK(sku='donation_tote' OR total IS NOT NULL)
 );
 -- Launch fleet (research-pack.md): 100 totes, 12 dollies. Donation totes are untracked until counted (NULL).
 INSERT INTO inventory(sku,total) VALUES ('tote',100),('dolly',12),('donation_tote',NULL);
 
 ALTER TABLE rental_orders ADD COLUMN idempotency_key TEXT;
 ALTER TABLE rental_orders ADD COLUMN request_hash TEXT;
-ALTER TABLE rental_orders ADD COLUMN returned_totes INTEGER CHECK(returned_totes IS NULL OR returned_totes >= 0);
-ALTER TABLE rental_orders ADD COLUMN returned_dollies INTEGER CHECK(returned_dollies IS NULL OR returned_dollies >= 0);
+ALTER TABLE rental_orders ADD COLUMN returned_totes INTEGER CHECK(returned_totes IS NULL OR (returned_totes >= 0 AND returned_totes <= totes));
+ALTER TABLE rental_orders ADD COLUMN returned_dollies INTEGER CHECK(returned_dollies IS NULL OR (returned_dollies >= 0 AND returned_dollies <= dollies));
 ALTER TABLE rental_orders ADD COLUMN cancelled_at TEXT;
 ALTER TABLE rental_orders ADD COLUMN cancel_reason TEXT;
 ALTER TABLE rental_orders ADD COLUMN updated_by TEXT;

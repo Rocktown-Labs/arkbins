@@ -189,7 +189,7 @@ export const inventoryInput = z.strictObject({
   total: z.int().min(0).max(100_000),
 });
 export const auditQuery = z.object({
-  entity: z.enum(["order", "issue", "inventory"]).optional(),
+  entity: z.enum(["order", "issue", "inventory", "ops"]).optional(),
   entityId: z.string().max(100).optional(),
   ...page,
 });

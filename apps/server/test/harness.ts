@@ -1,18 +1,20 @@
 // Runs the orders router inside workerd (Miniflare) with a real local D1 SQLite database,
 // migrated from packages/infra/migrations. Local only: no Cloudflare account or network.
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
 import type { OrdersEnv } from "../src/orders";
 
 export type User = OrdersEnv["Variables"]["user"];
-const MIGRATIONS = [
-  "001_orders.sql",
-  "002_auth.sql",
-  "003_orders.sql",
-  "004_orders_production.sql",
-];
+const MIGRATIONS_DIR = new URL(
+  "../../../packages/infra/migrations/",
+  import.meta.url
+);
+// Same set and order the deploy applies: every .sql file, zero-padded names sorted.
+const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
+  .filter((file) => file.endsWith(".sql"))
+  .toSorted();
 const DAY_MS = 86_400_000;
 
 // Splits a migration file into statements, keeping CREATE TRIGGER ... END; bodies whole.
@@ -25,12 +27,17 @@ export const statements = (sql: string) => {
       continue;
     }
     current.push(line);
-    trigger ||= /^CREATE TRIGGER/iu.test(line);
-    if (trigger ? /^END;\s*$/iu.test(line) : /;\s*$/u.test(line)) {
+    trigger ||= /^\s*CREATE TRIGGER/iu.test(line);
+    if (trigger ? /^\s*END;\s*$/iu.test(line) : /;\s*$/u.test(line)) {
       out.push(current.join("\n"));
       current = [];
       trigger = false;
     }
+  }
+  if (current.length) {
+    throw new Error(
+      `Unterminated statement: ${current.join("\n").slice(0, 80)}`
+    );
   }
   return out;
 };
@@ -57,10 +64,7 @@ export const startWorker = async () => {
   const base = await mf.ready;
   const db = await mf.getD1Database("DB");
   for (const file of MIGRATIONS) {
-    const sql = readFileSync(
-      new URL(`../../../packages/infra/migrations/${file}`, import.meta.url),
-      "utf-8"
-    );
+    const sql = readFileSync(new URL(file, MIGRATIONS_DIR), "utf-8");
     for (const statement of statements(sql)) {
       // oxlint-disable-next-line no-await-in-loop
       await db.prepare(statement).run();
@@ -93,7 +97,6 @@ export const startWorker = async () => {
   const reset = async () => {
     await db.batch(
       [
-        "DELETE FROM audit_events",
         "DELETE FROM rental_order_issues",
         "DELETE FROM rental_orders",
         "UPDATE inventory SET total=CASE sku WHEN 'tote' THEN 100 WHEN 'dolly' THEN 12 END",

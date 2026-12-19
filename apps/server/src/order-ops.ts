@@ -283,7 +283,8 @@ export const reconcile = async (
   await withRetry(() =>
     db
       .prepare(
-        "INSERT INTO audit_events(entity,entity_id,action,actor_id,request_id,detail) VALUES ('ops','reconcile','ran',?1,?2,?3)"
+        // Guarded on the request id, so a retried insert whose reply was lost writes one row.
+        "INSERT INTO audit_events(entity,entity_id,action,actor_id,request_id,detail) SELECT 'ops','reconcile','ran',?1,?2,?3 WHERE NOT EXISTS (SELECT 1 FROM audit_events WHERE entity='ops' AND entity_id='reconcile' AND request_id=?2)"
       )
       .bind(
         actorId,

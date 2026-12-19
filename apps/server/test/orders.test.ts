@@ -209,6 +209,32 @@ describe("idempotent retries", () => {
     expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(1);
   });
 
+  test("duplicates that take the last totes replay instead of 409", async () => {
+    // A 4br holds 75 of 100 totes, so only one 1br (20) fits: every copy must replay it.
+    await bookOrder(sam, { kit: "4br" });
+    const key = newKey();
+    const results = await Promise.all(
+      Array.from({ length: 10 }, () => book(alex, { kit: "1br" }, key))
+    );
+    const statuses = results.map((r) => r.status);
+    expect(statuses.filter((s) => s === 201)).toHaveLength(1);
+    expect(statuses.filter((s) => s === 200)).toHaveLength(9);
+    expect(await bookStatus(alex, { kit: "1br" })).toBe(409);
+  });
+
+  test("the database refuses impossible stock values", async () => {
+    const { id } = await bookOrder(alex);
+    const overReturn = worker.db
+      .prepare("UPDATE rental_orders SET returned_totes=totes+1 WHERE id=?1")
+      .bind(id)
+      .run();
+    await expect(overReturn).rejects.toThrow(/CHECK constraint/u);
+    const untracked = worker.db
+      .prepare("UPDATE inventory SET total=NULL WHERE sku='tote'")
+      .run();
+    await expect(untracked).rejects.toThrow(/CHECK constraint/u);
+  });
+
   test("lost replies and outages retry to exactly one order", async () => {
     // Every write commits but its reply is lost: the internal retry finds the order by key.
     const after = await call(alex, "POST", "/api/orders", booking(), {

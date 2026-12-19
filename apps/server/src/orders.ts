@@ -133,6 +133,20 @@ const readKey = (header: string | undefined) => {
   return parsed.success ? parsed.data : null;
 };
 
+// Names the first resource that ran out, in the order the booking statement checks them.
+const shortage = (
+  free: Capacity | null,
+  need: { totes: number; dollies: number }
+) => {
+  if ((free?.freeTotes ?? 0) < need.totes) {
+    return "Insufficient totes";
+  }
+  if ((free?.freeDollies ?? 0) < need.dollies) {
+    return "Insufficient dollies";
+  }
+  return "Insufficient donation totes";
+};
+
 const capacity = (db: D1Database, start: string, days: number) =>
   db.prepare(capacitySql).bind(start, days).first<Capacity>();
 
@@ -156,9 +170,13 @@ const keyed = async <T>(options: {
   }
   try {
     const row = await options.create();
-    return row
-      ? ({ kind: "created", row } as const)
-      : ({ kind: "rejected" } as const);
+    if (row) {
+      return { kind: "created", row } as const;
+    }
+    // A racing duplicate may have taken the last units, so the capacity WHERE dropped this row
+    // before the unique index could fire. Read the winner before calling it a rejection.
+    const winner = await options.find();
+    return winner ? settle(winner) : ({ kind: "rejected" } as const);
   } catch (error) {
     const winner = isUniqueViolation(error) ? await options.find() : null;
     if (winner) {
@@ -523,10 +541,7 @@ export const orders = new Hono<OrdersEnv>()
           });
           return c.json(
             {
-              error:
-                (free?.freeTotes ?? 0) < q.totes
-                  ? "Insufficient totes"
-                  : "Insufficient dollies",
+              error: shortage(free, q),
               availableTotes: Math.max(free?.freeTotes ?? 0, 0),
               availableDollies: Math.max(free?.freeDollies ?? 0, 0),
             },
@@ -573,7 +588,8 @@ export const orders = new Hono<OrdersEnv>()
       }
       const b = c.req.valid("json");
       const hash = await fingerprint({ ...b, orderId: c.req.param("id") });
-      const result = await withRetry(() =>
+      // Without a key a lost reply cannot be told apart from a failed insert, so only keyed creates retry.
+      const open = () =>
         keyed<Issue>({
           find: async () =>
             key
@@ -603,8 +619,8 @@ export const orders = new Hono<OrdersEnv>()
                 requestId ?? null
               )
               .first<Issue>(),
-        })
-      );
+        });
+      const result = key ? await withRetry(open) : await open();
       switch (result.kind) {
         case "created": {
           logEvent("issue.opened", requestId, {
