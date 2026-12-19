@@ -1,7 +1,7 @@
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
@@ -14,6 +14,7 @@ const { api } = client;
 type Catalog = InferResponseType<typeof api.catalog.$get, 200>;
 type Profile = InferResponseType<typeof api.me.$get, 200>;
 type Quote = InferResponseType<typeof api.quote.$post, 200>;
+type QueueIssue = InferResponseType<typeof api.issues.$get, 200>[number];
 const money = (value: number) => `$${(value / 100).toFixed(2)}`;
 const message = (status: number) =>
   ({
@@ -179,6 +180,7 @@ const Booking = () => {
   const [free, setFree] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   useEffect(() => {
     api.catalog
       .$get()
@@ -229,22 +231,53 @@ const Booking = () => {
     setBusy(true);
     const data = new FormData(e.currentTarget);
     const field = (key: string) => String(data.get(key)).trim();
+    const json = {
+      kit,
+      weeks,
+      city,
+      startDate: date,
+      deliveryWindow: field("window") as Order["deliveryWindow"],
+      contactPhone: field("phone"),
+      deliveryAddress: field("address"),
+      pickupAddress: field("pickup") || undefined,
+      notes: field("notes") || undefined,
+    };
+    const fingerprint = JSON.stringify(json);
+    const previous = bookingKey.current;
+    const attempt =
+      previous && previous.fingerprint === fingerprint
+        ? previous
+        : { fingerprint, key: crypto.randomUUID() };
+    bookingKey.current = attempt;
     try {
-      const response = await api.orders.$post({
-        json: {
-          kit,
-          weeks,
-          city,
-          startDate: date,
-          deliveryWindow: field("window") as Order["deliveryWindow"],
-          contactPhone: field("phone"),
-          deliveryAddress: field("address"),
-          pickupAddress: field("pickup") || undefined,
-          notes: field("notes") || undefined,
-        },
-      });
-      if (response.status === 201) {
+      const response = await api.orders.$post(
+        { json },
+        { headers: { "Idempotency-Key": attempt.key } }
+      );
+      if (response.status === 201 || response.status === 200) {
+        bookingKey.current = null;
         location.assign("/dashboard");
+        return;
+      }
+      if (response.status === 422) {
+        bookingKey.current = null;
+        setError(
+          "This booking was already sent with other details. Refresh and try again."
+        );
+        setBusy(false);
+        return;
+      }
+      if (response.status === 409) {
+        const body: unknown = await response.json().catch(() => null);
+        const reason =
+          typeof body === "object" &&
+          body !== null &&
+          "error" in body &&
+          typeof body.error === "string"
+            ? body.error
+            : message(409);
+        setError(reason);
+        setBusy(false);
         return;
       }
       setError(message(response.status));
@@ -337,8 +370,8 @@ const Booking = () => {
               name="phone"
               required
               type="tel"
-              pattern="[0-9]{7,15}"
-              placeholder="Digits only"
+              pattern="\+?[0-9\s\(\)\.\-]{7,20}"
+              placeholder="e.g. 501-555-0100"
             />
           </label>
           <label>
@@ -355,23 +388,536 @@ const Booking = () => {
   );
 };
 
+const ORDER_PAGE = 50;
+const CARD_ISSUE_LIMIT = 100;
+const QUEUE_PAGE = 50;
+const ISSUE_CATEGORIES = [
+  "delivery",
+  "pickup",
+  "missing_tote",
+  "damaged_tote",
+  "billing",
+  "other",
+] as const;
+const ORDER_FILTERS = [
+  ["", "All statuses"],
+  ["booked", "Booked"],
+  ["delivered", "Delivered"],
+  ["picked_up", "Picked up"],
+  ["cancelled", "Cancelled"],
+] as const;
+
+const humanize = (value: string) => value.replaceAll("_", " ");
+const chicagoToday = () =>
+  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(
+    new Date()
+  );
+// Mark delivered stays locked until the order's start date (Chicago time).
+const deliveryOpensOn = (order: Order) =>
+  order.status === "booked" && order.startDate > chicagoToday()
+    ? order.startDate
+    : null;
+// Delivered but not picked up after the return date (Chicago time).
+const isOverdue = (order: Order) =>
+  order.status === "delivered" && order.endDate < chicagoToday();
+const nextStep = (order: Order) => {
+  if (order.status === "booked") {
+    return { expectedStatus: "booked", label: "Mark delivered" } as const;
+  }
+  if (order.status === "delivered") {
+    return { expectedStatus: "delivered", label: "Mark picked up" } as const;
+  }
+  return null;
+};
+const orderQuery = (status: string, search: string) => ({
+  limit: String(ORDER_PAGE),
+  ...(status ? { status: status as Order["status"] } : {}),
+  ...(search ? { q: search } : {}),
+});
+const issueQuery = ({
+  status,
+  category,
+  before,
+  limit,
+}: {
+  status: string;
+  category: string;
+  before?: string;
+  limit: number;
+}) => ({
+  limit: String(limit),
+  ...(status ? { status: status as Issue["status"] } : {}),
+  ...(category ? { category: category as Issue["category"] } : {}),
+  ...(before ? { before } : {}),
+});
+// A 409 from the server carries a user-facing reason (for example, the start-date lock).
+const failureMessage = async (response: Response) => {
+  if (response.status !== 409) {
+    return message(response.status);
+  }
+  const body: unknown = await response.json().catch(() => null);
+  const text =
+    body && typeof body === "object" && "error" in body ? body.error : null;
+  return typeof text === "string" ? text : message(409);
+};
+
+const IssueQueue = () => {
+  const [status, setStatus] = useState("open");
+  const [category, setCategory] = useState("");
+  const [rows, setRows] = useState<QueueIssue[]>([]);
+  const [hasMore, setHasMore] = useState(false);
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    let active = true;
+    api.issues
+      .$get({ query: issueQuery({ status, category, limit: QUEUE_PAGE }) })
+      .then(async (r) => {
+        if (r.status !== 200) {
+          throw new Error("Request failed");
+        }
+        const page = await r.json();
+        if (active) {
+          setRows(page);
+          setHasMore(page.length === QUEUE_PAGE);
+          setError("");
+          setReady(true);
+        }
+        return null;
+      })
+      .catch(() => {
+        if (active) {
+          setError("Couldn’t load the issue queue. Refresh to try again.");
+        }
+      });
+    return () => {
+      active = false;
+    };
+  }, [status, category]);
+  const loadMore = async () => {
+    const last = rows.at(-1);
+    if (!last || busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.issues.$get({
+        query: issueQuery({
+          status,
+          category,
+          before: last.createdAt,
+          limit: QUEUE_PAGE,
+        }),
+      });
+      if (r.status === 200) {
+        const page = await r.json();
+        setRows((prev) => [...prev, ...page]);
+        setHasMore(page.length === QUEUE_PAGE);
+      } else {
+        setError(message(r.status));
+      }
+    } catch {
+      setError(message(500));
+    }
+    setBusy(false);
+  };
+  return (
+    <>
+      <div>
+        <label>
+          Status
+          <select
+            name="status"
+            value={status}
+            onChange={(e) => {
+              setReady(false);
+              setStatus(e.target.value);
+            }}
+          >
+            <option value="open">Open</option>
+            <option value="resolved">Resolved</option>
+            <option value="">All</option>
+          </select>
+        </label>{" "}
+        <label>
+          Type
+          <select
+            name="category"
+            value={category}
+            onChange={(e) => {
+              setReady(false);
+              setCategory(e.target.value);
+            }}
+          >
+            <option value="">All types</option>
+            {ISSUE_CATEGORIES.map((k) => (
+              <option key={k} value={k}>
+                {humanize(k)}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
+      {error && <p role="alert">{error}</p>}
+      {!ready && !error && "Loading issues…"}
+      {ready && !rows.length && <p>No issues match these filters.</p>}
+      {ready &&
+        rows.map((i) => (
+          <article key={i.id}>
+            <p>
+              <strong>{humanize(i.category)}</strong> · {i.status}
+              {i.binCode ? ` · ${i.binCode}` : ""} · opened{" "}
+              {i.createdAt.slice(0, 10)}
+            </p>
+            <p>{i.description}</p>
+            {i.resolution && <p>Resolution: {i.resolution}</p>}
+            <p>
+              Order {i.orderId} · {i.orderEmail} · starts {i.orderStartDate} ·{" "}
+              {humanize(i.orderStatus)}
+            </p>
+            <a href={`/admin?q=${encodeURIComponent(i.orderId)}`}>Open order</a>
+          </article>
+        ))}
+      {ready && hasMore && (
+        <button disabled={busy} type="button" onClick={loadMore}>
+          Load more issues
+        </button>
+      )}
+    </>
+  );
+};
+
+const OrderIssues = ({
+  orderId,
+  mine,
+  admin,
+  busy,
+  change,
+}: {
+  orderId: string;
+  mine: Issue[];
+  admin: boolean;
+  busy: boolean;
+  change: (send: () => Promise<Response>) => Promise<void>;
+}) => {
+  const openCount = mine.filter((i) => i.status === "open").length;
+  return (
+    <details>
+      <summary>
+        {mine.length
+          ? `Issues: ${openCount} open of ${mine.length}`
+          : "Issues: none"}
+      </summary>
+      {mine.map((i) => (
+        <div key={i.id}>
+          <h3>
+            {humanize(i.category)} · {i.status}
+          </h3>
+          <p>
+            {i.binCode} {i.description}
+          </p>
+          <p>{i.resolution}</p>
+          {admin && i.status === "open" && (
+            <form
+              onSubmit={(e) => {
+                e.preventDefault();
+                const resolution = String(
+                  new FormData(e.currentTarget).get("resolution")
+                );
+                change(() =>
+                  api.issues[":id"].$patch({
+                    param: { id: i.id },
+                    json: { action: "resolve", resolution },
+                  })
+                );
+              }}
+            >
+              <label>
+                Resolution
+                <input required minLength={3} name="resolution" />
+              </label>
+              <button disabled={busy} type="submit">
+                Resolve issue
+              </button>
+            </form>
+          )}
+          {admin && i.status === "resolved" && (
+            <button
+              disabled={busy}
+              type="button"
+              onClick={() =>
+                change(() =>
+                  api.issues[":id"].$patch({
+                    param: { id: i.id },
+                    json: { action: "reopen" },
+                  })
+                )
+              }
+            >
+              Reopen issue
+            </button>
+          )}
+        </div>
+      ))}
+      <details>
+        <summary>Report an issue</summary>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            const data = new FormData(e.currentTarget);
+            change(() =>
+              api.orders[":id"].issues.$post({
+                param: { id: orderId },
+                json: {
+                  category: data.get("category") as Issue["category"],
+                  description: String(data.get("description")),
+                  binCode: String(data.get("binCode")) || undefined,
+                },
+              })
+            );
+          }}
+        >
+          <label>
+            Category
+            <select name="category">
+              {ISSUE_CATEGORIES.map((k) => (
+                <option key={k} value={k}>
+                  {humanize(k)}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Sticker (optional)
+            <input
+              name="binCode"
+              pattern="BIN-[0-9]{3}|DON-[0-9]{2}"
+              placeholder="BIN-042"
+            />
+          </label>
+          <label>
+            What happened?
+            <input required minLength={3} maxLength={1000} name="description" />
+          </label>
+          <button disabled={busy} type="submit">
+            Submit issue
+          </button>
+        </form>
+      </details>
+    </details>
+  );
+};
+
+const OrderCard = ({
+  order: o,
+  admin,
+  busy,
+  cancel,
+  setCancel,
+  change,
+  issues,
+}: {
+  order: Order;
+  admin: boolean;
+  busy: boolean;
+  cancel: string;
+  setCancel: (id: string) => void;
+  change: (send: () => Promise<Response>) => Promise<void>;
+  issues: Issue[];
+}) => {
+  const step = admin ? nextStep(o) : null;
+  const opensOn = deliveryOpensOn(o);
+  const overdue = isOverdue(o);
+  const mine = issues.filter((i) => i.orderId === o.id);
+  return (
+    <article id={`order-${o.id}`}>
+      <h2>
+        {o.totes} totes · {humanize(o.status)}
+        {overdue && <span> · Overdue</span>}
+      </h2>
+      {overdue && (
+        <p role="note">
+          Overdue: return date {o.endDate} has passed and the totes are not
+          picked up yet.
+        </p>
+      )}
+      <p>
+        <small>Order {o.id}</small>
+      </p>
+      <p>
+        {o.startDate} ({o.deliveryWindow}) → {o.endDate} · {o.city}
+      </p>
+      <p>
+        {o.deliveryAddress} · {o.contactPhone} · Pickup at{" "}
+        {o.pickupAddress || o.deliveryAddress}
+      </p>
+      {admin && (
+        <p>
+          {o.email}
+          {o.notes ? ` · ${o.notes}` : ""}
+        </p>
+      )}
+      <p>
+        <strong>
+          {o.totalCents === null
+            ? `${money(o.subtotalCents)} + tax at confirmation`
+            : money(o.totalCents)}
+        </strong>{" "}
+        · Unpaid
+      </p>
+      {step && (
+        <button
+          disabled={busy || opensOn !== null}
+          type="button"
+          onClick={() =>
+            change(() =>
+              api.orders[":id"].$patch({
+                param: { id: o.id },
+                json: {
+                  action: "advance",
+                  expectedStatus: step.expectedStatus,
+                },
+              })
+            )
+          }
+        >
+          {step.label}
+        </button>
+      )}
+      {opensOn && (
+        <p role="note">
+          {step?.label} is locked until the start date, {opensOn} (Chicago
+          time).
+        </p>
+      )}
+      {o.status === "booked" && (
+        <button
+          disabled={busy}
+          type="button"
+          onClick={() => {
+            if (cancel === o.id) {
+              change(() =>
+                api.orders[":id"].$patch({
+                  param: { id: o.id },
+                  json: { action: "cancel" },
+                })
+              );
+            } else {
+              setCancel(o.id);
+            }
+          }}
+        >
+          {cancel === o.id ? "Confirm cancellation" : "Cancel booking"}
+        </button>
+      )}
+      <OrderIssues
+        admin={admin}
+        busy={busy}
+        change={change}
+        mine={mine}
+        orderId={o.id}
+      />
+    </article>
+  );
+};
+
+const OrderSearch = ({
+  admin,
+  draft,
+  search,
+  setDraft,
+  setSearch,
+  setStatus,
+  status,
+}: {
+  admin: boolean;
+  draft: string;
+  search: string;
+  setDraft: (value: string) => void;
+  setSearch: (value: string) => void;
+  setStatus: (value: string) => void;
+  status: string;
+}) => (
+  <form
+    onSubmit={(e) => {
+      e.preventDefault();
+      setSearch(draft.trim());
+    }}
+  >
+    <label>
+      Search
+      <input
+        type="search"
+        name="q"
+        value={draft}
+        maxLength={100}
+        placeholder={admin ? "Customer email or order ID" : "Order ID"}
+        onChange={(e) => setDraft(e.target.value)}
+      />
+    </label>{" "}
+    <label>
+      Status
+      <select
+        name="status"
+        value={status}
+        onChange={(e) => setStatus(e.target.value)}
+      >
+        {ORDER_FILTERS.map(([value, text]) => (
+          <option key={value} value={value}>
+            {text}
+          </option>
+        ))}
+      </select>
+    </label>{" "}
+    <button type="submit">Search</button>
+    {(search || draft) && (
+      <button
+        type="button"
+        onClick={() => {
+          setDraft("");
+          setSearch("");
+        }}
+      >
+        Clear
+      </button>
+    )}
+  </form>
+);
+
 const Workspace = ({ profile }: { profile: Profile }) => {
   const admin = profile.role === "admin";
+  const issuesView = admin && location.pathname === "/admin/issues";
   const [orders, setOrders] = useState<Order[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
+  const [status, setStatus] = useState("");
+  const [search, setSearch] = useState(
+    () => new URLSearchParams(location.search).get("q")?.trim() ?? ""
+  );
+  const [draft, setDraft] = useState(search);
+  const [hasMore, setHasMore] = useState(false);
   const [cancel, setCancel] = useState("");
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
+    if (issuesView) {
+      return;
+    }
     let active = true;
     Promise.all([
       api.orders.$get(
-        { query: {} },
+        { query: orderQuery(status, search) },
         { init: { cache: version ? "reload" : "no-store" } }
       ),
-      api.issues.$get({ query: {} }),
+      api.issues.$get({
+        query: issueQuery({
+          status: "",
+          category: "",
+          limit: CARD_ISSUE_LIMIT,
+        }),
+      }),
     ])
       .then(async ([a, b]) => {
         if (a.status !== 200 || b.status !== 200) {
@@ -382,6 +928,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
         if (active) {
           setOrders(rows);
           setIssues(tickets);
+          setHasMore(rows.length === ORDER_PAGE);
           setReady(true);
         }
         return null;
@@ -394,7 +941,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
     return () => {
       active = false;
     };
-  }, [version]);
+  }, [version, status, search, issuesView]);
   const change = async (send: () => Promise<Response>) => {
     if (busy) {
       return;
@@ -404,12 +951,34 @@ const Workspace = ({ profile }: { profile: Profile }) => {
     try {
       const response = await send();
       if (!response.ok) {
-        setError(message(response.status));
+        setError(await failureMessage(response));
         setBusy(false);
         return;
       }
       setReady(false);
       setVersion((v) => v + 1);
+    } catch {
+      setError(message(500));
+    }
+    setBusy(false);
+  };
+  const loadMore = async () => {
+    const last = orders.at(-1);
+    if (!last || busy) {
+      return;
+    }
+    setBusy(true);
+    try {
+      const r = await api.orders.$get({
+        query: { ...orderQuery(status, search), before: last.createdAt },
+      });
+      if (r.status === 200) {
+        const rows = await r.json();
+        setOrders((prev) => [...prev, ...rows]);
+        setHasMore(rows.length === ORDER_PAGE);
+      } else {
+        setError(message(r.status));
+      }
     } catch {
       setError(message(500));
     }
@@ -424,6 +993,21 @@ const Workspace = ({ profile }: { profile: Profile }) => {
   if (customerOnAdmin) {
     return null;
   }
+  if (issuesView) {
+    return (
+      <>
+        <h1>Issue queue</h1>
+        <p>
+          {profile.name} · {profile.role}
+        </p>
+        <nav>
+          <a href="/admin">Orders</a> · <a href="/admin/issues">Issue queue</a>{" "}
+          · <a href="/book">New booking</a>
+        </nav>
+        <IssueQueue />
+      </>
+    );
+  }
   return (
     <>
       <h1>{admin ? "Manage orders" : "My rentals"}</h1>
@@ -431,184 +1015,52 @@ const Workspace = ({ profile }: { profile: Profile }) => {
         {profile.name} · {profile.role}
       </p>
       <nav>
-        <a href="/dashboard">Orders</a> · <a href="/book">New booking</a>
+        {admin ? <a href="/admin">Orders</a> : <a href="/dashboard">Orders</a>}{" "}
+        · <a href="/book">New booking</a>
+        {admin && (
+          <>
+            {" "}
+            · <a href="/admin/issues">Issue queue</a>
+          </>
+        )}
       </nav>
       {error && <p role="alert">{error}</p>}
       {location.pathname === "/book" && <Booking />}
+      <OrderSearch
+        admin={admin}
+        draft={draft}
+        search={search}
+        setDraft={setDraft}
+        setSearch={setSearch}
+        setStatus={setStatus}
+        status={status}
+      />
       {!ready && !error && "Loading orders…"}
-      {ready && !orders.length && <p>No orders yet.</p>}
+      {ready && !orders.length && (
+        <p>
+          {search || status
+            ? "No orders match these filters."
+            : "No orders yet."}
+        </p>
+      )}
       {ready &&
         orders.map((o) => (
-          <article key={o.id}>
-            <h2>
-              {o.totes} totes · {o.status.replace("_", " ")}
-            </h2>
-            <p>
-              {o.startDate} ({o.deliveryWindow}) → {o.endDate}
-            </p>
-            <p>
-              {o.deliveryAddress}, {o.city} · {o.contactPhone}
-            </p>
-            <p>Pickup at {o.pickupAddress || o.deliveryAddress}</p>
-            {admin && (
-              <p>
-                {o.email} · {o.notes}
-              </p>
-            )}
-            <strong>
-              {o.totalCents === null
-                ? `${money(o.subtotalCents)} + tax at confirmation`
-                : money(o.totalCents)}{" "}
-              · Unpaid
-            </strong>
-            {admin && (o.status === "booked" || o.status === "delivered") && (
-              <button
-                disabled={busy}
-                type="button"
-                onClick={() =>
-                  change(() =>
-                    api.orders[":id"].$patch({
-                      param: { id: o.id },
-                      json: { action: "advance" },
-                    })
-                  )
-                }
-              >
-                {o.status === "booked" ? "Mark delivered" : "Mark picked up"}
-              </button>
-            )}
-            {o.status === "booked" && (
-              <button
-                disabled={busy}
-                type="button"
-                onClick={() => {
-                  if (cancel === o.id) {
-                    change(() =>
-                      api.orders[":id"].$patch({
-                        param: { id: o.id },
-                        json: { action: "cancel" },
-                      })
-                    );
-                  } else {
-                    setCancel(o.id);
-                  }
-                }}
-              >
-                {cancel === o.id ? "Confirm cancellation" : "Cancel booking"}
-              </button>
-            )}
-            {issues
-              .filter((i) => i.orderId === o.id)
-              .map((i) => (
-                <div key={i.id}>
-                  <h3>
-                    {i.category.replace("_", " ")} · {i.status}
-                  </h3>
-                  <p>
-                    {i.binCode} {i.description}
-                  </p>
-                  <p>{i.resolution}</p>
-                  {admin && i.status === "open" && (
-                    <form
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const resolution = String(
-                          new FormData(e.currentTarget).get("resolution")
-                        );
-                        change(() =>
-                          api.issues[":id"].$patch({
-                            param: { id: i.id },
-                            json: { action: "resolve", resolution },
-                          })
-                        );
-                      }}
-                    >
-                      <label>
-                        Resolution
-                        <input required minLength={3} name="resolution" />
-                      </label>
-                      <button disabled={busy} type="submit">
-                        Resolve issue
-                      </button>
-                    </form>
-                  )}
-                  {admin && i.status === "resolved" && (
-                    <button
-                      disabled={busy}
-                      type="button"
-                      onClick={() =>
-                        change(() =>
-                          api.issues[":id"].$patch({
-                            param: { id: i.id },
-                            json: { action: "reopen" },
-                          })
-                        )
-                      }
-                    >
-                      Reopen issue
-                    </button>
-                  )}
-                </div>
-              ))}
-            <details>
-              <summary>Report an issue</summary>
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  const data = new FormData(e.currentTarget);
-                  change(() =>
-                    api.orders[":id"].issues.$post({
-                      param: { id: o.id },
-                      json: {
-                        category: data.get("category") as Issue["category"],
-                        description: String(data.get("description")),
-                        binCode: String(data.get("binCode")) || undefined,
-                      },
-                    })
-                  );
-                }}
-              >
-                <label>
-                  Category
-                  <select name="category">
-                    {[
-                      "delivery",
-                      "pickup",
-                      "missing_tote",
-                      "damaged_tote",
-                      "billing",
-                      "other",
-                    ].map((k) => (
-                      <option key={k} value={k}>
-                        {k.replace("_", " ")}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  Sticker (optional)
-                  <input
-                    name="binCode"
-                    pattern="BIN-[0-9]{3}|DON-[0-9]{2}"
-                    placeholder="BIN-042"
-                  />
-                </label>
-                <label>
-                  What happened?
-                  <input
-                    required
-                    minLength={3}
-                    maxLength={1000}
-                    name="description"
-                  />
-                </label>
-                <button disabled={busy} type="submit">
-                  Submit issue
-                </button>
-              </form>
-            </details>
-          </article>
+          <OrderCard
+            admin={admin}
+            busy={busy}
+            cancel={cancel}
+            change={change}
+            issues={issues}
+            key={o.id}
+            order={o}
+            setCancel={setCancel}
+          />
         ))}
+      {ready && hasMore && (
+        <button disabled={busy} type="button" onClick={loadMore}>
+          Load more orders
+        </button>
+      )}
     </>
   );
 };

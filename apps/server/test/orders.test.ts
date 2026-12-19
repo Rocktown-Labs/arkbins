@@ -261,9 +261,35 @@ describe("idempotent retries", () => {
   });
 });
 
+// The API refuses past start dates, so tests that need a started order move it back in the database.
+const startedToday = (id: string) =>
+  worker.db
+    .prepare(
+      "UPDATE rental_orders SET start_date=date('now','-1 day') WHERE id=?1"
+    )
+    .bind(id)
+    .run();
+
 describe("fulfillment and cancellation", () => {
+  test("delivery is blocked until the start date, with a clear message", async () => {
+    const { id, startDate } = await bookOrder(alex, { startDate: future(2) });
+    const blocked = await advanceBody(id, "booked");
+    expect(blocked).toEqual({
+      error: `Can't mark delivered before the start date (${startDate}).`,
+    });
+    expect(await advanceStatus(id, "booked")).toBe(409);
+    expect(
+      await bodyOf<Order>(admin, "GET", `/api/orders/${id}`)
+    ).toMatchObject({ status: "booked" });
+    await startedToday(id);
+    expect(await advanceBody(id, "booked")).toMatchObject({
+      status: "delivered",
+    });
+  });
+
   test("delivered totes stay out until picked up, even when overdue", async () => {
     const { id } = await bookOrder(alex, { weeks: 1 });
+    await startedToday(id);
     const later = future(20);
     expect(await totesFree(later)).toBe(100);
     await advance(id, "booked");
@@ -282,6 +308,7 @@ describe("fulfillment and cancellation", () => {
       })
     ).toBe(403);
     expect(await advanceStatus(id, "delivered")).toBe(409);
+    await startedToday(id);
     expect(await advanceStatus(id, "booked", { returnedTotes: 3 })).toBe(400);
     expect(await advanceBody(id, "booked")).toMatchObject({
       status: "delivered",
@@ -321,6 +348,7 @@ describe("fulfillment and cancellation", () => {
 
   test("a short return opens an issue and holds the missing totes", async () => {
     const { id } = await bookOrder(alex, { weeks: 1 });
+    await startedToday(id);
     await advance(id, "booked");
     const picked = await advance(id, "delivered", {
       returnedDollies: 1,
@@ -365,6 +393,8 @@ describe("fulfillment and cancellation", () => {
       await bookOrder(sam, { weeks: 1 }),
     ];
     for (const { id } of orders) {
+      // oxlint-disable-next-line no-await-in-loop
+      await startedToday(id);
       // oxlint-disable-next-line no-await-in-loop
       await advance(id, "booked");
       // oxlint-disable-next-line no-await-in-loop
@@ -499,6 +529,7 @@ describe("admin", () => {
 
   test("audit trail records each change without contact details", async () => {
     const { id } = await bookOrder();
+    await startedToday(id);
     await advance(id, "booked");
     await advance(id, "delivered", { returnedTotes: 34 });
     await call(admin, "PATCH", "/api/admin/inventory/tote", { total: 99 });
@@ -526,5 +557,49 @@ describe("admin", () => {
     for (const secret of ["example.test", "501-555", "Demo Lane"]) {
       expect(text).not.toContain(secret);
     }
+  });
+});
+
+describe("admin order and issue queues", () => {
+  test("order search matches email or order ID, and pages by cursor", async () => {
+    const first = await bookOrder(sam);
+    // Spread the dates so three 35-tote kits fit the 100-tote fleet.
+    const second = await bookOrder(alex, { startDate: future(40) });
+    const third = await bookOrder(sam, { startDate: future(41) });
+    const byEmail = await bodyOf<Order[]>(admin, "GET", "/api/orders?q=U-SAM");
+    expect(byEmail.map((o) => o.id)).toEqual([third.id, first.id]);
+    const byId = await bodyOf<Order[]>(
+      admin,
+      "GET",
+      `/api/orders?q=${second.id.slice(0, 8).toUpperCase()}`
+    );
+    expect(byId.map((o) => o.id)).toEqual([second.id]);
+    expect(
+      await bodyOf<Order[]>(admin, "GET", "/api/orders?q=nobody-here")
+    ).toEqual([]);
+    const page1 = await bodyOf<Order[]>(admin, "GET", "/api/orders?limit=2");
+    expect(page1.map((o) => o.id)).toEqual([third.id, second.id]);
+    const page2 = await bodyOf<Order[]>(
+      admin,
+      "GET",
+      `/api/orders?limit=2&before=${encodeURIComponent(page1[1]?.createdAt ?? "")}`
+    );
+    expect(page2.map((o) => o.id)).toEqual([first.id]);
+  });
+
+  test("issues carry the order's email, start date and status for the queue", async () => {
+    const { id } = await bookOrder(sam);
+    await call(sam, "POST", `/api/orders/${id}/issues`, {
+      category: "other",
+      description: "Gate code does not work",
+    });
+    const [issue] = await bodyOf<
+      (Issue & { orderEmail: string; orderStatus: string })[]
+    >(admin, "GET", "/api/issues?status=open&category=other");
+    expect(issue).toMatchObject({
+      orderEmail: "u-sam@example.test",
+      orderId: id,
+      orderStatus: "booked",
+    });
   });
 });
