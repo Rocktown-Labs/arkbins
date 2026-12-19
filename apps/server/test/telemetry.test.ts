@@ -2,7 +2,7 @@
 // throw, so failures are forced without touching any real database.
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
-import app from "../src/index";
+import { app } from "../src/index";
 
 const SECRET_COOKIE = "better-auth.session_token=cookie-secret-value";
 const PASSWORD = "correct-horse-battery-staple";

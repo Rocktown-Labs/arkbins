@@ -3,6 +3,7 @@ import { betterAuth } from "better-auth";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 
+import { reconcile } from "./order-ops";
 import { orders } from "./orders";
 
 interface Bindings {
@@ -199,4 +200,16 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     return c.json({ error: "Request failed" }, 500);
   });
 export type AppType = typeof app;
-export default app;
+// Hourly cron (see alchemy.run.ts): repair shortfall issues and log health.
+export { app };
+
+export default {
+  fetch: app.fetch,
+  scheduled: (
+    _event: ScheduledController,
+    env: { DB: D1Database },
+    ctx: ExecutionContext
+  ) => {
+    ctx.waitUntil(reconcile(env.DB, "cron", crypto.randomUUID()));
+  },
+};

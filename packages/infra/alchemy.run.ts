@@ -48,6 +48,7 @@ export default Alchemy.Stack(
         logs: { enabled: true, invocationLogs: true, headSamplingRate: 1 },
       },
       compatibility: { flags: ["nodejs_compat"] },
+      crons: ["0 * * * *"],
       env: {
         DB: db,
         BETTER_AUTH_SECRET: authSecret,
