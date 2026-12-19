@@ -231,6 +231,10 @@ select:focus-visible {
   border-bottom-color: var(--brand-accent-strong);
 }
 
+.nav-book-short {
+  display: none;
+}
+
 .mobile-menu-btn {
   display: none;
   background: transparent;
@@ -4181,7 +4185,7 @@ body.is-admin-body {
 
   .nav-links,
   .nav-app-link,
-  .nav-book-btn {
+  .nav-inner > nav {
     display: none;
   }
 
@@ -10025,4 +10029,36 @@ html {
   color: #16332c;
   padding: 0.75rem;
   border-radius: 0.75rem;
+}
+
+@media (max-width: 768px) {
+  .nav-inner,
+  .nav-cta-wrap {
+    gap: 6px;
+  }
+
+  .nav-book-btn.btn {
+    min-height: 44px;
+    padding: 0 12px;
+    font-size: 14px;
+    white-space: nowrap;
+  }
+}
+
+@media (max-width: 440px) {
+  .nav-book-full {
+    display: none;
+  }
+
+  .nav-book-short {
+    display: inline;
+  }
+
+  .nav-inner .brand-lockup {
+    gap: 5px;
+  }
+
+  .nav-inner .brand-word {
+    font-size: 16px;
+  }
 }
