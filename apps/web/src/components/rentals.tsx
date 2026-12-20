@@ -139,51 +139,9 @@ const Login = () => {
   };
   return (
     <>
-      <h1>{register ? "Create an account" : "Sign in"}</h1>
-      <form onSubmit={submit}>
-        {register && (
-          <label>
-            Name
-            <input required name="name" maxLength={80} />
-          </label>
-        )}
-        <label>
-          Email
-          <input
-            required
-            type="email"
-            name="email"
-            pattern=".+@example[.]invalid"
-            placeholder="you@example.com"
-            autoComplete="email"
-          />
-        </label>
-        <label>
-          Password · 12 or more characters
-          <input
-            required
-            type="password"
-            name="password"
-            minLength={12}
-            autoComplete={register ? "new-password" : "current-password"}
-          />
-        </label>
-        <button disabled={busy} type="submit">
-          {register ? "Create account" : "Sign in"}
-        </button>
-      </form>
+      <h1>Sign in</h1>
+      <p>Enter your email and we’ll send you a link to sign in.</p>
       {error && <p role="alert">{error}</p>}
-      <button
-        className="btn-secondary"
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          setRegister(!register);
-          setError("");
-        }}
-      >
-        {register ? "Back to sign in" : "Create an account"}
-      </button>
       {google && (
         <button
           type="button"
@@ -267,6 +225,52 @@ const Login = () => {
           {magicSent}.
         </p>
       )}
+      <details className="test-sign-in" open={register || undefined}>
+        <summary>Test account sign-in (password)</summary>
+        <form onSubmit={submit}>
+          {register && (
+            <label>
+              Name
+              <input required name="name" maxLength={80} />
+            </label>
+          )}
+          <label>
+            Email
+            <input
+              required
+              type="email"
+              name="email"
+              pattern=".+@example[.]invalid"
+              placeholder="name@example.invalid"
+              autoComplete="email"
+            />
+          </label>
+          <label>
+            Password · 12 or more characters
+            <input
+              required
+              type="password"
+              name="password"
+              minLength={12}
+              autoComplete={register ? "new-password" : "current-password"}
+            />
+          </label>
+          <button disabled={busy} type="submit">
+            {register ? "Create account" : "Sign in"}
+          </button>
+        </form>
+        <button
+          className="btn-secondary"
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            setRegister(!register);
+            setError("");
+          }}
+        >
+          {register ? "Back to sign in" : "Create an account"}
+        </button>
+      </details>
     </>
   );
 };
@@ -1047,6 +1051,20 @@ const OrderIssues = ({
   );
 };
 
+const OverdueNote = ({
+  admin,
+  endDate,
+}: {
+  admin: boolean;
+  endDate: string;
+}) => (
+  <p role="note">
+    {admin
+      ? `Overdue: return date ${endDate} has passed and the totes are not picked up yet.`
+      : `Your return date, ${endDate}, has passed and pickup is still open. We'll reach out to schedule it. A late fee applies only if the totes aren't ready when we arrive.`}
+  </p>
+);
+
 const OrderPrice = ({ order: o }: { order: Order }) => (
   <p>
     <strong>
@@ -1085,12 +1103,7 @@ const OrderCard = ({
         {o.totes} totes · {humanize(o.status)}
         {overdue && <span> · Overdue</span>}
       </h2>
-      {overdue && (
-        <p role="note">
-          Overdue: return date {o.endDate} has passed and the totes are not
-          picked up yet.
-        </p>
-      )}
+      {overdue && <OverdueNote admin={admin} endDate={o.endDate} />}
       <p>
         <small>Order {o.id}</small>
       </p>
@@ -1136,10 +1149,9 @@ const OrderCard = ({
           {step.label}
         </button>
       )}
-      {opensOn && (
+      {step && opensOn && (
         <p role="note">
-          {step?.label} is locked until the start date, {opensOn} (Chicago
-          time).
+          {step.label} is locked until the start date, {opensOn} (Chicago time).
         </p>
       )}
       {o.status === "booked" && (

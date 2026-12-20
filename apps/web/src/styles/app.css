@@ -10798,3 +10798,18 @@ body:has(.move-dialog[open]) {
     width: 100%;
   }
 }
+
+/* Sign-in: password accounts are test-only, so they sit below the email link. */
+.test-sign-in {
+  margin-top: 28px;
+}
+
+.test-sign-in > summary {
+  cursor: pointer;
+  color: var(--ink-muted);
+  font-size: 0.9rem;
+}
+
+.test-sign-in[open] > summary {
+  margin-bottom: 12px;
+}
