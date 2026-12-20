@@ -750,6 +750,85 @@ describe("checkout expiry, payment guards, and retries", () => {
     expect(status.orderId).toBe(result.handled ? result.orderId : "");
   });
 
+  test("cancel closes the Stripe page, and refuses once Stripe has the payment", async () => {
+    const expired: string[] = [];
+    const stripeWith = (id: string, completed: boolean) =>
+      ({
+        checkout: {
+          sessions: {
+            create: () =>
+              Promise.resolve({
+                id,
+                url: `https://checkout.stripe.test/${id}`,
+              }),
+            expire: (sid: string) => {
+              if (completed) {
+                return Promise.reject(new Error("session is complete"));
+              }
+              expired.push(sid);
+              return Promise.resolve({ id: sid, status: "expired" });
+            },
+            retrieve: (sid: string) =>
+              Promise.resolve({
+                id: sid,
+                status: completed ? "complete" : "expired",
+              }),
+          },
+        },
+      }) as unknown as Stripe;
+    const statusOf = (orderId: string) =>
+      db
+        .prepare("SELECT status FROM pending_orders WHERE id=?")
+        .bind(orderId)
+        .first<string>("status");
+
+    const open = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "close@example.com",
+        deliveryAddress: "960 Close Ave, Searcy",
+        startDate: future(97),
+      }),
+      stripe: stripeWith("cs_test_close", false),
+    });
+    expect(open.ok).toBe(true);
+    if (!open.ok) {
+      return;
+    }
+    const cancelled = await cancelPendingCheckout(
+      db,
+      open.body.orderId,
+      stripeWith("cs_test_close", false)
+    );
+    expect(cancelled.ok).toBe(true);
+    expect(expired).toEqual(["cs_test_close"]);
+    expect(await statusOf(open.body.orderId)).toBe("cancelled");
+
+    const paid = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "late@example.com",
+        deliveryAddress: "970 Late Ave, Searcy",
+        startDate: future(104),
+      }),
+      stripe: stripeWith("cs_test_late", true),
+    });
+    expect(paid.ok).toBe(true);
+    if (!paid.ok) {
+      return;
+    }
+    const refused = await cancelPendingCheckout(
+      db,
+      paid.body.orderId,
+      stripeWith("cs_test_late", true)
+    );
+    expect(refused.ok).toBe(false);
+    expect(refused.status).toBe(409);
+    expect(await statusOf(paid.body.orderId)).toBe("pending");
+  });
+
   test("concurrent paid webhooks insert one rental order", async () => {
     const created = await createPendingCheckout({
       db,

@@ -204,7 +204,7 @@ export const arkbinsStack = (production = false) =>
           PHOTOS: photos,
           EMAIL: emailBinding,
           BETTER_AUTH_SECRET: authSecret,
-          ...(production ? {} : google),
+          ...google,
           ...payments,
           // Production always sends from the dedicated notify.arkbins.com
           // sending subdomain, so it intentionally overrides shell values.
@@ -215,8 +215,9 @@ export const arkbinsStack = (production = false) =>
               }
             : {}),
           AUTH_URL: authUrl,
-          ...(Option.isSome(radarKey)
-            ? { RADAR_SECRET_KEY: radarKey.value }
+          // Bind the trimmed value that passed validation, not the raw input.
+          ...(bindingValue(radarKey)
+            ? { RADAR_SECRET_KEY: Redacted.make(bindingValue(radarKey)) }
             : {}),
           ARKBINS_STAGE: stage,
           ORIGIN: webOrigin,

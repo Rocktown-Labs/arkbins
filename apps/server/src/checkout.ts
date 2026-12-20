@@ -672,9 +672,30 @@ export const expireCheckoutSession = async (
   return { handled: true as const, orderId };
 };
 
+// Closes the Stripe page so a cancelled order cannot be paid later. Stripe
+// refuses to expire a completed session; that payment is then kept.
+const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
+  try {
+    await stripe.checkout.sessions.expire(sessionId);
+    return "closed" as const;
+  } catch (error) {
+    const session = await stripe.checkout.sessions
+      .retrieve(sessionId)
+      .catch(() => null);
+    if (session?.status === "expired") {
+      return "closed" as const;
+    }
+    if (session?.status === "complete") {
+      return "paid" as const;
+    }
+    throw error;
+  }
+};
+
 export const cancelPendingCheckout = async (
   db: D1Database,
-  orderId: string
+  orderId: string,
+  stripe?: Stripe
 ) => {
   await expireStalePendingOrders(db);
   const pending = await readPendingOrder(db, orderId);
@@ -683,6 +704,22 @@ export const cancelPendingCheckout = async (
   }
   if (pending.status === "paid") {
     return { ok: false as const, status: 409 as const, pending };
+  }
+  if (
+    pending.status === "pending" &&
+    stripe &&
+    pending.stripeCheckoutSessionId
+  ) {
+    const closed = await closeStripeSession(
+      stripe,
+      pending.stripeCheckoutSessionId
+    ).catch(() => "unavailable" as const);
+    if (closed === "unavailable") {
+      return { ok: false as const, status: 503 as const, pending };
+    }
+    if (closed === "paid") {
+      return { ok: false as const, status: 409 as const, pending };
+    }
   }
   if (pending.status === "pending") {
     await db

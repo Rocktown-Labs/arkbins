@@ -53,7 +53,7 @@ import {
   allowRadar,
   routeQuote,
 } from "./radar-route";
-import { stripeConfigured } from "./stripe-client";
+import { createStripeClient, stripeConfigured } from "./stripe-client";
 import {
   readTurnstileToken,
   turnstileSiteKey,
@@ -406,7 +406,11 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (!body.success) {
       return c.json({ error: "orderId is required" }, 400);
     }
-    const result = await cancelPendingCheckout(c.env.DB, body.data.orderId);
+    const result = await cancelPendingCheckout(
+      c.env.DB,
+      body.data.orderId,
+      stripeConfigured(c.env) ? createStripeClient(c.env) : undefined
+    );
     if (!result.ok) {
       return c.json({ error: "Checkout cannot be cancelled" }, result.status);
     }
