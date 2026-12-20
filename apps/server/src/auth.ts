@@ -19,9 +19,10 @@ export interface AuthBindings extends EmailEnv, StripeEnv, TurnstileEnv {
   GOOGLE_CLIENT_SECRET?: string;
 }
 
+export const PASSWORD_AUTH_ROUTES = ["sign-up/email", "sign-in/email"] as const;
+
 export const AUTH_ALLOWLIST = [
-  "sign-up/email",
-  "sign-in/email",
+  ...PASSWORD_AUTH_ROUTES,
   "sign-in/social",
   "callback/google",
   "sign-out",

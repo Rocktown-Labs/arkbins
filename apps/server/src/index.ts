@@ -7,7 +7,12 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
 
-import { AUTH_ALLOWLIST, createAuth, googleProvider } from "./auth";
+import {
+  AUTH_ALLOWLIST,
+  createAuth,
+  googleProvider,
+  PASSWORD_AUTH_ROUTES,
+} from "./auth";
 import type { AuthBindings } from "./auth";
 import {
   cancelPendingCheckout,
@@ -193,7 +198,9 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   })
   .on(["POST", "GET"], "/api/auth/*", async (c) => {
     const path = c.req.path.slice("/api/auth/".length);
-    const passwordPath = path === "sign-up/email" || path === "sign-in/email";
+    const passwordPath = PASSWORD_AUTH_ROUTES.includes(
+      path as (typeof PASSWORD_AUTH_ROUTES)[number]
+    );
     if (
       !AUTH_ALLOWLIST.includes(path as (typeof AUTH_ALLOWLIST)[number]) ||
       (passwordPath && !isPreviewStage(c.env.ARKBINS_STAGE))
