@@ -120,6 +120,7 @@ const RootDocument = () => {
     "/book",
     "/book/success",
     "/book/cancel",
+    "/stickers",
   ].includes(pathname);
   return (
     <html lang="en">

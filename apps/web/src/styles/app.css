@@ -10388,3 +10388,205 @@ body:has(.move-dialog[open]) {
     grid-template-columns: 1fr;
   }
 }
+/* ================================================================
+   QR STICKER SHEET (/stickers): true-size 3in decals, print + stack demo
+.sticker-sheet-page {
+  padding: 24px 16px 64px;
+  max-width: 1100px;
+  margin: 0 auto;
+}
+
+.sticker-controls {
+  display: grid;
+  gap: 12px;
+  margin-bottom: 24px;
+}
+
+.sticker-controls h1 {
+  font-family: var(--font-wordmark);
+  color: #103f36;
+  margin: 0;
+}
+
+.sticker-control-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: end;
+}
+
+.sticker-control-row label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.sticker-control-row input:not([type="checkbox"]) {
+  width: 9rem;
+  padding: 6px 8px;
+  border: 1px solid #c9bfa8;
+  border-radius: 8px;
+  font-family: var(--font-mono);
+}
+
+.sticker-control-row .sticker-check {
+  display: flex;
+  align-items: center;
+  font-weight: 500;
+}
+
+.sticker-control-row button {
+  padding: 8px 14px;
+  border: 2px solid #103f36;
+  border-radius: 999px;
+  background: #fff0d6;
+  color: #103f36;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.sticker-control-row button[aria-pressed="true"],
+.sticker-control-row .btn-primary {
+  background: #103f36;
+  color: #fff0d6;
+}
+
+.sticker-scale {
+  display: grid;
+  gap: 4px;
+  max-width: 420px;
+  font-size: 14px;
+}
+
+/* Exactly 1in wide in CSS units; on most screens CSS inches are not physical inches. */
+.sticker-ruler {
+  width: 1in;
+  border: 2px solid #ff9868;
+  border-top: 0;
+  height: 10px;
+  position: relative;
+}
+
+.sticker-ruler span {
+  position: absolute;
+  left: calc(100% + 8px);
+  top: -4px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.sticker-target {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  word-break: break-all;
+  margin: 0;
+}
+
+.sticker-scan-test {
+  display: grid;
+  gap: 8px;
+  max-width: 420px;
+}
+
+.sticker-pages {
+  display: grid;
+  gap: 24px;
+  justify-content: center;
+}
+
+/* One US Letter page: 2 columns x 3 rows of 3in stickers inside 0.5in margins. */
+.sticker-page {
+  page: stickers;
+  display: grid;
+  grid-template-columns: repeat(2, 3in);
+  grid-auto-rows: 3in;
+  gap: 0.25in;
+  padding: 0.5in;
+  width: 8.5in;
+  min-height: 11in;
+  box-sizing: border-box;
+  justify-content: center;
+  align-content: start;
+  background: #fff;
+  box-shadow: 0 2px 16px rgb(0 0 0 / 12%);
+}
+
+.sticker-decal {
+  display: block;
+}
+
+.sticker-decal text {
+  user-select: none;
+}
+
+/* Stack demo: the short end of a 27-gal tote, stickers on each, piled like moving day. */
+.tote-stack {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 18px;
+  align-items: end;
+  overflow-x: auto;
+  padding: 24px;
+  background: linear-gradient(#f4ead8, #e5d6bb);
+  border-radius: 16px;
+}
+
+.tote-column {
+  display: flex;
+  flex-direction: column-reverse;
+  gap: 6px;
+}
+
+.tote-end {
+  display: grid;
+  place-items: center;
+  background: linear-gradient(#2b2b2b, #151515);
+  border-top: 10px solid #f2c400;
+  border-radius: 6px 6px 14px 14px;
+  box-shadow: inset 0 -6px 0 rgb(255 255 255 / 6%);
+}
+
+.tote-end.is-donation {
+  border-top-color: #8b261c;
+}
+
+@media print {
+  .site-nav,
+  .site-footer,
+  .mobile-tab-bar,
+  .skip-link,
+  .sticker-controls {
+    display: none !important;
+  }
+
+  .sticker-sheet-page {
+    padding: 0;
+    max-width: none;
+  }
+
+  .sticker-pages {
+    display: block;
+  }
+
+  .sticker-page {
+    box-shadow: none;
+    padding: 0;
+    width: auto;
+    min-height: 0;
+    break-after: page;
+  }
+
+  .sticker-page:last-child {
+    break-after: auto;
+  }
+
+  .sticker-decal {
+    break-inside: avoid;
+  }
+}
+
+@page stickers {
+  size: letter;
+  margin: 0.5in;
+}
