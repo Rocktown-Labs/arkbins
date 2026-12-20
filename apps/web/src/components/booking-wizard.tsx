@@ -1032,7 +1032,11 @@ export const BookingWizard = ({
                   totalDollies,
                   totalDonationBins
                 )}
-                dueLabel={`Due today ${due}`}
+                dueLabel={
+                  taxKnown
+                    ? `Due today ${due}`
+                    : `Estimated ${due} before Arkansas tax`
+                }
                 pickupDate={pickupDate}
                 deposit={REFUNDABLE_DEPOSIT}
                 errors={errors}
