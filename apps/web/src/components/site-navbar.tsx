@@ -3,25 +3,6 @@ import { useEffect, useState } from "react";
 
 import { authClient } from "./rentals";
 
-const BrandMark = ({ overHero }: { overHero: boolean }) =>
-  overHero ? (
-    <img
-      src="/assets/arkbins-tote-mark-outlined.svg"
-      alt=""
-      width={45}
-      height={32}
-      aria-hidden="true"
-    />
-  ) : (
-    <img
-      src="/assets/arkbins-tote-mark.svg"
-      alt=""
-      width={36}
-      height={32}
-      aria-hidden="true"
-    />
-  );
-
 // The home navbar sits on the hero photo until the page scrolls.
 const useOverHero = (isHome: boolean, menuOpen: boolean) => {
   const [atTop, setAtTop] = useState(true);
@@ -56,8 +37,14 @@ export const Navbar = () => {
             className="brand-lockup"
             aria-label="ArkBins"
           >
-            <BrandMark overHero={overHero} />
-            <span className="brand-word">ARKBINS</span>
+            <img
+              src="/assets/arkbins-lockup-dark.png"
+              alt=""
+              width={1206}
+              height={180}
+              className="brand-logo-img"
+              aria-hidden="true"
+            />
           </Link>
 
           {!signedIn && (
