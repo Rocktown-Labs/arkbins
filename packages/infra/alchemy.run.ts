@@ -103,6 +103,20 @@ export default Alchemy.Stack(
       name: names.database,
       migrations: "./migrations",
     });
+    // Bin photos for this stage only. Disposable: preview teardown empties and deletes it, and
+    // every photo expires after 60 days.
+    const photos = yield* Cloudflare.R2.Bucket("bin-photos", {
+      forceDestroy: true,
+      lifecycleRules: [
+        {
+          deleteObjectsTransition: {
+            condition: { maxAge: 60 * 60 * 24 * 60, type: "Age" },
+          },
+          id: "expire-bin-photos",
+        },
+      ],
+      name: names.photos,
+    });
     const server = yield* Cloudflare.Worker("server", {
       name: names.server,
       main: "../../apps/server/src/index.ts",
@@ -114,6 +128,7 @@ export default Alchemy.Stack(
       crons: ["0 * * * *"],
       env: {
         DB: db,
+        PHOTOS: photos,
         EMAIL: emailBinding,
         BETTER_AUTH_SECRET: authSecret,
         ...google,

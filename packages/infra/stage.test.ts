@@ -37,6 +37,7 @@ test("preview cleanup cannot select production or a malformed stage", () => {
 test("pr-6 deploys isolated preview workers, never production names", () => {
   expect(stageResourceNames("pr-6")).toEqual({
     database: "arkbins-sandbox-pr-6",
+    photos: "arkbins-bin-photos-pr-6",
     server: "arkbins-server-pr-6",
     web: "arkbins-web-pr-6",
   });

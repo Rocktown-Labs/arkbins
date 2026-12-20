@@ -38,6 +38,7 @@ import {
   windows,
 } from "./order-policy";
 import { orders } from "./orders";
+import { photos } from "./photos";
 import {
   routeInput,
   searchInput,
@@ -425,6 +426,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   })
   .get("/api/me", (c) => c.json(c.var.user))
   .route("/api", orders)
+  .route("/api", photos)
   // Hono's onError takes a callback by design; keep it as the single error hook.
   // oxlint-disable-next-line promise/prefer-await-to-callbacks
   .onError((error, c) => {

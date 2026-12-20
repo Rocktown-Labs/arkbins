@@ -14,6 +14,7 @@ export const stageResourceNames = (stage: string) => {
   const suffix = `-${stage}`;
   return {
     database: `arkbins-sandbox${suffix}`,
+    photos: `arkbins-bin-photos${suffix}`,
     server: `arkbins-server${suffix}`,
     web: `arkbins-web${suffix}`,
   };

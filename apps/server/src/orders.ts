@@ -1,5 +1,5 @@
 // Order, inventory and issue API (Hono RPC). Mounted by index.ts under /api after the session middleware.
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { routePath } from "hono/route";
@@ -55,7 +55,8 @@ import { parse } from "./validation";
 export { reconcile } from "./order-ops";
 
 export interface OrdersEnv {
-  Bindings: { DB: D1Database; ORIGIN: string };
+  // PHOTOS (R2) holds bin photos; optional so a server without it still runs (photos answer 503).
+  Bindings: { DB: D1Database; ORIGIN: string; PHOTOS?: R2Bucket };
   Variables: {
     user: { id: string; email: string; name: string; role: Role };
     requestId: string;

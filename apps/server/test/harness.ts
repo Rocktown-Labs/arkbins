@@ -42,7 +42,7 @@ export const statements = (sql: string) => {
   return out;
 };
 
-export const startWorker = async () => {
+export const startWorker = async ({ photos = true } = {}) => {
   const built = await Bun.build({
     entrypoints: [new URL("fixtures/worker.ts", import.meta.url).pathname],
     format: "esm",
@@ -57,6 +57,9 @@ export const startWorker = async () => {
       compatibilityDate: "2026-12-01",
       d1Databases: { DB: `arkbins-${crypto.randomUUID()}` },
       modules: true,
+      ...(photos
+        ? { r2Buckets: { PHOTOS: `photos-${crypto.randomUUID()}` } }
+        : {}),
       script: await built.outputs[0].text(),
     })
   );
@@ -93,6 +96,19 @@ export const startWorker = async () => {
       status: res.status,
     };
   };
+  // Sends bytes as-is (photo uploads) and returns the raw Response.
+  const upload = (
+    user: User,
+    method: string,
+    path: string,
+    body?: Uint8Array,
+    headers: Record<string, string> = {}
+  ) =>
+    fetch(new URL(path, base), {
+      body,
+      headers: { "x-test-user": JSON.stringify(user), ...headers },
+      method,
+    });
   // Empties every table and restores the seeded inventory, so tests share one runtime.
   const reset = async () => {
     await db.batch(
@@ -104,7 +120,7 @@ export const startWorker = async () => {
       ].map((sql) => db.prepare(sql))
     );
   };
-  return { db, dispose: () => mf.dispose(), mf, request, reset };
+  return { db, dispose: () => mf.dispose(), mf, request, reset, upload };
 };
 
 export const future = (days: number) => {

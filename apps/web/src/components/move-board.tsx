@@ -16,6 +16,7 @@ import {
   safeStorage,
   saveInviteToken,
 } from "../lib/move-api";
+import { BinPhotos } from "./bin-photos";
 import { QrCameraScanner } from "./QrCameraScanner";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
@@ -146,6 +147,7 @@ export const BinCard = ({
   members,
   onChange,
   onRemove,
+  orderId,
   rooms,
 }: {
   bin: Bin;
@@ -153,6 +155,7 @@ export const BinCard = ({
   members: Move["members"];
   onChange: (patch: Partial<Bin>) => Promise<boolean>;
   onRemove?: () => Promise<void>;
+  orderId?: string;
   rooms: string[];
 }) => {
   const [item, setItem] = useState("");
@@ -245,6 +248,7 @@ export const BinCard = ({
         />
         <button type="submit">Add</button>
       </form>
+      {orderId && <BinPhotos code={bin.code} orderId={orderId} />}
       {canRemove && onRemove && (
         <button type="button" onClick={onRemove}>
           Remove bin
@@ -597,6 +601,7 @@ export const MoveBoard = ({ orderId }: { orderId: string }) => {
                 canRemove={canRemove}
                 key={bin.code}
                 members={move.members}
+                orderId={order.id}
                 rooms={move.rooms}
                 onChange={(patch) => update(bin, patch)}
                 onRemove={() => remove(bin)}

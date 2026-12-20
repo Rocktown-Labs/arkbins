@@ -10590,3 +10590,54 @@ body:has(.move-dialog[open]) {
   size: letter;
   margin: 0.5in;
 }
+
+/* Bin photos on the move board */
+.bin-photos ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  list-style: none;
+  margin: 8px 0;
+  padding: 0;
+}
+
+.bin-photos li {
+  position: relative;
+}
+
+.bin-photos img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border-radius: 8px;
+  border: 1px solid #c9bfa8;
+}
+
+.bin-photos li button {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 0;
+  background: rgb(16 63 54 / 85%);
+  color: #fff0d6;
+  cursor: pointer;
+}
+
+.bin-photo-add {
+  display: inline-block;
+  padding: 6px 12px;
+  border: 2px dashed #103f36;
+  border-radius: 8px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.bin-photo-add input {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
