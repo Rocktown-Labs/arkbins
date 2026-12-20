@@ -79,7 +79,7 @@ const Login = () => {
         setError(
           result.error.status === 429
             ? message(429)
-            : "Check your test email and password, then try again."
+            : "Check your email and password, then try again."
         );
         setBusy(false);
         return;
@@ -92,7 +92,7 @@ const Login = () => {
   };
   return (
     <>
-      <h1>{register ? "Create a test account" : "Sign in"}</h1>
+      <h1>{register ? "Create an account" : "Sign in"}</h1>
       <form onSubmit={submit}>
         {register && (
           <label>
@@ -101,7 +101,7 @@ const Login = () => {
           </label>
         )}
         <label>
-          Test email
+          Email
           <input
             required
             type="email"
@@ -134,7 +134,7 @@ const Login = () => {
           setError("");
         }}
       >
-        {register ? "Back to sign in" : "Create a test account"}
+        {register ? "Back to sign in" : "Create an account"}
       </button>
       {google && (
         <button
@@ -291,7 +291,7 @@ const Booking = () => {
   };
   return (
     <>
-      <h2>Book a test rental</h2>
+      <h2>Book a rental</h2>
       {catalog && (
         <form onSubmit={submit}>
           <label>
@@ -382,7 +382,7 @@ const Booking = () => {
             <input name="notes" maxLength={500} />
           </label>
           <button type="submit" disabled={busy || !price || price.totes > free}>
-            Save unpaid booking
+            Reserve bins
           </button>
         </form>
       )}
@@ -1196,7 +1196,6 @@ export const Rentals = () => {
           </button>
         )}
       </header>
-      <small>Preview · Fictional details only. No payments or dispatch.</small>
       {error && <p role="alert">{error}</p>}
       {profile === undefined && !error && "Checking account…"}
       {profile === null && <Login />}

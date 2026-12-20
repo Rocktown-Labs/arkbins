@@ -19,8 +19,6 @@ interface AdminShellProps {
   staff?: AdminStaffMember[]
   activeOperator?: AdminStaffMember
   onSwitchOperator?: (staffId: string) => void
-  demoToolsEnabled?: boolean
-  onToggleDemoTools?: (enabled: boolean) => void
   primaryScanOrderRef?: string | null
   children: ReactNode
 }
@@ -124,8 +122,6 @@ export function AdminShell({
   staff = DEFAULT_ADMIN_STAFF,
   activeOperator = DEFAULT_ADMIN_STAFF[0],
   onSwitchOperator,
-  demoToolsEnabled = false,
-  onToggleDemoTools,
   primaryScanOrderRef,
   children,
 }: AdminShellProps) {
@@ -260,17 +256,6 @@ export function AdminShell({
               )}
             </div>
           </div>
-
-          {onToggleDemoTools && (
-            <label className="admin-demo-toggle">
-              <input
-                type="checkbox"
-                checked={demoToolsEnabled}
-                onChange={(e) => onToggleDemoTools(e.target.checked)}
-              />
-              <span>Show 1-tap demo helpers</span>
-            </label>
-          )}
         </div>
       </aside>
 

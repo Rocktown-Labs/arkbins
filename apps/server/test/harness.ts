@@ -107,8 +107,14 @@ export const startWorker = async () => {
   return { db, dispose: () => mf.dispose(), mf, request, reset };
 };
 
-export const future = (days: number) =>
-  new Date(Date.now() + days * DAY_MS).toISOString().slice(0, 10);
+export const future = (days: number) => {
+  const chicagoToday = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "America/Chicago",
+  }).format(new Date());
+  return new Date(Date.parse(`${chicagoToday}T12:00:00Z`) + days * DAY_MS)
+    .toISOString()
+    .slice(0, 10);
+};
 export const customer = (id: string): User => ({
   email: `${id}@example.test`,
   id,

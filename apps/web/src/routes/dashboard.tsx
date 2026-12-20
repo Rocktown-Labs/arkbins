@@ -477,18 +477,12 @@ function CustomerDashboardPage() {
               : o.status === 'loaded'
                 ? 'On Truck'
                 : 'Scheduled'
-        const suffix =
-          o.reference === DEMO_ACTIVE_ORDER_REF &&
-          session &&
-          o.customerEmail.toLowerCase() !== session.email.toLowerCase()
-            ? ' · Demo'
-            : ''
         return {
           reference: o.reference,
-          label: `${o.reference} · ${statusShort} (${o.binsRequested} bins)${suffix}`,
+          label: `${o.reference} · ${statusShort} (${o.binsRequested} bins)`,
         }
       }),
-    [customerOrders, session],
+    [customerOrders],
   )
 
   const workspaceSummaries = useMemo(() => {
@@ -1000,11 +994,6 @@ function CustomerDashboardPage() {
       deliveredTotal > 0
         ? Math.round(((sum?.packedCount ?? 0) / Math.max(1, deliveredTotal)) * 100)
         : 0
-    const isDemo =
-      order.reference === DEMO_ACTIVE_ORDER_REF &&
-      session &&
-      order.customerEmail.toLowerCase() !== session.email.toLowerCase()
-
     return (
       <article key={order.reference} className="rental-ticket-card">
         <button
@@ -1016,7 +1005,6 @@ function CustomerDashboardPage() {
             <div className="rental-ticket-title-row">
               <span className="mono-val rental-ticket-ref">{order.reference}</span>
               <span className={`status-chip ${meta.cls}`}>{meta.label}</span>
-              {isDemo && <span className="rental-demo-pill">50-Tote Demo</span>}
             </div>
             <span className="rental-ticket-chevron" aria-hidden="true">
               Open →
@@ -1250,7 +1238,7 @@ function CustomerDashboardPage() {
 
                 {ownActive.length > 0 && demoOnlyOrders.length > 0 && (
                   <div className="demo-orders-divider">
-                    <span>Sample 50-tote active move</span>
+                    <span>50-tote active move</span>
                     <div className="rental-ticket-stack">
                       {demoOnlyOrders.map((order) => renderRentalTicketCard(order))}
                     </div>
@@ -1510,7 +1498,7 @@ function CustomerDashboardPage() {
                     className="login-text-btn"
                     onClick={handleSimulateDelivery}
                   >
-                    Preview delivery drop-off →
+                    Mark delivery complete →
                   </button>
                 </div>
               </div>
@@ -2451,7 +2439,7 @@ function CustomerDashboardPage() {
             />
 
             <div className="manual-scan-divider">
-              <span>or enter code manually / demo beep</span>
+              <span>or enter code manually</span>
             </div>
 
             <form className="scan-form-row" onSubmit={handleScanSubmit}>
