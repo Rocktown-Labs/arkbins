@@ -16,6 +16,13 @@ const HomePage = () => (
 
       <div className="hero-grid container">
         <div className="hero-copy">
+          <img
+            src="/assets/arkbins-lockup-dark.png"
+            alt="ArkBins"
+            width={1206}
+            height={180}
+            className="hero-logo"
+          />
           <p className="hero-eyebrow">
             Reusable moving bin rentals across Arkansas
           </p>
