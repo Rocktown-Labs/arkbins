@@ -1,14 +1,35 @@
 import { isPackageKey, isRentalWeeks } from "./bundles";
 import type { PackageKey, RentalWeeks } from "./bundles";
 
+/** Customer-facing labels. Order and times match the server window codes below. */
 export const DELIVERY_WINDOWS = [
   "8:00 AM – 10:00 AM",
   "10:00 AM – 12:00 PM",
-  "1:00 PM – 3:00 PM",
+  "12:00 PM – 2:00 PM",
+  "2:00 PM – 4:00 PM",
   "4:00 PM – 6:00 PM",
 ] as const;
 
 export type DeliveryWindow = (typeof DELIVERY_WINDOWS)[number];
+
+/** Server `deliveryWindow` codes, index-aligned with DELIVERY_WINDOWS. */
+export const DELIVERY_WINDOW_CODES = [
+  "08-10",
+  "10-12",
+  "12-14",
+  "14-16",
+  "16-18",
+] as const;
+
+export type DeliveryWindowCode = (typeof DELIVERY_WINDOW_CODES)[number];
+
+export const deliveryWindowCode = (
+  window: DeliveryWindow
+): DeliveryWindowCode =>
+  DELIVERY_WINDOW_CODES[DELIVERY_WINDOWS.indexOf(window)];
+
+const windowStartMinutes = (window: DeliveryWindow): number =>
+  Number(deliveryWindowCode(window).slice(0, 2)) * 60;
 export type BookingStep = 1 | 2 | 3 | 4 | 5;
 
 export interface BookingFormValues {
@@ -156,28 +177,97 @@ export const addDaysToIsoDate = (isoDate: string, days: number): string => {
   return date.toISOString().slice(0, 10);
 };
 
-export const getTodayIsoDate = (now = new Date()): string => {
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, "0");
-  const day = String(now.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+const ARKANSAS_TIME_ZONE = "America/Chicago";
+
+/** Calendar date and minutes since midnight in Arkansas, where the fleet runs. */
+export const getArkansasClock = (
+  now = new Date()
+): { date: string; minutes: number } => {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: ARKANSAS_TIME_ZONE,
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+      hour: "2-digit",
+      minute: "2-digit",
+      hourCycle: "h23",
+    })
+      .formatToParts(now)
+      .map((part) => [part.type, part.value])
+  );
+  return {
+    date: `${parts.year}-${parts.month}-${parts.day}`,
+    minutes: Number(parts.hour) * 60 + Number(parts.minute),
+  };
 };
 
-// Same-day delivery is allowed until this local hour; after it, the earliest day is tomorrow.
-export const SAME_DAY_CUTOFF_HOUR = 8;
+export const getTodayIsoDate = (now = new Date()): string =>
+  getArkansasClock(now).date;
 
-export const getMinDeliveryDate = (now = new Date()): string =>
-  addDaysToIsoDate(
-    getTodayIsoDate(now),
-    now.getHours() < SAME_DAY_CUTOFF_HOUR ? 0 : 1
+/**
+ * Delivery windows that can still be booked on `isoDate`. Same-day delivery
+ * keeps only windows that have not started yet in Arkansas time.
+ */
+export const getAvailableDeliveryWindows = (
+  isoDate: string,
+  now = new Date()
+): DeliveryWindow[] => {
+  const clock = getArkansasClock(now);
+  if (isoDate < clock.date) {
+    return [];
+  }
+  if (isoDate > clock.date) {
+    return [...DELIVERY_WINDOWS];
+  }
+  return DELIVERY_WINDOWS.filter(
+    (window) => windowStartMinutes(window) > clock.minutes
   );
+};
+
+/** Today while a delivery window is still open, otherwise tomorrow (Arkansas time). */
+/** Server window codes still open for delivery on `isoDate`, in Arkansas time. */
+export const getAvailableDeliveryWindowCodes = (
+  isoDate: string,
+  now = new Date()
+): DeliveryWindowCode[] =>
+  getAvailableDeliveryWindows(isoDate, now).map(deliveryWindowCode);
+
+export const getMinDeliveryDate = (now = new Date()): string => {
+  const today = getTodayIsoDate(now);
+  return getAvailableDeliveryWindows(today, now).length > 0
+    ? today
+    : addDaysToIsoDate(today, 1);
+};
 
 export const getMaxDeliveryDate = (now = new Date()): string =>
   addDaysToIsoDate(getTodayIsoDate(now), 180);
 
-// Default pick is tomorrow, so a booking never starts on a day the customer did not choose.
+// Default pick is tomorrow in Arkansas; same-day stays an explicit choice.
 export const getDefaultDeliveryDate = (now = new Date()): string =>
   addDaysToIsoDate(getTodayIsoDate(now), 1);
+
+/**
+ * Moves a delivery date or window that is no longer bookable (an old tab, a
+ * stale draft, or the clock passing midnight or a window start) to the next
+ * bookable choice. Returns null when the current choice is still fine.
+ */
+export const reconcileDeliveryTiming = (
+  values: Pick<BookingFormValues, "deliveryDate" | "deliveryWindow">,
+  now = new Date()
+): Pick<BookingFormValues, "deliveryDate" | "deliveryWindow"> | null => {
+  const minDate = getMinDeliveryDate(now);
+  const date =
+    isIsoDateValid(values.deliveryDate) && values.deliveryDate >= minDate
+      ? values.deliveryDate
+      : getDefaultDeliveryDate(now);
+  const open = getAvailableDeliveryWindows(date, now);
+  const window = open.find((w) => w === values.deliveryWindow) ?? open[0];
+  if (date === values.deliveryDate && window === values.deliveryWindow) {
+    return null;
+  }
+  return { deliveryDate: date, deliveryWindow: window };
+};
 
 export const isIsoDateValid = (isoDate: string): boolean => {
   if (!ISO_DATE_RE.test(isoDate)) {
@@ -259,6 +349,14 @@ export const validateStep = (
 
     if (!isValidDeliveryWindow(values.deliveryWindow)) {
       errors.deliveryWindow = "Choose a 2-hour delivery window.";
+    } else if (
+      !errors.deliveryDate &&
+      !getAvailableDeliveryWindows(values.deliveryDate, now).includes(
+        values.deliveryWindow
+      )
+    ) {
+      errors.deliveryWindow =
+        "That delivery window has already started. Choose a later window or day.";
     }
     if (!isValidDeliveryWindow(values.pickupWindow)) {
       errors.pickupWindow = "Choose a 2-hour pickup window.";
@@ -567,6 +665,13 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
           ? Math.max(1, Math.min(4, Math.trunc(parsed.values.donationBins)))
           : 1,
     };
+    // Drafts saved before the window labels changed may hold a retired label.
+    if (!isValidDeliveryWindow(merged.deliveryWindow)) {
+      merged.deliveryWindow = defaults.deliveryWindow;
+    }
+    if (!isValidDeliveryWindow(merged.pickupWindow)) {
+      merged.pickupWindow = defaults.pickupWindow;
+    }
     const maxAllowed = getFurthestValidStep(merged);
     const clampedStep = Math.min(
       Math.max(1, parsed.step),

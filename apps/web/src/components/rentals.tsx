@@ -10,6 +10,11 @@ import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
 import {
+  getAvailableDeliveryWindowCodes,
+  getDefaultDeliveryDate,
+  getMinDeliveryDate,
+} from "../lib/booking-validation";
+import {
   binCodeFromPath,
   browserStorage,
   JOIN_PATH,
@@ -417,9 +422,7 @@ export const Booking = () => {
   const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
-  const [date, setDate] = useState(() =>
-    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-  );
+  const [date, setDate] = useState(() => getDefaultDeliveryDate());
   const [today, setToday] = useState("");
   const [quotedDate, setQuotedDate] = useState("");
   const [quoted, setQuoted] = useState<Quote>();
@@ -443,7 +446,7 @@ export const Booking = () => {
       .$get()
       .then((r) => r.json())
       .then((data) => {
-        setToday(new Date().toISOString().slice(0, 10));
+        setToday(getMinDeliveryDate());
         return setCatalog(data);
       })
       .catch(() => setError("Cannot load kits."));
@@ -602,11 +605,17 @@ export const Booking = () => {
           <label>
             Delivery window · Central time
             <select name="window">
-              {catalog.windows.map((w) => (
-                <option key={w} value={w}>
-                  {windowLabel(w)}
-                </option>
-              ))}
+              {catalog.windows
+                .filter((w) =>
+                  (getAvailableDeliveryWindowCodes(date) as string[]).includes(
+                    w
+                  )
+                )
+                .map((w) => (
+                  <option key={w} value={w}>
+                    {windowLabel(w)}
+                  </option>
+                ))}
             </select>
           </label>
           {price && (

@@ -15,13 +15,17 @@ import {
   sanitizeZip,
   validateFullBooking,
   validateStep,
+  getAvailableDeliveryWindows,
   getDefaultDeliveryDate,
   getMinDeliveryDate,
+  getTodayIsoDate,
+  deliveryWindowCode,
+  reconcileDeliveryTiming,
 } from "../booking-validation";
 import type { BookingFormValues } from "../booking-validation";
 
-// Local noon, so the same-day cutoff is not in play unless a test sets it.
-const FIXED_NOW = new Date(2026, 11, 16, 12);
+// Noon in Arkansas (CST, UTC-6) on Dec 16, independent of the machine's time zone.
+const FIXED_NOW = new Date("2026-12-16T18:00:00Z");
 
 const makeValidValues = (
   overrides: Partial<BookingFormValues> = {}
@@ -91,7 +95,7 @@ describe("booking input sanitization", () => {
 });
 
 describe("multi-step booking validation", () => {
-  it("rejects past or same-day delivery dates on Step 2", () => {
+  it("rejects past dates and started same-day windows on Step 2", () => {
     const past = validateStep(
       2,
       makeValidValues({ deliveryDate: "2026-12-15" }),
@@ -115,15 +119,148 @@ describe("multi-step booking validation", () => {
     expect(tomorrow.valid).toBe(true);
   });
 
-  it("allows same-day delivery before the 8 AM cutoff and defaults to tomorrow", () => {
-    expect(getMinDeliveryDate(new Date(2026, 11, 20, 7))).toBe("2026-12-20");
-    expect(getMinDeliveryDate(new Date(2026, 11, 20, 9))).toBe("2026-12-21");
-    expect(getDefaultDeliveryDate(new Date(2026, 11, 20, 7))).toBe(
+  it("uses Arkansas time for today, not the machine's time zone", () => {
+    // 11:59 PM Dec 20 in Arkansas is already Dec 21 in UTC.
+    expect(getTodayIsoDate(new Date("2026-12-21T05:59:00Z"))).toBe(
+      "2026-12-20"
+    );
+    // One minute later the day rolls over.
+    expect(getTodayIsoDate(new Date("2026-12-21T06:00:00Z"))).toBe(
       "2026-12-21"
     );
-    expect(getDefaultDeliveryDate(new Date(2026, 11, 20, 9))).toBe(
+    // Summer (CDT, UTC-5): 11:30 PM Jul 1 in Arkansas.
+    expect(getTodayIsoDate(new Date("2026-07-02T04:30:00Z"))).toBe(
+      "2026-07-01"
+    );
+  });
+
+  it("offers today only for windows that have not started yet", () => {
+    // 7:59 AM, 8:00 AM, 1:01 PM and 4:00 PM CST on Dec 20.
+    const at759 = new Date("2026-12-20T13:59:00Z");
+    const at800 = new Date("2026-12-20T14:00:00Z");
+    const at1301 = new Date("2026-12-20T19:01:00Z");
+    const at1600 = new Date("2026-12-20T22:00:00Z");
+
+    expect(getAvailableDeliveryWindows("2026-12-20", at759)).toEqual(
+      DELIVERY_WINDOWS
+    );
+    expect(getAvailableDeliveryWindows("2026-12-20", at800)).toEqual(
+      DELIVERY_WINDOWS.slice(1)
+    );
+    expect(getAvailableDeliveryWindows("2026-12-20", at1301)).toEqual([
+      "2:00 PM – 4:00 PM",
+      "4:00 PM – 6:00 PM",
+    ]);
+    expect(getAvailableDeliveryWindows("2026-12-20", at1600)).toEqual([]);
+    expect(getAvailableDeliveryWindows("2026-12-19", at759)).toEqual([]);
+    expect(getAvailableDeliveryWindows("2026-12-21", at1600)).toEqual(
+      DELIVERY_WINDOWS
+    );
+
+    // Same day stays bookable until the last window starts.
+    expect(getMinDeliveryDate(at759)).toBe("2026-12-20");
+    expect(getMinDeliveryDate(new Date("2026-12-20T21:59:00Z"))).toBe(
+      "2026-12-20"
+    );
+    expect(getMinDeliveryDate(at1600)).toBe("2026-12-21");
+
+    // Summer: 7:59 AM CDT is 12:59 UTC.
+    expect(
+      getAvailableDeliveryWindows(
+        "2026-07-01",
+        new Date("2026-07-01T12:59:00Z")
+      )
+    ).toEqual(DELIVERY_WINDOWS);
+    expect(
+      getAvailableDeliveryWindows(
+        "2026-07-01",
+        new Date("2026-07-01T13:00:00Z")
+      )
+    ).toEqual(DELIVERY_WINDOWS.slice(1));
+  });
+
+  it("defaults to tomorrow in Arkansas time even when today is open", () => {
+    expect(getDefaultDeliveryDate(new Date("2026-12-20T13:59:00Z"))).toBe(
       "2026-12-21"
     );
+    expect(getDefaultDeliveryDate(new Date("2026-12-21T05:59:00Z"))).toBe(
+      "2026-12-21"
+    );
+  });
+
+  it("maps every delivery label to the server window it describes", () => {
+    expect(DELIVERY_WINDOWS.map(deliveryWindowCode)).toEqual([
+      "08-10",
+      "10-12",
+      "12-14",
+      "14-16",
+      "16-18",
+    ]);
+  });
+
+  it("rejects a same-day window that has already started", () => {
+    const at1201 = new Date("2026-12-20T18:01:00Z");
+    const started = validateStep(
+      2,
+      makeValidValues({
+        deliveryDate: "2026-12-20",
+        deliveryWindow: "12:00 PM – 2:00 PM",
+      }),
+      at1201
+    );
+    expect(started.valid).toBe(false);
+    expect(started.errors.deliveryWindow).toBeDefined();
+
+    const later = validateStep(
+      2,
+      makeValidValues({
+        deliveryDate: "2026-12-20",
+        deliveryWindow: "2:00 PM – 4:00 PM",
+      }),
+      at1201
+    );
+    expect(later.valid).toBe(true);
+  });
+
+  it("moves stale drafts and elapsed windows forward", () => {
+    const at1201 = new Date("2026-12-20T18:01:00Z");
+    // A draft saved last week jumps to the default date, keeping its window.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-12", deliveryWindow: DELIVERY_WINDOWS[0] },
+        at1201
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-21",
+      deliveryWindow: DELIVERY_WINDOWS[0],
+    });
+    // Today, but the chosen window started: pick the first open one.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[0] },
+        at1201
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-20",
+      deliveryWindow: "2:00 PM – 4:00 PM",
+    });
+    // Still valid: nothing to change.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[4] },
+        at1201
+      )
+    ).toBeNull();
+    // Today after the last window started: roll to tomorrow.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[4] },
+        new Date("2026-12-20T22:00:00Z")
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-21",
+      deliveryWindow: DELIVERY_WINDOWS[4],
+    });
   });
 
   it("validates contact, street, statewide city, phone, and Arkansas ZIP on Step 3", () => {

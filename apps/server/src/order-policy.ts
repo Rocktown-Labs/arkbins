@@ -176,6 +176,40 @@ export const advanceFrom = (status: OrderStatus) =>
 export const today = (now = new Date()) =>
   new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(now);
 
+const arkansasMinutes = (now: Date) => {
+  const parts = new Intl.DateTimeFormat("en-US", {
+    timeZone: "America/Chicago",
+    hour: "2-digit",
+    minute: "2-digit",
+    hourCycle: "h23",
+  }).formatToParts(now);
+  const part = (type: "hour" | "minute") =>
+    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  return part("hour") * 60 + part("minute");
+};
+
+/**
+ * Why a delivery date and window can no longer be booked, in Arkansas time, or
+ * null when they can. Same-day delivery is fine until the window starts.
+ */
+export const bookingTimeError = (
+  startDate: string,
+  window: (typeof windows)[number],
+  now = new Date()
+) => {
+  const current = today(now);
+  if (startDate < current || startDate > "9999-12-01") {
+    return "Start date must be today or later";
+  }
+  if (
+    startDate === current &&
+    Number(window.slice(0, 2)) * 60 <= arkansasMinutes(now)
+  ) {
+    return "That delivery window has already started. Choose a later window or day.";
+  }
+  return null;
+};
+
 const kit = z.enum(["1br", "2br", "3br", "4br"]);
 const weeks = z.union([z.literal(1), z.literal(2), z.literal(3)]);
 const city = cityName;
