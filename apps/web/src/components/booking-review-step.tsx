@@ -26,7 +26,7 @@ export const REVIEW_EDIT_STEP = {
 interface BookingReviewStepProps {
   values: BookingFormValues;
   orderLabel: string;
-  due: string;
+  dueLabel: string;
   pickupDate: string;
   deposit: number;
   errors: FieldErrors;
@@ -67,7 +67,7 @@ const RecapRow = ({ label, children, editLabel, onEdit }: RecapRowProps) => (
 export const BookingReviewStep = ({
   values,
   orderLabel,
-  due,
+  dueLabel,
   pickupDate,
   deposit,
   errors,
@@ -100,11 +100,11 @@ export const BookingReviewStep = ({
         <dl className="review-recap-list">
           <RecapRow
             label="Order"
-            editLabel="Edit order"
+            editLabel="Edit package and add-ons"
             onEdit={() => onEditStep(REVIEW_EDIT_STEP.order)}
           >
             <span>{orderLabel}</span>
-            <span>Total {due}</span>
+            <span>{dueLabel}</span>
           </RecapRow>
           <RecapRow
             label="Schedule"

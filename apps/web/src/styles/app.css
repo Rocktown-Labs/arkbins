@@ -2138,7 +2138,7 @@ select:focus-visible {
   line-height: 1.45;
   color: var(--ink);
   min-width: 0;
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
 .review-edit-btn {

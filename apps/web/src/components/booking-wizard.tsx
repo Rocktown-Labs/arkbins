@@ -28,6 +28,7 @@ import {
   PACKAGE_ORDER,
   REFUNDABLE_DEPOSIT,
   RENTAL_WEEKS_OPTIONS,
+  formatOrderLabel,
   formatPackagePickerMeta,
 } from "../lib/bundles";
 import type { PackageKey, RentalWeeks } from "../lib/bundles";
@@ -1025,14 +1026,15 @@ export const BookingWizard = ({
             {step === 5 && (
               <BookingReviewStep
                 values={values}
-                orderLabel={`${activePkg.name} · ${totalBins} bins, ${totalDollies} ${
-                  totalDollies === 1 ? "dolly" : "dollies"
-                }${
-                  totalDonationBins > 0
-                    ? `, ${totalDonationBins} red donation ${totalDonationBins === 1 ? "bin" : "bins"}`
-                    : ""
-                }`}
-                due={due}
+                orderLabel={formatOrderLabel(
+                  activePkg,
+                  totalBins,
+                  totalDollies,
+                  totalDonationBins
+                )}
+                dueLabel={
+                  taxKnown ? `Due today ${due}` : `${due} before Arkansas tax`
+                }
                 pickupDate={pickupDate}
                 deposit={REFUNDABLE_DEPOSIT}
                 errors={errors}
@@ -1138,7 +1140,7 @@ export const BookingWizard = ({
 
           {REFUNDABLE_DEPOSIT > 0 && (
             <div className="summary-line">
-              <span>Refundable deposit</span>
+              <span>Refundable deposit (held separately)</span>
               <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
             </div>
           )}
@@ -1228,7 +1230,7 @@ export const BookingWizard = ({
               </div>
               {REFUNDABLE_DEPOSIT > 0 && (
                 <div className="summary-line">
-                  <span>Refundable deposit</span>
+                  <span>Refundable deposit (held separately)</span>
                   <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
                 </div>
               )}
