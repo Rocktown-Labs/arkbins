@@ -6,7 +6,6 @@ import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
-import { isTestAccountStage } from "./auth";
 import { moves } from "./moves";
 import {
   capacitySql,
@@ -54,6 +53,10 @@ import type {
 import { parse } from "./validation";
 
 export { reconcile } from "./order-ops";
+
+// Direct unpaid reservations are limited to known development and preview stages.
+const allowsDirectBooking = (stage?: string) =>
+  /^(?:auth|local|pr-[1-9]\d*)$/u.test(stage ?? "");
 
 export interface OrdersEnv {
   // PHOTOS (R2) holds bin photos; optional so a server without it still runs (photos answer 503).
@@ -575,7 +578,7 @@ export const orders = new Hono<OrdersEnv>()
   .post(
     "/orders",
     (c, next) => {
-      if (!isTestAccountStage(c.env.ARKBINS_STAGE)) {
+      if (!allowsDirectBooking(c.env.ARKBINS_STAGE)) {
         return c.json({ error: "Use checkout to book your rental." }, 403);
       }
       return next();

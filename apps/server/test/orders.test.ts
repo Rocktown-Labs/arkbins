@@ -95,7 +95,7 @@ describe("orders", () => {
     expect(await statusOf(undefined, "GET", "/api/orders")).toBe(401);
   });
 
-  test.each(["production", undefined])(
+  test.each(["production", "staging", undefined])(
     "rejects direct unpaid rentals for customers and admins on stage %s",
     async (stage) => {
       const results = await Promise.all(
