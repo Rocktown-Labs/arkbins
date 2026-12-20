@@ -9,8 +9,16 @@ import type { FormEvent } from "react";
 import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
+import {
+  binCodeFromPath,
+  browserStorage,
+  JOIN_PATH,
+  safeStorage,
+  stashInviteToken,
+} from "../lib/move-api";
 import { createFreshOrderWorkspace } from "../lib/move-store";
 import type { OrderMoveWorkspace } from "../lib/move-store";
+import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
 import { MoveSetupWizard } from "./move-setup-wizard";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -62,6 +70,7 @@ const checkoutHeaders = (token: string) => {
 
 const isProtectedPath = (path: string) =>
   path.startsWith("/q/") ||
+  path === JOIN_PATH ||
   path === "/my-move" ||
   path.startsWith("/bin/") ||
   path === "/dashboard" ||
@@ -1336,6 +1345,7 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
           <button type="button" onClick={() => setEditing(true)}>
             Edit rooms and helpers
           </button>
+          <MoveBoard orderId={order.id} />
         </div>
       )}
     </section>
@@ -1554,6 +1564,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
           Load more orders
         </button>
       )}
+      <HelpingList enabled={!admin} />
     </>
   );
 };
@@ -1561,6 +1572,10 @@ export const Rentals = () => {
   const [profile, setProfile] = useState<Profile | null>();
   const [error, setError] = useState("");
   useEffect(() => {
+    // Runs before the account check so the invite token survives a sign-in redirect.
+    if (location.pathname === JOIN_PATH) {
+      stashInviteToken(location.hash, safeStorage(browserStorage()));
+    }
     api.me
       .$get()
       .then(async (r) => {
@@ -1648,5 +1663,18 @@ const AccountGate = ({
   if (guestPath(path) && path !== "/book") {
     return null;
   }
-  return <Workspace profile={profile} />;
+  return <MovePage path={path} profile={profile} />;
+};
+
+// Signed-in pages reached from a QR sticker or a helper invite link.
+const MovePage = ({ path, profile }: { path: string; profile: Profile }) => {
+  if (path === JOIN_PATH) {
+    return <JoinInvite />;
+  }
+  const binCode = binCodeFromPath(path);
+  return binCode ? (
+    <BinLookup code={binCode} />
+  ) : (
+    <Workspace profile={profile} />
+  );
 };

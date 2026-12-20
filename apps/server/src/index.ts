@@ -135,7 +135,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         "cf-turnstile-response",
       ],
       exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
-      allowMethods: ["GET", "POST", "PATCH", "PUT", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"],
     })(c, n)
   )
   .use("*", async (c, proceed) => {

@@ -6,6 +6,7 @@ import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
+import { moves } from "./moves";
 import {
   capacitySql,
   fingerprint,
@@ -65,7 +66,7 @@ export type Order = Omit<Quote, "city"> & {
   id: string;
   userId: string;
   email: string;
-  city: (typeof cities)[number];
+  city: string;
   startDate: string;
   endDate: string;
   deliveryWindow: (typeof windows)[number];
@@ -1017,4 +1018,5 @@ export const orders = new Hono<OrdersEnv>()
       await reconcile(c.env.DB, c.var.user.id, c.get("requestId")),
       200
     );
-  });
+  })
+  .route("/", moves);

@@ -49,9 +49,30 @@ export const cities = [
 export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
 // Only Searcy's combined rate is verified (B1 spec §6.3: 10.25% sales + 1% short-term rental).
 // Other cities are destination-sourced and get tax at confirmation, never a guessed rate.
-const taxRateBps: Partial<Record<(typeof cities)[number], number>> = {
-  Searcy: 1125,
+// A Map, not an object: free-text city names like "constructor" must not hit Object.prototype.
+const taxRateBps = new Map<string, number>([["Searcy", 1125]]);
+// Bookings accept any US city name. Free text that names a service city in another case or
+// spacing, or with an Arkansas suffix ("Searcy, AR"), is stored under the canonical name so the
+// Searcy tax rate still applies. quote() runs the same function, so lookup and storage agree.
+const serviceCity = new Map(cities.map((c) => [c.toLowerCase(), c]));
+const stateSuffix = /,\s*[a-z]{2}$/iu;
+const arkansas = /,?\s+(?:ar|ark|arkansas)$/iu;
+export const canonicalCity = (value: string) => {
+  const spaced = value.trim().replaceAll(/\s+/gu, " ");
+  const bare = spaced.replace(arkansas, "");
+  return (
+    serviceCity.get(spaced.toLowerCase()) ??
+    serviceCity.get(bare.toLowerCase()) ??
+    spaced.replace(stateSuffix, "")
+  );
 };
+export const cityName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^\p{L}[\p{L}\p{M} .'-]*(?:,\s*\p{L}{2})?$/u)
+  .transform(canonicalCity);
 export const statuses = [
   "booked",
   "delivered",
@@ -106,16 +127,17 @@ const taxOn = (cents: number, rateBps: number | null) =>
 export const quote = (input: {
   kit: keyof typeof kits;
   weeks: 1 | 2 | 3;
-  city: (typeof cities)[number];
+  city: string;
 }) => {
   const k = kits[input.kit];
   const subtotalCents = k.priceCents[input.weeks];
-  const rate = taxRateBps[input.city] ?? null;
+  const city = canonicalCity(input.city);
+  const rate = taxRateBps.get(city) ?? null;
   const taxCents = taxOn(subtotalCents, rate);
   return {
     kit: input.kit,
     weeks: input.weeks,
-    city: input.city,
+    city,
     totes: k.totes,
     dollies: k.dollies,
     donationTotes: 1,
@@ -156,7 +178,7 @@ export const today = (now = new Date()) =>
 
 const kit = z.enum(["1br", "2br", "3br", "4br"]);
 const weeks = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-const city = z.enum(cities);
+const city = cityName;
 export const idempotencyKey = z.string().regex(/^[\w-]{8,100}$/u);
 export const quoteInput = z.strictObject({ kit, weeks, city });
 export const orderInput = z.strictObject({

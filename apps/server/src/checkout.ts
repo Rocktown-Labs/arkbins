@@ -7,7 +7,7 @@ import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation } from "./order-ops";
 import type { Capacity } from "./order-ops";
-import type { cities, windows } from "./order-policy";
+import type { windows } from "./order-policy";
 import { kits, orderInput, quote, today } from "./order-policy";
 import {
   createStripeClient,
@@ -50,7 +50,7 @@ export interface PendingOrder {
   totes: number;
   dollies: number;
   donationTotes: number;
-  city: (typeof cities)[number];
+  city: string;
   startDate: string;
   endDate: string;
   deliveryWindow: (typeof windows)[number];
