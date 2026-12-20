@@ -8,8 +8,8 @@ const BrandMark = ({ overHero }: { overHero: boolean }) =>
     <img
       src="/assets/arkbins-tote-mark-outlined.svg"
       alt=""
-      width={48}
-      height={34}
+      width={45}
+      height={32}
       aria-hidden="true"
     />
   ) : (
@@ -27,11 +27,14 @@ const useOverHero = (isHome: boolean, menuOpen: boolean) => {
   const [atTop, setAtTop] = useState(true);
 
   useEffect(() => {
+    if (!isHome) {
+      return;
+    }
     const update = () => setAtTop(window.scrollY < 8);
     update();
     window.addEventListener("scroll", update, { passive: true });
     return () => window.removeEventListener("scroll", update);
-  }, []);
+  }, [isHome]);
 
   return isHome && atTop && !menuOpen;
 };
