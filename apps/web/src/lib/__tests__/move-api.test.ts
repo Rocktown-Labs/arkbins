@@ -12,7 +12,9 @@ import {
   parseBinCodes,
   peekInviteToken,
   safeStorage,
+  scanNote,
   stashInviteToken,
+  withoutCodes,
 } from "../move-api";
 
 const bin = (
@@ -144,5 +146,24 @@ describe("addScannedCode", () => {
     expect(draft).toBe("BIN-004, DON-02");
     expect(addScannedCode(draft, "https://arkbins.com/q/bin-4")).toBe(draft);
     expect(addScannedCode(draft, "https://example.com/menu")).toBe(draft);
+  });
+
+  it("says whether a scan was added, already listed, or not a sticker", () => {
+    expect(scanNote("", "https://arkbins.com/q/BIN-004")).toBe(
+      "Added BIN-004 to the list."
+    );
+    expect(scanNote("BIN-004", "https://arkbins.com/q/BIN-004")).toBe(
+      "BIN-004 is already in the list."
+    );
+    expect(scanNote("", "https://example.com/menu")).toBe(
+      "That QR code isn’t an ArkBins sticker."
+    );
+  });
+
+  it("keeps codes scanned during a submit when clearing the sent ones", () => {
+    expect(
+      withoutCodes("BIN-001, BIN-002, BIN-007", ["BIN-001", "BIN-002"])
+    ).toBe("BIN-007");
+    expect(withoutCodes("BIN-001", ["BIN-001"])).toBe("");
   });
 });

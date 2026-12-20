@@ -72,6 +72,22 @@ export const addScannedCode = (draft: string, scanned: string) => {
   return draft.trim() ? `${draft.trim()}, ${code}` : code;
 };
 
+export const scanNote = (draft: string, scanned: string) => {
+  const [code] = parseBinCodes(scanned);
+  if (!code) {
+    return "That QR code isn’t an ArkBins sticker.";
+  }
+  return parseBinCodes(draft).includes(code)
+    ? `${code} is already in the list.`
+    : `Added ${code} to the list.`;
+};
+
+// Codes scanned while a submit is in flight must survive it, so drop only what was sent.
+export const withoutCodes = (draft: string, sent: string[]) =>
+  parseBinCodes(draft)
+    .filter((code) => !sent.includes(code))
+    .join(", ");
+
 export const packedCount = (bins: Bin[]) =>
   bins.filter((bin) => bin.status === "packed" || bin.status === "unpacked")
     .length;

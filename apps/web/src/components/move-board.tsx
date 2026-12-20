@@ -15,6 +15,8 @@ import {
   peekInviteToken,
   safeStorage,
   saveInviteToken,
+  scanNote,
+  withoutCodes,
 } from "../lib/move-api";
 import { BinPhotos } from "./bin-photos";
 import { QrCameraScanner } from "./QrCameraScanner";
@@ -99,7 +101,7 @@ const AddBins = ({
       if (result.ok) {
         onAdded(result.body.bins);
         setNote(addSummary(result.body) || "Nothing changed.");
-        setDraft("");
+        setDraft((prev) => withoutCodes(prev, codes));
       } else {
         setNote(failure(result, "Couldn’t add those bins. Try again."));
       }
@@ -130,10 +132,12 @@ const AddBins = ({
           autoStart
           compact
           cooldownMs={800}
-          subtitle="Each sticker you scan is added to the list above."
           title="Scan bin stickers"
           onClose={() => setScanning(false)}
-          onScan={(raw) => setDraft((prev) => addScannedCode(prev, raw))}
+          onScan={(raw) => {
+            setNote(scanNote(draft, raw));
+            setDraft((prev) => addScannedCode(prev, raw));
+          }}
         />
       )}
       {note && <output>{note}</output>}
@@ -155,7 +159,7 @@ export const BinCard = ({
   members: Move["members"];
   onChange: (patch: Partial<Bin>) => Promise<boolean>;
   onRemove?: () => Promise<void>;
-  orderId?: string;
+  orderId: string;
   rooms: string[];
 }) => {
   const [item, setItem] = useState("");
@@ -248,7 +252,7 @@ export const BinCard = ({
         />
         <button type="submit">Add</button>
       </form>
-      {orderId && <BinPhotos code={bin.code} orderId={orderId} />}
+      <BinPhotos code={bin.code} orderId={orderId} />
       {canRemove && onRemove && (
         <button type="button" onClick={onRemove}>
           Remove bin
