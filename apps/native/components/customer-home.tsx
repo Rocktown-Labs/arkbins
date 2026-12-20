@@ -126,8 +126,13 @@ const sendBooking = async (
   }
 };
 
-const BookRental = ({ onBooked }: { onBooked: () => void }) => {
-  const [catalog, setCatalog] = useState<Catalog>();
+const BookRental = ({
+  catalog,
+  onBooked,
+}: {
+  catalog: Catalog | undefined;
+  onBooked: () => void;
+}) => {
   const [draft, setDraft] = useState<BookingDraft>({
     kit: "1br",
     weeks: 2,
@@ -141,22 +146,6 @@ const BookRental = ({ onBooked }: { onBooked: () => void }) => {
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const attemptRef = useRef<{ fingerprint: string; key: string } | null>(null);
-
-  useEffect(() => {
-    const loadCatalog = async () => {
-      try {
-        const response = await api.catalog.$get();
-        if (response.status !== 200) {
-          setError("Cannot load kits.");
-          return;
-        }
-        setCatalog(await response.json());
-      } catch {
-        setError("Cannot load kits.");
-      }
-    };
-    loadCatalog();
-  }, []);
 
   const update = <K extends keyof BookingDraft>(
     key: K,
@@ -195,6 +184,7 @@ const BookRental = ({ onBooked }: { onBooked: () => void }) => {
     if (outcome.ok) {
       attemptRef.current = null;
       setNotice("Booked. It now shows in your orders.");
+      setBusy(false);
       onBooked();
       return;
     }
@@ -289,13 +279,20 @@ const BookRental = ({ onBooked }: { onBooked: () => void }) => {
           </Pressable>
         </>
       ) : (
-        <Text className="text-muted text-sm">{error || "Loading kits…"}</Text>
+        <Text className="text-muted text-sm">Loading kits…</Text>
       )}
     </View>
   );
 };
 
-const MyOrders = () => {
+const statusLabels: Record<Order["status"], string> = {
+  booked: "Booked",
+  delivered: "Delivered",
+  picked_up: "Picked up",
+  cancelled: "Cancelled",
+};
+
+const MyOrders = ({ catalog }: { catalog: Catalog | undefined }) => {
   const [orders, setOrders] = useState<OrderList>();
   const [error, setError] = useState("");
 
@@ -332,13 +329,14 @@ const MyOrders = () => {
           className="border-muted gap-1 rounded-lg border p-3"
         >
           <Text className="text-foreground font-medium">
-            {order.kit} · {order.weeks} wk · {order.city}
+            {catalog?.kits[order.kit].name ?? order.kit} · {order.weeks} wk ·{" "}
+            {order.city}
           </Text>
           <Text className="text-muted text-sm">
             Starts {order.startDate} · window {order.deliveryWindow}
           </Text>
           <Text className="text-foreground text-sm">
-            Status: {order.status}
+            Status: {statusLabels[order.status]}
           </Text>
         </View>
       ))}
@@ -348,10 +346,35 @@ const MyOrders = () => {
 
 export const CustomerHome = () => {
   const [version, setVersion] = useState(0);
+  const [catalog, setCatalog] = useState<Catalog>();
+  const [catalogError, setCatalogError] = useState("");
+
+  useEffect(() => {
+    const loadCatalog = async () => {
+      try {
+        const response = await api.catalog.$get();
+        if (response.status !== 200) {
+          setCatalogError("Cannot load kits.");
+          return;
+        }
+        setCatalog(await response.json());
+      } catch {
+        setCatalogError("Cannot load kits.");
+      }
+    };
+    loadCatalog();
+  }, []);
+
   return (
     <View className="gap-8">
-      <BookRental onBooked={() => setVersion((current) => current + 1)} />
-      <MyOrders key={version} />
+      {catalogError ? (
+        <Text className="text-danger text-sm">{catalogError}</Text>
+      ) : null}
+      <BookRental
+        catalog={catalog}
+        onBooked={() => setVersion((current) => current + 1)}
+      />
+      <MyOrders key={version} catalog={catalog} />
     </View>
   );
 };
