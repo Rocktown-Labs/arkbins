@@ -37,9 +37,9 @@ export default Alchemy.Stack(
           GOOGLE_CLIENT_SECRET: googleClientSecret.value,
         }
       : {};
-    // Stripe and Resend stay optional so pr-* previews boot before the ArkBins
-    // Stripe account and sending domain are connected. Missing values become
-    // runtime checks, never a failed Worker start.
+    // Stripe, Turnstile, and email stay optional so pr-* previews boot before
+    // those services are connected. Missing values become runtime checks,
+    // never a failed Worker start.
     const stripeSecretKey = yield* Config.option(
       Config.Redacted("STRIPE_SECRET_KEY")
     );
@@ -52,6 +52,19 @@ export default Alchemy.Stack(
     const resendFromEmail = yield* Config.option(
       Config.String("RESEND_FROM_EMAIL")
     );
+    const turnstileSiteKey = yield* Config.option(
+      Config.String("TURNSTILE_SITE_KEY")
+    );
+    const turnstileSecretKey = yield* Config.option(
+      Config.Redacted("TURNSTILE_SECRET_KEY")
+    );
+    const emailProvider = yield* Config.option(Config.String("EMAIL_PROVIDER"));
+    const emailApiKey = yield* Config.option(Config.Redacted("EMAIL_API_KEY"));
+    const emailFrom = yield* Config.option(Config.String("EMAIL_FROM"));
+    const cloudflareAccountId = yield* Config.option(
+      Config.String("CLOUDFLARE_ACCOUNT_ID")
+    );
+    const emailBinding = yield* Cloudflare.Email.SendEmail("EMAIL");
     const payments: Record<string, Redacted.Redacted<string> | string> = {
       ...(Option.isSome(stripeSecretKey)
         ? { STRIPE_SECRET_KEY: stripeSecretKey.value }
@@ -64,6 +77,22 @@ export default Alchemy.Stack(
         : {}),
       ...(Option.isSome(resendFromEmail)
         ? { RESEND_FROM_EMAIL: resendFromEmail.value }
+        : {}),
+      ...(Option.isSome(turnstileSiteKey)
+        ? { TURNSTILE_SITE_KEY: turnstileSiteKey.value }
+        : {}),
+      ...(Option.isSome(turnstileSecretKey)
+        ? { TURNSTILE_SECRET_KEY: turnstileSecretKey.value }
+        : {}),
+      ...(Option.isSome(emailProvider)
+        ? { EMAIL_PROVIDER: emailProvider.value }
+        : {}),
+      ...(Option.isSome(emailApiKey)
+        ? { EMAIL_API_KEY: emailApiKey.value }
+        : {}),
+      ...(Option.isSome(emailFrom) ? { EMAIL_FROM: emailFrom.value } : {}),
+      ...(Option.isSome(cloudflareAccountId)
+        ? { CLOUDFLARE_ACCOUNT_ID: cloudflareAccountId.value }
         : {}),
     };
     // auth and local stay long-lived. pr-<n> is one pull-request preview.
@@ -84,6 +113,7 @@ export default Alchemy.Stack(
       crons: ["0 * * * *"],
       env: {
         DB: db,
+        EMAIL: emailBinding,
         BETTER_AUTH_SECRET: authSecret,
         ...google,
         ...payments,
@@ -105,7 +135,12 @@ export default Alchemy.Stack(
       compatibility: {
         flags: ["nodejs_compat", "global_fetch_strictly_public"],
       },
-      env: { VITE_SERVER_URL: server.url.as<string>() },
+      env: {
+        VITE_SERVER_URL: server.url.as<string>(),
+        ...(Option.isSome(turnstileSiteKey)
+          ? { VITE_TURNSTILE_SITE_KEY: turnstileSiteKey.value }
+          : {}),
+      },
       dev: { port: 3001 },
     });
     return { server: server.url, web: web.url };

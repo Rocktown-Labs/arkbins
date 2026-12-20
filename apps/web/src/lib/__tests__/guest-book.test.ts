@@ -15,6 +15,10 @@ describe("unauthenticated /book guest checkout", () => {
     expect(rentals).toContain("/book/success");
     expect(rentals).toContain("/book/cancel");
     expect(rentals).toContain("magicLinkClient");
+    expect(rentals).toContain("TurnstileWidget");
+    expect(rentals).toContain('action="checkout"');
+    expect(rentals).toContain('action="magic-link"');
+    expect(rentals).toContain("cf-turnstile-response");
     expect(rentals).toContain(
       'typeof window === "undefined" ? "" : location.pathname'
     );

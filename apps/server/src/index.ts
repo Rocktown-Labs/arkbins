@@ -10,6 +10,7 @@ import {
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "./checkout";
+import { dispatchScheduledEmails } from "./email-dispatch";
 import {
   errorKind,
   isTransient,
@@ -28,6 +29,11 @@ import {
 } from "./order-policy";
 import { orders } from "./orders";
 import { stripeConfigured } from "./stripe-client";
+import {
+  readTurnstileToken,
+  turnstileSiteKey,
+  verifyTurnstile,
+} from "./turnstile";
 
 interface Bindings extends AuthBindings {
   DB: D1Database;
@@ -105,7 +111,11 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     cors({
       origin: c.env.ORIGIN,
       credentials: true,
-      allowHeaders: ["Content-Type", "Idempotency-Key"],
+      allowHeaders: [
+        "Content-Type",
+        "Idempotency-Key",
+        "cf-turnstile-response",
+      ],
       exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
       allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
     })(c, n)
@@ -126,6 +136,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       mode: "auth-preview",
       google: Boolean(googleProvider(c.env).google),
       payments: stripeConfigured(c.env),
+      turnstileSiteKey: turnstileSiteKey(c.env),
       dispatch: false,
     })
   )
@@ -145,14 +156,31 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         auth: auth(c.env),
         origin: c.env.ORIGIN,
         session: verified.event.data.object,
+        emailEnv: c.env,
       });
     }
     return c.json({ received: true }, 200);
   })
-  .on(["POST", "GET"], "/api/auth/*", (c) => {
+  .on(["POST", "GET"], "/api/auth/*", async (c) => {
     const path = c.req.path.slice("/api/auth/".length);
     if (!AUTH_ALLOWLIST.includes(path as (typeof AUTH_ALLOWLIST)[number])) {
       return c.json({ error: "Not available" }, 404);
+    }
+    if (c.req.method === "POST" && path === "sign-in/magic-link") {
+      let body: unknown = null;
+      try {
+        body = await c.req.raw.clone().json();
+      } catch {
+        body = null;
+      }
+      const verified = await verifyTurnstile({
+        env: c.env,
+        token: readTurnstileToken(body, c.req.header("cf-turnstile-response")),
+        remoteip: c.req.header("CF-Connecting-IP"),
+      });
+      if (!verified.ok) {
+        return c.json(verified.body, verified.status);
+      }
     }
     return auth(c.env).handler(c.req.raw);
   })
@@ -200,7 +228,21 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     return c.json(quote(parsed.data), 200);
   })
   .post("/api/checkout", async (c) => {
-    const parsed = checkoutInput.safeParse(await c.req.json());
+    let body: unknown;
+    try {
+      body = await c.req.json();
+    } catch {
+      return c.json({ error: "Invalid checkout" }, 400);
+    }
+    const verified = await verifyTurnstile({
+      env: c.env,
+      token: readTurnstileToken(body, c.req.header("cf-turnstile-response")),
+      remoteip: c.req.header("CF-Connecting-IP"),
+    });
+    if (!verified.ok) {
+      return c.json(verified.body, verified.status);
+    }
+    const parsed = checkoutInput.safeParse(body);
     if (!parsed.success) {
       return c.json({ error: "Invalid checkout" }, 400);
     }
@@ -264,9 +306,15 @@ export default {
   fetch: app.fetch,
   scheduled: (
     _event: ScheduledController,
-    env: { DB: D1Database },
+    env: Bindings,
     ctx: ExecutionContext
   ) => {
-    ctx.waitUntil(reconcile(env.DB, "cron", crypto.randomUUID()));
+    const requestId = crypto.randomUUID();
+    ctx.waitUntil(
+      Promise.all([
+        reconcile(env.DB, "cron", requestId),
+        dispatchScheduledEmails(env, requestId),
+      ])
+    );
   },
 };

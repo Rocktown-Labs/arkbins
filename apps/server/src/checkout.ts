@@ -3,6 +3,8 @@ import type { Stripe } from "stripe";
 import { z } from "zod";
 
 import type { AuthInstance } from "./auth";
+import { sendOrderConfirmationEmail } from "./email";
+import type { EmailEnv } from "./email";
 import { capacitySql } from "./order-ops";
 import type { Capacity } from "./order-ops";
 import type { cities, windows } from "./order-policy";
@@ -16,6 +18,8 @@ import type { StripeEnv } from "./stripe-client";
 
 export const checkoutInput = orderInput.extend({
   email: z.email(),
+  turnstileToken: z.string().max(2048).optional(),
+  "cf-turnstile-response": z.string().max(2048).optional(),
 });
 export type CheckoutInput = z.infer<typeof checkoutInput>;
 
@@ -355,11 +359,35 @@ const attachPaidOrder = async (
   return orderId;
 };
 
+const sendPaidOrderConfirmation = async (
+  env: EmailEnv | undefined,
+  input: {
+    email: string;
+    customerName: string;
+    orderId: string;
+    pending: PendingOrder;
+  }
+) => {
+  if (!env) {
+    return;
+  }
+  await sendOrderConfirmationEmail(env, {
+    email: input.email,
+    customerName: input.customerName,
+    orderId: input.orderId,
+    kitName: kits[input.pending.kit].name,
+    startDate: input.pending.startDate,
+    endDate: input.pending.endDate,
+    deliveryAddress: input.pending.deliveryAddress,
+  });
+};
+
 export const fulfillCheckoutSession = async (options: {
   db: D1Database;
   auth: AuthInstance;
   origin: string;
   session: Stripe.Checkout.Session;
+  emailEnv?: EmailEnv;
 }) => {
   if (options.session.mode !== "payment") {
     return { handled: false as const };
@@ -430,6 +458,12 @@ export const fulfillCheckoutSession = async (options: {
       newUserCallbackURL: `${options.origin}/dashboard`,
     },
     headers: new Headers({ origin: options.origin }),
+  });
+  await sendPaidOrderConfirmation(options.emailEnv, {
+    email,
+    customerName: name,
+    orderId: rentalOrderId,
+    pending,
   });
   return {
     handled: true as const,

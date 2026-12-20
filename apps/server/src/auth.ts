@@ -7,8 +7,9 @@ import { sendMagicLinkEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { createStripeClient, stripeWebhookSecret } from "./stripe-client";
 import type { StripeEnv } from "./stripe-client";
+import type { TurnstileEnv } from "./turnstile";
 
-export interface AuthBindings extends EmailEnv, StripeEnv {
+export interface AuthBindings extends EmailEnv, StripeEnv, TurnstileEnv {
   DB: D1Database;
   ORIGIN: string;
   AUTH_URL: string;

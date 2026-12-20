@@ -3,12 +3,13 @@ import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useCallback } from "react";
 import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
+import { TurnstileWidget } from "./turnstile-widget";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
 export const authClient = createAuthClient({
@@ -35,6 +36,26 @@ const locationError = () =>
   new URLSearchParams(window.location.search).has("error")
     ? "Sign-in failed. Try again."
     : "";
+const errorFromBody = (body: unknown, fallback: string) => {
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    typeof body.error === "string"
+  ) {
+    return body.error;
+  }
+  return fallback;
+};
+const checkoutHeaders = (token: string) => {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token) {
+    headers["cf-turnstile-response"] = token;
+  }
+  return headers;
+};
 
 const isProtectedPath = (path: string) =>
   path === "/dashboard" ||
@@ -59,6 +80,11 @@ const Login = () => {
   const [magicSent, setMagicSent] = useState("");
   const [error, setError] = useState(locationError);
   const [busy, setBusy] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const onTurnstileToken = useCallback((token: string) => {
+    setTurnstileToken(token);
+  }, []);
   useEffect(() => {
     client.index
       .$get()
@@ -171,18 +197,31 @@ const Login = () => {
           ).trim();
           setBusy(true);
           try {
-            const result = await authClient.signIn.magicLink({
-              email,
-              callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
-            });
-            if (result.error) {
-              setError("Could not send a sign-in link. Try again.");
-            } else {
+            const response = await fetch(
+              `${baseURL}/api/auth/sign-in/magic-link`,
+              {
+                method: "POST",
+                credentials: "include",
+                headers: checkoutHeaders(turnstileToken),
+                body: JSON.stringify({
+                  email,
+                  callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
+                  ...(turnstileToken
+                    ? { "cf-turnstile-response": turnstileToken }
+                    : {}),
+                }),
+              }
+            );
+            if (response.ok) {
               setMagicSent(email);
               setError("");
+            } else {
+              setError("Could not send a sign-in link. Try again.");
+              setTurnstileReset((value) => value + 1);
             }
           } catch {
             setError("Could not send a sign-in link. Try again.");
+            setTurnstileReset((value) => value + 1);
           }
           setBusy(false);
         }}
@@ -196,6 +235,12 @@ const Login = () => {
             autoComplete="email"
           />
         </label>
+        <TurnstileWidget
+          action="magic-link"
+          serverUrl={baseURL}
+          resetKey={turnstileReset}
+          onToken={onTurnstileToken}
+        />
         <button disabled={busy} type="submit">
           Email me a sign-in link
         </button>
@@ -254,6 +299,11 @@ const Booking = () => {
   const [free, setFree] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const onTurnstileToken = useCallback((token: string) => {
+    setTurnstileToken(token);
+  }, []);
   useEffect(() => {
     api.catalog
       .$get()
@@ -315,12 +365,13 @@ const Booking = () => {
       deliveryAddress: field("address"),
       pickupAddress: field("pickup") || undefined,
       notes: field("notes") || undefined,
+      ...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
     };
     try {
       const response = await fetch(`${baseURL}/api/checkout`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: checkoutHeaders(turnstileToken),
         body: JSON.stringify(json),
       });
       const body: unknown = await response.json().catch(() => null);
@@ -334,15 +385,9 @@ const Booking = () => {
         location.assign(body.checkoutUrl);
         return;
       }
+      setTurnstileReset((value) => value + 1);
       if (response.status === 409) {
-        const reason =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof body.error === "string"
-            ? body.error
-            : message(409);
-        setError(reason);
+        setError(errorFromBody(body, message(409)));
         setBusy(false);
         return;
       }
@@ -353,9 +398,15 @@ const Booking = () => {
         setBusy(false);
         return;
       }
+      if (response.status === 400 || response.status === 403) {
+        setError(errorFromBody(body, message(response.status)));
+        setBusy(false);
+        return;
+      }
       setError(message(response.status));
     } catch {
       setError(message(500));
+      setTurnstileReset((value) => value + 1);
     }
     setBusy(false);
   };
@@ -461,6 +512,12 @@ const Booking = () => {
             Notes (optional)
             <input name="notes" maxLength={500} />
           </label>
+          <TurnstileWidget
+            action="checkout"
+            serverUrl={baseURL}
+            resetKey={turnstileReset}
+            onToken={onTurnstileToken}
+          />
           <button type="submit" disabled={busy || !price || price.totes > free}>
             Continue to payment
           </button>

@@ -35,7 +35,7 @@ jobs:
         working-directory: apps/server
         run: |
           bun run check-types
-          bun test test/orders.test.ts test/order-ops.test.ts test/telemetry.test.ts test/checkout.test.ts
+          bun test test/orders.test.ts test/order-ops.test.ts test/telemetry.test.ts test/checkout.test.ts test/turnstile.test.ts test/email.test.ts
           bun run build
       - name: Preview stage tests
         working-directory: packages/infra

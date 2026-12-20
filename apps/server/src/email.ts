@@ -1,9 +1,41 @@
-// Pluggable transactional email. Resend is used when RESEND_API_KEY is set.
-// Preview and local runs without a key log a delivery skip and never log secrets.
+// Pluggable transactional email. Resend or Cloudflare Email Sending is used
+// when configured. Preview and local runs without credentials log a delivery
+// skip and never log secrets, tokens, or magic-link URLs.
+
+import {
+  renderDeliveryReminderEmail,
+  renderMagicLinkEmail,
+  renderOrderConfirmationEmail,
+  renderPickupNoticeEmail,
+} from "./email-templates";
+import type {
+  DeliveryReminderEmailInput,
+  MagicLinkEmailInput,
+  OrderConfirmationEmailInput,
+  PickupNoticeEmailInput,
+  RenderedEmail,
+} from "./email-templates";
+
+export type EmailProviderName = "resend" | "cloudflare" | "log";
+
+export interface EmailBinding {
+  send: (message: {
+    from: string | { email: string; name?: string };
+    to: string | string[];
+    subject: string;
+    html?: string;
+    text?: string;
+  }) => Promise<{ messageId?: string } | undefined>;
+}
 
 export interface EmailEnv {
+  EMAIL_PROVIDER?: string;
+  EMAIL_API_KEY?: string;
+  EMAIL_FROM?: string;
   RESEND_API_KEY?: string;
   RESEND_FROM_EMAIL?: string;
+  CLOUDFLARE_ACCOUNT_ID?: string;
+  EMAIL?: EmailBinding;
 }
 
 export interface OutboundEmail {
@@ -15,33 +47,87 @@ export interface OutboundEmail {
 
 export interface EmailResult {
   delivered: boolean;
-  provider: "resend" | "log";
+  provider: EmailProviderName;
 }
 
 const FROM_FALLBACK = "ArkBins <noreply@arkbins.example>";
+const RESEND_ENDPOINT = "https://api.resend.com/emails";
 
 const redact = (value: string) =>
-  value.replaceAll(/re_[A-Za-z0-9]+/gu, "[redacted]");
+  value
+    .replaceAll(/re_[A-Za-z0-9]+/gu, "[redacted]")
+    .replaceAll(/Bearer\s+\S+/giu, "Bearer [redacted]");
 
-export const sendEmail = async (
+const trim = (value: string | undefined) => value?.trim() ?? "";
+
+export const emailFromAddress = (env: EmailEnv) =>
+  trim(env.EMAIL_FROM) || trim(env.RESEND_FROM_EMAIL) || FROM_FALLBACK;
+
+const resendApiKey = (env: EmailEnv) =>
+  trim(env.EMAIL_API_KEY) || trim(env.RESEND_API_KEY);
+
+const cloudflareApiKey = (env: EmailEnv) => trim(env.EMAIL_API_KEY);
+
+const requestedProvider = (env: EmailEnv) =>
+  trim(env.EMAIL_PROVIDER).toLowerCase();
+
+const cloudflareBindingReady = (env: EmailEnv) =>
+  typeof env.EMAIL?.send === "function";
+
+const cloudflareRestReady = (env: EmailEnv) =>
+  Boolean(cloudflareApiKey(env) && trim(env.CLOUDFLARE_ACCOUNT_ID));
+
+export const resolveEmailProvider = (env: EmailEnv): EmailProviderName => {
+  const requested = requestedProvider(env);
+  if (requested === "cloudflare") {
+    return cloudflareBindingReady(env) || cloudflareRestReady(env)
+      ? "cloudflare"
+      : "log";
+  }
+  if (requested === "resend") {
+    return resendApiKey(env) ? "resend" : "log";
+  }
+  if (trim(env.RESEND_API_KEY) || trim(env.EMAIL_API_KEY)) {
+    return "resend";
+  }
+  return "log";
+};
+
+const logFallback = (message: OutboundEmail, reason: string): EmailResult => {
+  console.info(
+    JSON.stringify({
+      event: "email.fallback",
+      provider: "log",
+      reason,
+      toDomain: message.to.split("@")[1] ?? "unknown",
+      subject: message.subject,
+    })
+  );
+  return { delivered: false, provider: "log" };
+};
+
+const logFailure = (
+  provider: Exclude<EmailProviderName, "log">,
+  status: number,
+  detail: string
+) => {
+  console.error(
+    JSON.stringify({
+      event: "email.failed",
+      provider,
+      status,
+      detail: redact(detail),
+    })
+  );
+};
+
+const sendWithResend = async (
   env: EmailEnv,
   message: OutboundEmail
 ): Promise<EmailResult> => {
-  const apiKey = env.RESEND_API_KEY?.trim();
-  if (!apiKey) {
-    console.info(
-      JSON.stringify({
-        event: "email.fallback",
-        provider: "log",
-        reason: "RESEND_API_KEY unset",
-        toDomain: message.to.split("@")[1] ?? "unknown",
-        subject: message.subject,
-      })
-    );
-    return { delivered: false, provider: "log" };
-  }
-  const from = env.RESEND_FROM_EMAIL?.trim() || FROM_FALLBACK;
-  const response = await fetch("https://api.resend.com/emails", {
+  const apiKey = resendApiKey(env);
+  const from = emailFromAddress(env);
+  const response = await fetch(RESEND_ENDPOINT, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${apiKey}`,
@@ -56,26 +142,112 @@ export const sendEmail = async (
     }),
   });
   if (!response.ok) {
-    console.error(
-      JSON.stringify({
-        event: "email.failed",
-        provider: "resend",
-        status: response.status,
-        detail: redact(await response.text()),
-      })
-    );
+    logFailure("resend", response.status, await response.text());
     return { delivered: false, provider: "resend" };
   }
   return { delivered: true, provider: "resend" };
 };
 
-export const sendMagicLinkEmail = (
+const sendWithCloudflareBinding = async (
   env: EmailEnv,
-  input: { email: string; url: string }
-) =>
-  sendEmail(env, {
-    to: input.email,
-    subject: "Your ArkBins sign-in link",
-    text: `Sign in to ArkBins with this one-time link:\n\n${input.url}\n\nIf you did not request this, you can ignore this email.`,
-    html: `<p>Sign in to ArkBins with this one-time link:</p><p><a href="${input.url}">Open your dashboard</a></p><p>If you did not request this, you can ignore this email.</p>`,
-  });
+  message: OutboundEmail
+): Promise<EmailResult> => {
+  const binding = env.EMAIL;
+  if (!binding) {
+    return logFallback(message, "EMAIL binding unset");
+  }
+  try {
+    await binding.send({
+      from: emailFromAddress(env),
+      to: message.to,
+      subject: message.subject,
+      text: message.text,
+      html: message.html ?? `<p>${message.text}</p>`,
+    });
+    return { delivered: true, provider: "cloudflare" };
+  } catch (error) {
+    logFailure(
+      "cloudflare",
+      0,
+      error instanceof Error ? error.message : "binding send failed"
+    );
+    return { delivered: false, provider: "cloudflare" };
+  }
+};
+
+const sendWithCloudflareRest = async (
+  env: EmailEnv,
+  message: OutboundEmail
+): Promise<EmailResult> => {
+  const accountId = trim(env.CLOUDFLARE_ACCOUNT_ID);
+  const apiKey = cloudflareApiKey(env);
+  const response = await fetch(
+    `https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        from: emailFromAddress(env),
+        to: message.to,
+        subject: message.subject,
+        text: message.text,
+        html: message.html ?? `<p>${message.text}</p>`,
+      }),
+    }
+  );
+  if (!response.ok) {
+    logFailure("cloudflare", response.status, await response.text());
+    return { delivered: false, provider: "cloudflare" };
+  }
+  return { delivered: true, provider: "cloudflare" };
+};
+
+export const sendEmail = (
+  env: EmailEnv,
+  message: OutboundEmail
+): Promise<EmailResult> => {
+  const provider = resolveEmailProvider(env);
+  if (provider === "log") {
+    const requested = requestedProvider(env);
+    let reason = "email credentials unset";
+    if (requested === "cloudflare") {
+      reason = "Cloudflare email credentials unset";
+    } else if (requested === "resend") {
+      reason = "RESEND_API_KEY unset";
+    } else if (!trim(env.RESEND_API_KEY) && !trim(env.EMAIL_API_KEY)) {
+      reason = "EMAIL_API_KEY and RESEND_API_KEY unset";
+    }
+    return Promise.resolve(logFallback(message, reason));
+  }
+  if (provider === "resend") {
+    return sendWithResend(env, message);
+  }
+  if (cloudflareBindingReady(env)) {
+    return sendWithCloudflareBinding(env, message);
+  }
+  return sendWithCloudflareRest(env, message);
+};
+
+const sendRendered = (env: EmailEnv, rendered: RenderedEmail) =>
+  sendEmail(env, rendered);
+
+export const sendMagicLinkEmail = (env: EmailEnv, input: MagicLinkEmailInput) =>
+  sendRendered(env, renderMagicLinkEmail(input));
+
+export const sendOrderConfirmationEmail = (
+  env: EmailEnv,
+  input: OrderConfirmationEmailInput
+) => sendRendered(env, renderOrderConfirmationEmail(input));
+
+export const sendDeliveryReminderEmail = (
+  env: EmailEnv,
+  input: DeliveryReminderEmailInput
+) => sendRendered(env, renderDeliveryReminderEmail(input));
+
+export const sendPickupNoticeEmail = (
+  env: EmailEnv,
+  input: PickupNoticeEmailInput
+) => sendRendered(env, renderPickupNoticeEmail(input));
