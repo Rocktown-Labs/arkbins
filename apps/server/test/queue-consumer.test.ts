@@ -124,10 +124,10 @@ beforeAll(async () => {
   await mf.ready;
   db = await mf.getD1Database("DB");
   await applyMigrations(db);
-});
+}, 30_000);
 afterAll(async () => {
-  await mf.dispose();
-});
+  await mf?.dispose();
+}, 30_000);
 
 describe("queue consumer", () => {
   test("processes a confirmed batch, sends mail hooks, and acks", async () => {

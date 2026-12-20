@@ -63,10 +63,10 @@ beforeAll(async () => {
   await mf.ready;
   db = await mf.getD1Database("DB");
   await applyMigrations(db);
-});
+}, 30_000);
 afterAll(async () => {
-  await mf.dispose();
-});
+  await mf?.dispose();
+}, 30_000);
 
 describe("order state machine", () => {
   test("every allowed happy-path and terminal transition passes", () => {

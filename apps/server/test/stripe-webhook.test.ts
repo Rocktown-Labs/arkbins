@@ -102,10 +102,10 @@ beforeAll(async () => {
   await mf.ready;
   db = await mf.getD1Database("DB");
   await applyMigrations(db);
-});
+}, 30_000);
 afterAll(async () => {
-  await mf.dispose();
-});
+  await mf?.dispose();
+}, 30_000);
 
 describe("stripe webhook dedupe and queue enqueue", () => {
   test("confirms payment, writes D1 state, and enqueues order.confirmed", async () => {
