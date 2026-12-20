@@ -15,6 +15,7 @@ import { z } from "zod";
 import { canonicalBinCode } from "./bin-code";
 import { isUniqueViolation } from "./order-ops";
 import type { OrdersEnv } from "./orders";
+import { parse } from "./validation";
 
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 const ACTIVE = ["booked", "delivered"] as const;
@@ -22,15 +23,6 @@ export { canonicalBinCode } from "./bin-code";
 export const binStatuses = ["empty", "packing", "packed", "unpacked"] as const;
 export const MAX_HELPERS = 20;
 const INVITE_DAYS = 7;
-
-const parse =
-  <T extends z.ZodType>(schema: T, message: string) =>
-  (value: unknown, c: { json: (b: object, s: 400) => Response }) => {
-    const result = schema.safeParse(value);
-    return result.success
-      ? (result.data as z.infer<T>)
-      : c.json({ error: message, issues: z.flattenError(result.error) }, 400);
-  };
 
 const binCode = z
   .string()

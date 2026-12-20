@@ -50,6 +50,7 @@ import type {
   OrderStatus,
   Role,
 } from "./order-policy";
+import { parse } from "./validation";
 
 export { reconcile } from "./order-ops";
 
@@ -130,15 +131,6 @@ const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,
 resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 const REPLAYED = "Idempotent-Replayed";
-
-const parse =
-  <T extends z.ZodType>(schema: T, message: string) =>
-  (value: unknown, c: { json: (b: object, s: 400) => Response }) => {
-    const result = schema.safeParse(value);
-    return result.success
-      ? (result.data as z.infer<T>)
-      : c.json({ error: message, issues: z.flattenError(result.error) }, 400);
-  };
 
 const keyError = {
   error: "Idempotency-Key header must be 8-100 letters, digits, - or _",
