@@ -9,6 +9,7 @@ import { Stripe } from "stripe";
 import { AUTH_ALLOWLIST, canCreateUser, createAuth } from "../src/auth";
 import {
   createPendingCheckout,
+  expireCheckoutSession,
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "../src/checkout";
@@ -67,6 +68,7 @@ const applyMigrations = async (database: D1Database) => {
 const env = {
   ORIGIN,
   AUTH_URL,
+  ARKBINS_STAGE: "local",
   BETTER_AUTH_SECRET: SECRET,
   STRIPE_SECRET_KEY: STRIPE_KEY,
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
@@ -106,10 +108,10 @@ beforeAll(async () => {
   const started = await startDb();
   mf = started.runtime;
   db = started.database;
-});
+}, 30_000);
 afterAll(async () => {
-  await mf.dispose();
-});
+  await mf?.dispose();
+}, 30_000);
 
 describe("preview boot without optional secrets", () => {
   test("server root responds and payments stay off until Stripe is configured", async () => {
@@ -145,7 +147,23 @@ describe("preview boot without optional secrets", () => {
       return;
     }
     expect(pending.status).toBe(503);
-    expect(pending.body).toMatchObject({ pending: true });
+    const rows = await db
+      .prepare("SELECT COUNT(*) AS n FROM pending_orders WHERE email=?")
+      .bind("preview@example.com")
+      .first<number>("n");
+    expect(rows ?? 0).toBe(0);
+    const retry = await createPendingCheckout({
+      db,
+      env: { ORIGIN },
+      input: booking({
+        email: "preview@example.com",
+        deliveryAddress: "500 Preview Road, Searcy",
+      }),
+    });
+    expect(retry.ok).toBe(false);
+    if (!retry.ok) {
+      expect(retry.status).toBe(503);
+    }
   });
 });
 
@@ -315,6 +333,7 @@ describe("checkout.session.completed webhook", () => {
           id: "cs_test_paid",
           object: "checkout.session",
           mode: "payment",
+          payment_status: "paid",
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId },
           customer: "cus_test_paid",
@@ -501,6 +520,7 @@ describe("direct fulfillment helper", () => {
       session: {
         id: "cs_test_case",
         mode: "payment",
+        payment_status: "paid",
         client_reference_id: created.body.orderId,
         metadata: { orderId: created.body.orderId },
         customer: "cus_case",
@@ -514,5 +534,253 @@ describe("direct fulfillment helper", () => {
       .bind("case.user@gmail.com")
       .first<string>("email");
     expect(user).toBe("case.user@gmail.com");
+  });
+});
+
+const mockStripe = (id: string) =>
+  ({
+    checkout: {
+      sessions: {
+        create: () =>
+          Promise.resolve({
+            id,
+            url: `https://checkout.stripe.test/${id}`,
+          }),
+      },
+    },
+  }) as unknown as Stripe;
+
+describe("checkout expiry, payment guards, and retries", () => {
+  test("expired and stale pending checkouts do not block rebooking", async () => {
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "expire@example.com",
+        deliveryAddress: "600 Expire Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_expire"),
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    await expireCheckoutSession(db, {
+      id: "cs_test_expire",
+      client_reference_id: created.body.orderId,
+      metadata: { orderId: created.body.orderId },
+    } as unknown as Stripe.Checkout.Session);
+    const again = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "expire@example.com",
+        deliveryAddress: "600 Expire Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_expire_retry"),
+    });
+    expect(again.ok).toBe(true);
+
+    const stale = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "stale@example.com",
+        deliveryAddress: "700 Stale Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_stale"),
+    });
+    expect(stale.ok).toBe(true);
+    if (!stale.ok) {
+      return;
+    }
+    await db
+      .prepare(
+        "UPDATE pending_orders SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?"
+      )
+      .bind(stale.body.orderId)
+      .run();
+    const restale = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "stale@example.com",
+        deliveryAddress: "700 Stale Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_stale_retry"),
+    });
+    expect(restale.ok).toBe(true);
+  });
+
+  test("unpaid checkout.session.completed is not fulfilled", async () => {
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "unpaid@example.com",
+        deliveryAddress: "800 Unpaid Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_unpaid"),
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+    });
+    const result = await fulfillCheckoutSession({
+      db,
+      auth,
+      origin: ORIGIN,
+      session: {
+        id: "cs_test_unpaid",
+        mode: "payment",
+        payment_status: "unpaid",
+        client_reference_id: created.body.orderId,
+        metadata: { orderId: created.body.orderId },
+        customer_email: "unpaid@example.com",
+      } as unknown as Stripe.Checkout.Session,
+    });
+    expect(result.handled).toBe(false);
+    const pending = await db
+      .prepare("SELECT status FROM pending_orders WHERE id=?")
+      .bind(created.body.orderId)
+      .first<string>("status");
+    expect(pending).toBe("pending");
+  });
+
+  test("concurrent paid webhooks insert one rental order", async () => {
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "race@example.com",
+        deliveryAddress: "900 Race Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_race"),
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+    });
+    const session = {
+      id: "cs_test_race",
+      mode: "payment",
+      payment_status: "paid",
+      client_reference_id: created.body.orderId,
+      metadata: { orderId: created.body.orderId },
+      customer: "cus_race",
+      customer_email: "race@example.com",
+      customer_details: { email: "race@example.com", name: "Race" },
+    } as unknown as Stripe.Checkout.Session;
+    await Promise.all([
+      fulfillCheckoutSession({ db, auth, origin: ORIGIN, session }),
+      fulfillCheckoutSession({ db, auth, origin: ORIGIN, session }),
+    ]);
+    const count = await db
+      .prepare(
+        "SELECT COUNT(*) AS n FROM rental_orders WHERE pending_order_id=?"
+      )
+      .bind(created.body.orderId)
+      .first<number>("n");
+    expect(count).toBe(1);
+  });
+
+  test("retries the magic-link email after a failed send", async () => {
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "retrymail@example.com",
+        deliveryAddress: "910 Mail Ave, Searcy",
+      }),
+      stripe: mockStripe("cs_test_mail"),
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+      RESEND_API_KEY: "re_test_key",
+    });
+    const originalFetch = globalThis.fetch;
+    let attempts = 0;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("api.resend.com")) {
+        attempts += 1;
+        if (attempts === 1) {
+          return Promise.resolve(new Response("nope", { status: 500 }));
+        }
+        return Promise.resolve(Response.json({ id: "email_ok" }));
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    const session = {
+      id: "cs_test_mail",
+      mode: "payment",
+      payment_status: "paid",
+      client_reference_id: created.body.orderId,
+      metadata: { orderId: created.body.orderId },
+      customer: "cus_mail",
+      customer_email: "retrymail@example.com",
+      customer_details: { email: "retrymail@example.com", name: "Mail" },
+    } as unknown as Stripe.Checkout.Session;
+    try {
+      await fulfillCheckoutSession({ db, auth, origin: ORIGIN, session });
+    } catch {
+      // First send fails so Stripe can retry the webhook.
+    }
+    const afterFail = await db
+      .prepare(
+        "SELECT status, magic_link_sent_at AS sent FROM pending_orders WHERE id=?"
+      )
+      .bind(created.body.orderId)
+      .first<{ status: string; sent: string | null }>();
+    expect(afterFail?.status).toBe("paid");
+    expect(afterFail?.sent).toBeNull();
+    await fulfillCheckoutSession({ db, auth, origin: ORIGIN, session });
+    const afterRetry = await db
+      .prepare(
+        "SELECT magic_link_sent_at AS sent FROM pending_orders WHERE id=?"
+      )
+      .bind(created.body.orderId)
+      .first<string>("sent");
+    expect(afterRetry).toBeTruthy();
+    globalThis.fetch = originalFetch;
+  });
+
+  test("checkout status verifies the Stripe session id", async () => {
+    const missing = await request("/api/checkout/status?session_id=cs_missing");
+    expect(missing.status).toBe(200);
+    expect(await missing.json()).toMatchObject({ status: "not_found" });
+  });
+
+  test("checkout accepts an Idempotency-Key header", async () => {
+    const res = await request("/api/checkout", {
+      method: "POST",
+      headers: { "Idempotency-Key": "checkout-key-1" },
+      body: JSON.stringify(
+        booking({
+          email: "idem@example.com",
+          deliveryAddress: "920 Idem Ave, Searcy",
+        })
+      ),
+    });
+    expect([201, 503]).toContain(res.status);
   });
 });

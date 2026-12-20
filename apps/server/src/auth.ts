@@ -97,7 +97,10 @@ export const createAuth = (env: AuthBindings) => {
     plugins: [
       magicLink({
         sendMagicLink: async ({ email, url }) => {
-          await sendMagicLinkEmail(env, { email, url });
+          const result = await sendMagicLinkEmail(env, { email, url });
+          if (!result.delivered && result.provider === "resend") {
+            throw new Error("Magic link email failed");
+          }
         },
       }),
       stripe({

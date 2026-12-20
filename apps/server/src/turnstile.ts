@@ -7,13 +7,15 @@ const MAX_TURNSTILE_TOKEN_LENGTH = 2048;
 const SITEVERIFY_TIMEOUT_MS = 10_000;
 
 export interface TurnstileEnv {
+  ARKBINS_STAGE?: string;
+
   TURNSTILE_SECRET_KEY?: string;
   TURNSTILE_SITE_KEY?: string;
 }
 
 export interface TurnstileFailure {
   ok: false;
-  status: 400 | 403;
+  status: 400 | 403 | 503;
   body: { error: string };
 }
 
@@ -53,6 +55,16 @@ export const verifyTurnstile = async (options: {
   fetchImpl?: typeof fetch;
 }): Promise<TurnstileResult> => {
   const secret = options.env.TURNSTILE_SECRET_KEY?.trim();
+  const preview = /^(?:auth|local|pr-[1-9]\d*)$/u.test(
+    options.env.ARKBINS_STAGE ?? ""
+  );
+  if (!preview && (!secret || !options.env.TURNSTILE_SITE_KEY?.trim())) {
+    return {
+      ok: false,
+      status: 503,
+      body: { error: "Verification is unavailable" },
+    };
+  }
   if (!secret) {
     return { ok: true, bypassed: true };
   }

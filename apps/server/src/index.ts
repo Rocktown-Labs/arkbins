@@ -1,12 +1,20 @@
-import type { D1Database } from "@cloudflare/workers-types";
+import type {
+  ScheduledController,
+  ExecutionContext,
+  D1Database,
+} from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { z } from "zod";
 
 import { AUTH_ALLOWLIST, createAuth, googleProvider } from "./auth";
 import type { AuthBindings } from "./auth";
 import {
+  cancelPendingCheckout,
   checkoutInput,
+  checkoutStatus,
   createPendingCheckout,
+  expireCheckoutSession,
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "./checkout";
@@ -20,6 +28,7 @@ import {
   capacitySql,
 } from "./order-ops";
 import {
+  idempotencyKey,
   availabilityQuery,
   cities,
   kits,
@@ -87,6 +96,8 @@ const PUBLIC_API = new Set([
   "/api/availability",
   "/api/quote",
   "/api/checkout",
+  "/api/checkout/status",
+  "/api/checkout/cancel",
 ]);
 const isStripeWebhook = (path: string) => path === "/api/auth/stripe/webhook";
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
@@ -117,7 +128,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         "cf-turnstile-response",
       ],
       exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
-      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PATCH", "PUT", "OPTIONS"],
     })(c, n)
   )
   .use("*", async (c, proceed) => {
@@ -158,6 +169,9 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         session: verified.event.data.object,
         emailEnv: c.env,
       });
+    }
+    if (verified.event.type === "checkout.session.expired") {
+      await expireCheckoutSession(c.env.DB, verified.event.data.object);
     }
     return c.json({ received: true }, 200);
   })
@@ -246,12 +260,45 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (!parsed.success) {
       return c.json({ error: "Invalid checkout" }, 400);
     }
+    const keyHeader = c.req.header("Idempotency-Key");
+    const key = keyHeader ? idempotencyKey.safeParse(keyHeader) : null;
+    if (keyHeader && !key?.success) {
+      return c.json(
+        {
+          error: "Idempotency-Key header must be 8-100 letters, digits, - or _",
+        },
+        400
+      );
+    }
     const result = await createPendingCheckout({
       db: c.env.DB,
       env: c.env,
       input: parsed.data,
+      idempotencyKey: key?.success ? key.data : undefined,
+      preview:
+        c.env.ORIGIN.includes("pr-") || c.env.ORIGIN.includes("localhost"),
     });
     return c.json(result.body, result.status);
+  })
+  .get("/api/checkout/status", async (c) => {
+    const sessionId = c.req.query("session_id")?.trim();
+    if (!sessionId) {
+      return c.json({ error: "session_id is required" }, 400);
+    }
+    return c.json(await checkoutStatus(c.env.DB, sessionId), 200);
+  })
+  .post("/api/checkout/cancel", async (c) => {
+    const body = z
+      .object({ orderId: z.string().min(1) })
+      .safeParse(await c.req.json());
+    if (!body.success) {
+      return c.json({ error: "orderId is required" }, 400);
+    }
+    const result = await cancelPendingCheckout(c.env.DB, body.data.orderId);
+    if (!result.ok) {
+      return c.json({ error: "Checkout cannot be cancelled" }, result.status);
+    }
+    return c.json({ status: "cancelled", orderId: body.data.orderId }, 200);
   })
   .use("/api/*", async (c, proceed) => {
     if (PUBLIC_API.has(c.req.path)) {

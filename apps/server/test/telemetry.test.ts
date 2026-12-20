@@ -18,6 +18,7 @@ const env = {
   DB: brokenDb,
   ORIGIN: "http://localhost:3001",
   AUTH_URL: "http://localhost:3000",
+  ARKBINS_STAGE: "local",
   BETTER_AUTH_SECRET: "telemetry-test-secret-value-that-is-long-enough",
 };
 

@@ -118,6 +118,7 @@ export default Alchemy.Stack(
         ...google,
         ...payments,
         AUTH_URL: `https://${names.server}.rocktown-labs.workers.dev`,
+        ARKBINS_STAGE: stage,
         ORIGIN:
           stage === "local"
             ? "http://localhost:3001"

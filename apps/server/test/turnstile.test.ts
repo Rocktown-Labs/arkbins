@@ -96,6 +96,7 @@ const request = (
     {
       ORIGIN,
       AUTH_URL,
+      ARKBINS_STAGE: "local",
       BETTER_AUTH_SECRET: SECRET,
       DB: db,
       ...init.env,
@@ -124,9 +125,20 @@ describe("Turnstile server verification", () => {
     );
   });
 
+  test("missing configuration fails closed outside known preview stages", async () => {
+    await Promise.all(
+      ["production", "prod", undefined].map(async (stage) => {
+        const result = await verifyTurnstile({
+          env: { ARKBINS_STAGE: stage },
+          token: "",
+        });
+        expect(result).toMatchObject({ ok: false, status: 503 });
+      })
+    );
+  });
   test("bypasses when TURNSTILE_SECRET_KEY is unset", async () => {
     const result = await verifyTurnstile({
-      env: {},
+      env: { ARKBINS_STAGE: "local" },
       token: "",
     });
     expect(result).toEqual({ ok: true, bypassed: true });
@@ -134,7 +146,7 @@ describe("Turnstile server verification", () => {
 
   test("rejects a missing token when Turnstile is configured", async () => {
     const result = await verifyTurnstile({
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       token: "",
     });
     expect(result.ok).toBe(false);
@@ -146,7 +158,7 @@ describe("Turnstile server verification", () => {
   test("posts secret, response, and remoteip to siteverify", async () => {
     let posted: URLSearchParams | undefined;
     const result = await verifyTurnstile({
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       token: "valid-token",
       remoteip: "203.0.113.10",
       fetchImpl: (input, init) => {
@@ -163,7 +175,7 @@ describe("Turnstile server verification", () => {
 
   test("rejects an invalid siteverify response", async () => {
     const result = await verifyTurnstile({
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       token: "bad-token",
       fetchImpl: () => Promise.resolve(Response.json({ success: false })),
     });
@@ -230,7 +242,7 @@ describe("Turnstile gates guest checkout and magic-link", () => {
     }) as typeof fetch;
     const failed = await request("/api/checkout", {
       method: "POST",
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       headers: { "CF-Connecting-IP": "203.0.113.20" },
       body: JSON.stringify(
         booking({
@@ -256,7 +268,7 @@ describe("Turnstile gates guest checkout and magic-link", () => {
     }) as typeof fetch;
     const passed = await request("/api/checkout", {
       method: "POST",
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       headers: { "CF-Connecting-IP": "203.0.113.30" },
       body: JSON.stringify(
         booking({
@@ -267,14 +279,16 @@ describe("Turnstile gates guest checkout and magic-link", () => {
       ),
     });
     expect(passed.status).toBe(503);
-    expect(await passed.json()).toMatchObject({ pending: true });
+    expect(await passed.json()).toMatchObject({
+      error: "Online checkout isn't active on this preview yet.",
+    });
     globalThis.fetch = originalFetch;
   });
 
   test("rejects magic-link send when the token is missing or invalid", async () => {
     const missing = await request("/api/auth/sign-in/magic-link", {
       method: "POST",
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       body: JSON.stringify({
         email: "magic-missing@example.com",
         callbackURL: `${ORIGIN}/dashboard`,
@@ -290,7 +304,7 @@ describe("Turnstile gates guest checkout and magic-link", () => {
     }) as typeof fetch;
     const invalid = await request("/api/auth/sign-in/magic-link", {
       method: "POST",
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       body: JSON.stringify({
         email: "magic-invalid@example.com",
         callbackURL: `${ORIGIN}/dashboard`,
@@ -310,7 +324,7 @@ describe("Turnstile gates guest checkout and magic-link", () => {
     }) as typeof fetch;
     const sent = await request("/api/auth/sign-in/magic-link", {
       method: "POST",
-      env: { TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
+      env: { ARKBINS_STAGE: "local", TURNSTILE_SECRET_KEY: TURNSTILE_SECRET },
       body: JSON.stringify({
         email: "magic-valid@example.invalid",
         callbackURL: `${ORIGIN}/dashboard`,

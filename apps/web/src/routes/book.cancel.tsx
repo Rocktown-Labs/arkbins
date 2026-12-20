@@ -1,0 +1,24 @@
+import { createFileRoute } from "@tanstack/react-router";
+
+import { CheckoutCancel } from "../components/rentals";
+
+const CancelPage = () => {
+  const { order_id: orderId } = Route.useSearch();
+  return (
+    <section className="book-shell rentals">
+      <div className="container">
+        <CheckoutCancel orderId={orderId} />
+      </div>
+    </section>
+  );
+};
+
+export const Route = createFileRoute("/book/cancel")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    order_id: typeof search.order_id === "string" ? search.order_id : undefined,
+  }),
+  head: () => ({
+    meta: [{ title: "Checkout cancelled — ArkBins" }],
+  }),
+  component: CancelPage,
+});
