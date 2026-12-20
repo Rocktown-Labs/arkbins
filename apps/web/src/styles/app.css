@@ -2104,7 +2104,7 @@ select:focus-visible {
 
 .review-recap-row {
   display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
+  grid-template-columns: 84px minmax(0, 1fr);
   gap: 4px 14px;
   align-items: baseline;
   padding: 10px 0;
@@ -2124,19 +2124,33 @@ select:focus-visible {
 .review-recap-row dd {
   margin: 0;
   display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 12px;
+  min-width: 0;
+}
+
+.review-recap-value {
+  display: grid;
   gap: 2px;
   font-size: 14px;
   font-weight: 600;
   line-height: 1.45;
   color: var(--ink);
   min-width: 0;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
 }
 
 .review-edit-btn {
   background: none;
   border: 0;
-  padding: 4px 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+  margin: -12px -6px;
+  padding: 0 6px;
   font: inherit;
   font-size: 13px;
   font-weight: 600;
@@ -2204,14 +2218,15 @@ select:focus-visible {
 .sign-panel legend {
   float: left;
   width: 100%;
-  margin-bottom: 0;
+  margin-bottom: 4px;
 }
 
 .sign-panel legend + * {
   clear: both;
 }
 
-.sign-panel .field-error {
+/* Aligns under the consent label: checkbox (17px) plus .checkbox-row gap (10px). */
+.sign-panel > .field-error {
   margin: -6px 0 0 27px;
 }
 
@@ -2233,12 +2248,8 @@ select:focus-visible {
   }
 
   .review-recap-row {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .review-recap-row dd {
-    grid-column: 1 / -1;
-    grid-row: 2;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
   }
 
   .sign-panel {
@@ -8320,14 +8331,12 @@ body {
 
 .wizard-column,
 .book-panel,
-.review-recap > div,
 .confirm-item,
 .stripe-summary-col,
 .stripe-pay-col {
   min-width: 0;
 }
 
-.review-recap strong,
 .confirm-item strong {
   overflow-wrap: anywhere;
 }

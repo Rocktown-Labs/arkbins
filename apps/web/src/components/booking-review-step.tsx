@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import type { ReactNode } from "react";
 
 import { formatFullAddressLine } from "../lib/address-lookup";
 import {
@@ -12,10 +13,20 @@ import type {
   BookingStep,
   FieldErrors,
 } from "../lib/booking-validation";
+import { ADDON_PRICING } from "../lib/bundles";
 import { formatCurrency } from "../lib/tax";
+
+/** Wizard panels the recap rows send the customer back to. */
+export const REVIEW_EDIT_STEP = {
+  order: 1,
+  schedule: 2,
+  details: 3,
+} as const satisfies Record<string, BookingStep>;
 
 interface BookingReviewStepProps {
   values: BookingFormValues;
+  orderLabel: string;
+  due: string;
   pickupDate: string;
   deposit: number;
   errors: FieldErrors;
@@ -27,8 +38,36 @@ interface BookingReviewStepProps {
 const describedBy = (...ids: (string | false)[]) =>
   ids.filter(Boolean).join(" ") || undefined;
 
+interface RecapRowProps {
+  label: string;
+  children: ReactNode;
+  editLabel?: string;
+  onEdit?: () => void;
+}
+
+const RecapRow = ({ label, children, editLabel, onEdit }: RecapRowProps) => (
+  <div className="review-recap-row">
+    <dt>{label}</dt>
+    <dd>
+      <span className="review-recap-value">{children}</span>
+      {onEdit && (
+        <button
+          type="button"
+          className="review-edit-btn"
+          aria-label={editLabel}
+          onClick={onEdit}
+        >
+          Edit
+        </button>
+      )}
+    </dd>
+  </div>
+);
+
 export const BookingReviewStep = ({
   values,
+  orderLabel,
+  due,
   pickupDate,
   deposit,
   errors,
@@ -59,69 +98,53 @@ export const BookingReviewStep = ({
           Your booking
         </h3>
         <dl className="review-recap-list">
-          <div className="review-recap-row">
-            <dt>Schedule</dt>
-            <dd>
-              <span>
-                Drop-off {formatReadableDate(values.deliveryDate)} ·{" "}
-                {values.deliveryWindow}
-              </span>
-              <span>
-                Pickup {formatReadableDate(pickupDate)} · {values.pickupWindow}{" "}
-                ({values.weeks} weeks)
-              </span>
-            </dd>
-            <button
-              type="button"
-              className="review-edit-btn"
-              aria-label="Edit schedule"
-              onClick={() => onEditStep(2)}
-            >
-              Edit
-            </button>
-          </div>
-          <div className="review-recap-row">
-            <dt>{pickupAddress ? "Addresses" : "Address"}</dt>
-            <dd>
-              <span>
-                {pickupAddress ? "Drop-off: " : ""}
-                {deliveryAddress}
-              </span>
-              {pickupAddress && <span>Pickup: {pickupAddress}</span>}
-            </dd>
-            <button
-              type="button"
-              className="review-edit-btn"
-              aria-label="Edit address"
-              onClick={() => onEditStep(3)}
-            >
-              Edit
-            </button>
-          </div>
-          <div className="review-recap-row">
-            <dt>Contact</dt>
-            <dd>
-              <span>{sanitizeName(values.fullName)}</span>
-              <span>
-                {formatUsPhone(values.phone)} · {sanitizeEmail(values.email)}
-              </span>
-            </dd>
-            <button
-              type="button"
-              className="review-edit-btn"
-              aria-label="Edit contact"
-              onClick={() => onEditStep(3)}
-            >
-              Edit
-            </button>
-          </div>
+          <RecapRow
+            label="Order"
+            editLabel="Edit order"
+            onEdit={() => onEditStep(REVIEW_EDIT_STEP.order)}
+          >
+            <span>{orderLabel}</span>
+            <span>Total {due}</span>
+          </RecapRow>
+          <RecapRow
+            label="Schedule"
+            editLabel="Edit schedule"
+            onEdit={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
+          >
+            <span>
+              Drop-off {formatReadableDate(values.deliveryDate)} ·{" "}
+              {values.deliveryWindow}
+            </span>
+            <span>
+              Pickup {formatReadableDate(pickupDate)} · {values.pickupWindow} (
+              {values.weeks} weeks)
+            </span>
+          </RecapRow>
+          <RecapRow
+            label={pickupAddress ? "Addresses" : "Address"}
+            editLabel="Edit address"
+            onEdit={() => onEditStep(REVIEW_EDIT_STEP.details)}
+          >
+            <span>
+              {pickupAddress ? "Drop-off: " : ""}
+              {deliveryAddress}
+            </span>
+            {pickupAddress && <span>Pickup: {pickupAddress}</span>}
+          </RecapRow>
+          <RecapRow
+            label="Contact"
+            editLabel="Edit contact"
+            onEdit={() => onEditStep(REVIEW_EDIT_STEP.details)}
+          >
+            <span>{sanitizeName(values.fullName)}</span>
+            <span>
+              {formatUsPhone(values.phone)} · {sanitizeEmail(values.email)}
+            </span>
+          </RecapRow>
           {hasDeposit && (
-            <div className="review-recap-row">
-              <dt>Refundable deposit</dt>
-              <dd>
-                <span>{formatCurrency(deposit)}</span>
-              </dd>
-            </div>
+            <RecapRow label="Deposit">
+              <span>{formatCurrency(deposit)} refundable</span>
+            </RecapRow>
           )}
         </dl>
       </section>
@@ -136,7 +159,7 @@ export const BookingReviewStep = ({
             <p>
               Your package includes a 14-day rental period with statewide
               delivery and pickup (subject to route availability). Extra weeks
-              are $49.99 each.
+              are {formatCurrency(ADDON_PRICING.extraWeek)} each.
             </p>
           </li>
           <li>
