@@ -62,6 +62,9 @@ export const pendingOrders = pgTable(
     totalCents: integer("total_cents"),
     amountCents: integer("amount_cents").notNull(),
     status: text("status").notNull().default("pending"),
+    lifecycleStatus: text("lifecycle_status")
+      .notNull()
+      .default("pending_payment"),
     stripeCheckoutSessionId: text("stripe_checkout_session_id"),
     stripeCustomerId: text("stripe_customer_id"),
     userId: text("user_id").references(() => user.id),

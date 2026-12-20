@@ -55,6 +55,11 @@ import type {
   OrderStatus,
   Role,
 } from "./order-policy";
+import {
+  OrderTransitionError,
+  recordInitialLifecycle,
+  syncLifecycleFromApiStatus,
+} from "./order-state";
 import { parse } from "./validation";
 
 export { reconcile } from "./order-ops";
@@ -339,6 +344,13 @@ const advanceOrder = async (
   );
   const order = (updated?.results as Order[] | undefined)?.[0];
   if (order) {
+    await syncLifecycleFromApiStatus({
+      db: c.env.DB,
+      orderId: id,
+      apiStatus: order.status,
+      actor: { type: "admin", id: user.id },
+      metadata: { requestId: requestId ?? null, apiStatus: order.status },
+    });
     logEvent("order.status", requestId, {
       orderId: id,
       from: b.expectedStatus,
@@ -404,6 +416,16 @@ const cancelOrder = async (
       .first<Order>()
   );
   if (cancelled) {
+    await syncLifecycleFromApiStatus({
+      db: c.env.DB,
+      orderId: id,
+      apiStatus: "cancelled",
+      actor: {
+        type: user.role === "admin" ? "admin" : "customer",
+        id: user.id,
+      },
+      metadata: { requestId: requestId ?? null },
+    });
     logEvent("order.status", requestId, {
       orderId: id,
       from: "booked",
@@ -435,6 +457,13 @@ export const orders = new Hono<OrdersEnv>()
       });
       c.header("Retry-After", "1");
       return c.json(UNAVAILABLE, 503);
+    }
+    if (error instanceof OrderTransitionError) {
+      logEvent("order.invalid_transition", requestId, {
+        from: error.fromStatus,
+        to: error.toStatus,
+      });
+      return c.json({ error: error.message, code: error.code, requestId }, 409);
     }
     // Class name only: messages can echo SQL values.
     logEvent("api.error", requestId, {
@@ -673,6 +702,13 @@ export const orders = new Hono<OrdersEnv>()
       const timing = { latencyMs: Date.now() - started, attempts };
       switch (result.kind) {
         case "created": {
+          await recordInitialLifecycle({
+            db: c.env.DB,
+            orderId: result.row.id,
+            toStatus: "confirmed",
+            actor: { type: "customer", id: user.id },
+            metadata: { requestId: requestId ?? null },
+          });
           logEvent("order.created", requestId, {
             orderId: result.row.id,
             kit: b.kit,

@@ -17,6 +17,8 @@ export const stageResourceNames = (stage: string) => {
     photos: `arkbins-bin-photos${suffix}`,
     server: `arkbins-server${suffix}`,
     web: `arkbins-web${suffix}`,
+    eventsQueue: `arkbins-events${suffix}`,
+    eventsDlq: `arkbins-events-dlq${suffix}`,
   };
 };
 

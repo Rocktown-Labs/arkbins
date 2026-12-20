@@ -1,0 +1,171 @@
+import type { D1Database, MessageBatch } from "@cloudflare/workers-types";
+
+import { createAuth } from "./auth";
+import type { AuthBindings } from "./auth";
+import { readPendingOrder } from "./checkout";
+import { sendEmail, sendOrderConfirmationEmail } from "./email";
+import type { EmailEnv } from "./email";
+import { kits } from "./order-policy";
+import { isDeadLetterQueue, isOrderQueueEvent } from "./queue-events";
+import type { OrderQueueEvent } from "./queue-events";
+import { notifyOps, startRentalLifecycleWorkflow } from "./rental-lifecycle";
+
+export interface QueueConsumerEnv extends AuthBindings, EmailEnv {
+  DB: D1Database;
+}
+
+const alreadyHandled = (db: D1Database, orderId: string, action: string) =>
+  db
+    .prepare(
+      `SELECT 1 FROM audit_events WHERE entity='order' AND entity_id=?1 AND action=?2`
+    )
+    .bind(orderId, action)
+    .first();
+
+const markHandled = (
+  db: D1Database,
+  orderId: string,
+  action: string,
+  eventId: string
+) =>
+  db
+    .prepare(
+      `INSERT INTO audit_events(entity,entity_id,action,actor_id,request_id,detail)
+ VALUES ('order',?1,?2,NULL,?3,'{}')`
+    )
+    .bind(orderId, action, eventId)
+    .run();
+
+const customerName = (email: string, fallback?: string) =>
+  fallback?.trim() || email.split("@")[0] || "ArkBins Customer";
+
+const sendMagicLink = async (env: QueueConsumerEnv, email: string) => {
+  const auth = createAuth(env);
+  await auth.api.signInMagicLink({
+    body: {
+      email,
+      callbackURL: `${env.ORIGIN}/dashboard`,
+      newUserCallbackURL: `${env.ORIGIN}/dashboard`,
+    },
+    headers: new Headers({ origin: env.ORIGIN }),
+  });
+};
+
+const confirmationName = (
+  event: Extract<
+    OrderQueueEvent,
+    { type: "order.confirmed" | "order.extended" }
+  >
+) => (event.type === "order.confirmed" ? event.customerName : undefined);
+
+const sendConfirmation = async (
+  env: QueueConsumerEnv,
+  event: Extract<
+    OrderQueueEvent,
+    { type: "order.confirmed" | "order.extended" }
+  >
+) => {
+  const pendingId = event.pendingOrderId;
+  const pending = pendingId ? await readPendingOrder(env.DB, pendingId) : null;
+  const rental = await env.DB.prepare(
+    `SELECT email,kit,start_date AS startDate,end_date AS endDate,delivery_address AS deliveryAddress
+ FROM rental_orders WHERE id=?1`
+  )
+    .bind(event.orderId)
+    .first<{
+      email: string;
+      kit: keyof typeof kits;
+      startDate: string;
+      endDate: string;
+      deliveryAddress: string;
+    }>();
+  const email = rental?.email ?? event.email;
+  const kit = rental?.kit ?? pending?.kit ?? "2br";
+  await sendOrderConfirmationEmail(env, {
+    email,
+    customerName: customerName(email, confirmationName(event)),
+    orderId: event.orderId,
+    kitName: kits[kit].name,
+    startDate: rental?.startDate ?? pending?.startDate ?? "",
+    endDate: rental?.endDate ?? pending?.endDate ?? "",
+    deliveryAddress: rental?.deliveryAddress ?? pending?.deliveryAddress ?? "",
+  });
+};
+
+const sendRefundReceipt = (env: QueueConsumerEnv, event: OrderQueueEvent) =>
+  sendEmail(env, {
+    to: event.email,
+    subject: "Your ArkBins refund receipt",
+    text: `Your ArkBins payment for order ${event.orderId} was refunded.`,
+    html: `<p>Your ArkBins payment for order ${event.orderId} was refunded.</p>`,
+  });
+
+export const processOrderQueueEvent = async (
+  env: QueueConsumerEnv,
+  event: OrderQueueEvent
+) => {
+  const action = `queue.${event.type}`;
+  if (await alreadyHandled(env.DB, event.orderId, action)) {
+    notifyOps(event, "replayed");
+    return;
+  }
+  if (event.type === "order.confirmed") {
+    await sendMagicLink(env, event.email);
+    await sendConfirmation(env, event);
+  } else if (event.type === "order.extended") {
+    await sendConfirmation(env, event);
+  } else {
+    await sendRefundReceipt(env, event);
+  }
+  await startRentalLifecycleWorkflow(event);
+  notifyOps(event, "processed");
+  await markHandled(env.DB, event.orderId, action, event.eventId);
+};
+
+export const handleEventsBatch = async (
+  batch: MessageBatch<unknown>,
+  env: QueueConsumerEnv
+) => {
+  if (isDeadLetterQueue(batch.queue)) {
+    for (const message of batch.messages) {
+      console.error(
+        JSON.stringify({
+          event: "queue.dead_letter",
+          queue: batch.queue,
+          messageId: message.id,
+          attempts: message.attempts,
+        })
+      );
+      message.ack();
+    }
+    return;
+  }
+  for (const message of batch.messages) {
+    try {
+      if (!isOrderQueueEvent(message.body)) {
+        console.error(
+          JSON.stringify({
+            event: "queue.invalid_payload",
+            messageId: message.id,
+          })
+        );
+        message.ack();
+        continue;
+      }
+      // Each message is independent: ack success, retry only the failure.
+      // oxlint-disable-next-line no-await-in-loop
+      await processOrderQueueEvent(env, message.body);
+      message.ack();
+    } catch (error) {
+      console.error(
+        JSON.stringify({
+          event: "queue.retry",
+          messageId: message.id,
+          attempts: message.attempts,
+          errorName: error instanceof Error ? error.name : "NonError",
+        })
+      );
+      message.retry();
+    }
+  }
+};

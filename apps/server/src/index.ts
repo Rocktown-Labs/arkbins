@@ -2,6 +2,7 @@ import type {
   ScheduledController,
   ExecutionContext,
   D1Database,
+  MessageBatch,
 } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -20,8 +21,6 @@ import {
   checkoutInput,
   checkoutStatus,
   createPendingCheckout,
-  expireCheckoutSession,
-  fulfillCheckoutSession,
   verifyStripeEvent,
 } from "./checkout";
 import { dispatchScheduledEmails } from "./email-dispatch";
@@ -47,6 +46,8 @@ import {
 import { orders } from "./orders";
 import { prunePhotoRows } from "./photo-store";
 import { photos } from "./photos";
+import { handleEventsBatch } from "./queue-consumer";
+import type { EventsQueue } from "./queue-events";
 import {
   routeInput,
   searchInput,
@@ -59,6 +60,7 @@ import {
   paymentsMode,
   stripeConfigured,
 } from "./stripe-client";
+import { processVerifiedStripeEvent } from "./stripe-webhook";
 import {
   readTurnstileToken,
   turnstileSiteKey,
@@ -68,6 +70,7 @@ import {
 interface Bindings extends AuthBindings {
   RADAR_SECRET_KEY?: string;
   DB: D1Database;
+  ARKBINS_EVENTS_QUEUE?: EventsQueue;
 }
 interface User {
   id: string;
@@ -191,24 +194,11 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (!verified.ok) {
       return c.json(verified.body, verified.status);
     }
-    if (
-      verified.event.type === "checkout.session.completed" ||
-      verified.event.type === "checkout.session.async_payment_succeeded"
-    ) {
-      await fulfillCheckoutSession({
-        db: c.env.DB,
-        auth: auth(c.env),
-        origin: c.env.ORIGIN,
-        session: verified.event.data.object,
-        emailEnv: c.env,
-      });
-    }
-    if (
-      verified.event.type === "checkout.session.expired" ||
-      verified.event.type === "checkout.session.async_payment_failed"
-    ) {
-      await expireCheckoutSession(c.env.DB, verified.event.data.object);
-    }
+    await processVerifiedStripeEvent({
+      env: c.env,
+      auth: auth(c.env),
+      event: verified.event,
+    });
     return c.json({ received: true }, 200);
   })
   .on(["POST", "GET"], "/api/auth/*", async (c) => {
@@ -497,5 +487,12 @@ export default {
         prunePhotoRows(env.DB),
       ])
     );
+  },
+  queue: (
+    batch: MessageBatch<unknown>,
+    env: Bindings,
+    ctx: ExecutionContext
+  ) => {
+    ctx.waitUntil(handleEventsBatch(batch, env));
   },
 };

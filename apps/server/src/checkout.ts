@@ -1,3 +1,4 @@
+import { appendOrderEvent } from "@arkbins/db/repositories";
 import type { D1Database } from "@cloudflare/workers-types";
 import type { Stripe } from "stripe";
 import { z } from "zod";
@@ -18,6 +19,7 @@ import {
   taxedCities,
   taxOn,
 } from "./order-policy";
+import { confirmPendingPayment } from "./order-state";
 import {
   createStripeClient,
   paymentsMode,
@@ -398,6 +400,13 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       paymentsMode(options.env) === "test" ? 1 : 0
     )
     .run();
+  await appendOrderEvent(options.db, {
+    orderId: id,
+    fromStatus: "",
+    toStatus: "pending_payment",
+    actorType: "customer",
+    metadata: { kit: options.input.kit, weeks: options.input.weeks },
+  });
 
   if (!reserved.meta.changes) {
     return (
@@ -598,12 +607,25 @@ const sendPaidOrderConfirmation = async (
   });
 };
 
+const sessionName = (session: Stripe.Checkout.Session, email: string) =>
+  session.customer_details?.name?.trim() ||
+  email.split("@")[0] ||
+  "ArkBins Customer";
+
+const stripeCustomerIdFrom = (session: Stripe.Checkout.Session) => {
+  if (typeof session.customer === "string") {
+    return session.customer;
+  }
+  return session.customer?.id ?? null;
+};
+
 export const fulfillCheckoutSession = async (options: {
   db: D1Database;
   auth: AuthInstance;
   origin: string;
   session: Stripe.Checkout.Session;
   emailEnv?: EmailEnv;
+  sideEffects?: boolean;
 }) => {
   if (options.session.mode !== "payment") {
     return { handled: false as const };
@@ -624,6 +646,7 @@ export const fulfillCheckoutSession = async (options: {
     return { handled: false as const };
   }
   const email = sessionEmail(options.session, pending.email);
+  const name = sessionName(options.session, email);
   if (pending.status === "paid" && pending.rentalOrderId && pending.userId) {
     await maybeSendMagicLink(
       options.db,
@@ -637,17 +660,12 @@ export const fulfillCheckoutSession = async (options: {
       replayed: true as const,
       orderId: pending.rentalOrderId,
       userId: pending.userId,
+      email,
+      customerName: name,
     };
   }
-  const name =
-    options.session.customer_details?.name?.trim() ||
-    email.split("@")[0] ||
-    "ArkBins Customer";
   const userId = await ensureVerifiedUser(options.db, email, name);
-  const stripeCustomerId =
-    typeof options.session.customer === "string"
-      ? options.session.customer
-      : (options.session.customer?.id ?? null);
+  const stripeCustomerId = stripeCustomerIdFrom(options.session);
   if (stripeCustomerId) {
     await options.db
       .prepare(
@@ -671,25 +689,34 @@ export const fulfillCheckoutSession = async (options: {
       pending.id
     )
     .run();
-  await maybeSendMagicLink(
-    options.db,
-    options.auth,
-    options.origin,
-    pending,
-    email
-  );
-  await sendPaidOrderConfirmation(options.emailEnv, {
-    email,
-    customerName: name,
-    orderId: rentalOrderId,
-    pending,
+  await confirmPendingPayment({
+    db: options.db,
+    pendingOrderId: pending.id,
+    rentalOrderId,
+    actor: { type: "stripe", id: options.session.id },
   });
+  if (options.sideEffects !== false) {
+    await maybeSendMagicLink(
+      options.db,
+      options.auth,
+      options.origin,
+      pending,
+      email
+    );
+    await sendPaidOrderConfirmation(options.emailEnv, {
+      email,
+      customerName: name,
+      orderId: rentalOrderId,
+      pending,
+    });
+  }
   return {
     handled: true as const,
     replayed: false as const,
     orderId: rentalOrderId,
     userId,
     email,
+    customerName: name,
   };
 };
 
