@@ -87,6 +87,28 @@ const focusFirstError = (fieldErrors: FieldErrors) => {
   });
 };
 
+const validateCheckoutStep = (
+  current: BookingStep,
+  draft: BookingFormValues
+) => {
+  const result = validateStep(current, draft);
+  if (
+    current === 3 &&
+    !result.errors.deliveryCity &&
+    !GUEST_CITIES.some(
+      (city) => city.toLowerCase() === draft.deliveryCity.trim().toLowerCase()
+    )
+  ) {
+    return {
+      valid: false,
+      errors: {
+        ...result.errors,
+        deliveryCity: `Available cities: ${GUEST_CITIES.join(", ")}`,
+      },
+    };
+  }
+  return result;
+};
 // oxlint-disable-next-line complexity -- keep all five existing wizard panels in the same form.
 export const BookingWizard = ({
   initialPackage,
@@ -188,7 +210,7 @@ export const BookingWizard = ({
   };
 
   const handleNextStep = () => {
-    const check = validateStep(step, values);
+    const check = validateCheckoutStep(step, values);
     if (!check.valid) {
       setErrors(check.errors);
       focusFirstError(check.errors);
@@ -217,7 +239,7 @@ export const BookingWizard = ({
       return;
     }
     for (let s = 1; s < target; s += 1) {
-      const check = validateStep(s as BookingStep, values);
+      const check = validateCheckoutStep(s as BookingStep, values);
       if (!check.valid) {
         setStep(s as BookingStep);
         setErrors(check.errors);
@@ -343,7 +365,7 @@ export const BookingWizard = ({
     void submitBooking(body, attempt.current.key);
   };
   const currentStepMeta = STEP_META[step - 1];
-  const errorCount = Object.keys(errors).length;
+  const errorCount = Object.values(errors).filter(Boolean).length;
   return (
     <div
       ref={formTopRef}
