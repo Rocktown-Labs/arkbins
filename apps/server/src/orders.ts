@@ -602,11 +602,13 @@ export const orders = new Hono<OrdersEnv>()
       // its delivery window started, so only new orders get the time check.
       if (
         timeError &&
-        !(await c.env.DB.prepare(
-          "SELECT 1 FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2"
-        )
-          .bind(user.id, key)
-          .first())
+        !(await withRetry(() =>
+          c.env.DB.prepare(
+            "SELECT 1 FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2"
+          )
+            .bind(user.id, key)
+            .first()
+        ))
       ) {
         return c.json({ error: timeError }, 400);
       }

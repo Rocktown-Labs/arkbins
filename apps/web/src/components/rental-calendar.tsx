@@ -29,10 +29,9 @@ const parseIsoParts = (
 ): {
   year: number;
   month: number;
-  day: number;
 } => {
-  const [y, m, d] = iso.split("-").map(Number);
-  return { year: y, month: m - 1, day: d };
+  const [y, m] = iso.split("-").map(Number);
+  return { year: y, month: m - 1 };
 };
 
 const toIso = (year: number, month: number, day: number): string => {
@@ -86,6 +85,8 @@ export const RentalCalendar = ({
 }: RentalCalendarProps) => {
   const minDate = getMinDeliveryDate(now);
   const maxDate = getMaxDeliveryDate(now);
+  // The first bookable day is labelled "today" only when same-day is still open.
+  const todayIso = minDate === getTodayIsoDate(now) ? minDate : null;
   const pickupDate = addDaysToIsoDate(deliveryDate, weeks * 7);
   const min = parseIsoParts(minDate);
   const max = parseIsoParts(maxDate);
@@ -166,7 +167,7 @@ export const RentalCalendar = ({
               key={iso}
               type="button"
               aria-pressed={isDelivery}
-              aria-label={`${formatReadableDate(iso)}${iso === minDate && iso === getTodayIsoDate(now) ? " (today)" : ""}${isDelivery ? " (Delivery date)" : ""}${isPickup ? " (Pickup date)" : ""}`}
+              aria-label={`${formatReadableDate(iso)}${iso === todayIso ? " (today)" : ""}${isDelivery ? " (Delivery date)" : ""}${isPickup ? " (Pickup date)" : ""}`}
               className={classes.join(" ")}
               onClick={() => onSelectDeliveryDate(iso)}
             >

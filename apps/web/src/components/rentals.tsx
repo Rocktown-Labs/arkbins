@@ -423,7 +423,15 @@ export const Booking = () => {
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
   const [date, setDate] = useState(() => getDefaultDeliveryDate());
-  const [today, setToday] = useState("");
+  // Ticks every minute so the date minimum and the open windows follow the
+  // Arkansas clock together. The form renders only after the catalog loads.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(new Date()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  const today = getMinDeliveryDate(now);
+  const [chosenWindow, setChosenWindow] = useState("");
   const [quotedDate, setQuotedDate] = useState("");
   const [quoted, setQuoted] = useState<Quote>();
   const price =
@@ -445,10 +453,7 @@ export const Booking = () => {
     api.catalog
       .$get()
       .then((r) => r.json())
-      .then((data) => {
-        setToday(getMinDeliveryDate());
-        return setCatalog(data);
-      })
+      .then((data) => setCatalog(data))
       .catch(() => setError("Cannot load kits."));
   }, []);
   useEffect(() => {
@@ -483,9 +488,14 @@ export const Booking = () => {
       active = false;
     };
   }, [kit, weeks, city, date]);
+  const openCodes = new Set<string>(getAvailableDeliveryWindowCodes(date, now));
+  const openWindows = (catalog?.windows ?? []).filter((w) => openCodes.has(w));
+  // Keep the customer's pick while it is open; otherwise use the first open window.
+  const windowValue =
+    openWindows.find((w) => w === chosenWindow) ?? openWindows[0] ?? "";
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || !price || price.totes > free) {
+    if (busy || !price || price.totes > free || !windowValue) {
       return;
     }
     setBusy(true);
@@ -604,20 +614,23 @@ export const Booking = () => {
           </label>
           <label>
             Delivery window · Central time
-            <select name="window">
-              {catalog.windows
-                .filter((w) =>
-                  (getAvailableDeliveryWindowCodes(date) as string[]).includes(
-                    w
-                  )
-                )
-                .map((w) => (
-                  <option key={w} value={w}>
-                    {windowLabel(w)}
-                  </option>
-                ))}
+            <select
+              name="window"
+              value={windowValue}
+              onChange={(e) => setChosenWindow(e.target.value)}
+            >
+              {openWindows.map((w) => (
+                <option key={w} value={w}>
+                  {windowLabel(w)}
+                </option>
+              ))}
             </select>
           </label>
+          {openWindows.length === 0 && (
+            <p className="field-error">
+              No delivery windows are left on this date. Choose a later date.
+            </p>
+          )}
           {price && (
             <div className="book-price-breakdown">
               <p>{free} totes available</p>
@@ -677,7 +690,10 @@ export const Booking = () => {
             resetKey={turnstileReset}
             onToken={onTurnstileToken}
           />
-          <button type="submit" disabled={busy || !price || price.totes > free}>
+          <button
+            type="submit"
+            disabled={busy || !price || price.totes > free || !windowValue}
+          >
             Continue to payment
           </button>
         </form>

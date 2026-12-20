@@ -23,10 +23,17 @@ export const DELIVERY_WINDOW_CODES = [
 
 export type DeliveryWindowCode = (typeof DELIVERY_WINDOW_CODES)[number];
 
+const WINDOW_CODE_BY_LABEL = {
+  "8:00 AM – 10:00 AM": "08-10",
+  "10:00 AM – 12:00 PM": "10-12",
+  "12:00 PM – 2:00 PM": "12-14",
+  "2:00 PM – 4:00 PM": "14-16",
+  "4:00 PM – 6:00 PM": "16-18",
+} as const satisfies Record<DeliveryWindow, DeliveryWindowCode>;
+
 export const deliveryWindowCode = (
   window: DeliveryWindow
-): DeliveryWindowCode =>
-  DELIVERY_WINDOW_CODES[DELIVERY_WINDOWS.indexOf(window)];
+): DeliveryWindowCode => WINDOW_CODE_BY_LABEL[window];
 
 const windowStartMinutes = (window: DeliveryWindow): number =>
   Number(deliveryWindowCode(window).slice(0, 2)) * 60;
@@ -225,7 +232,6 @@ export const getAvailableDeliveryWindows = (
   );
 };
 
-/** Today while a delivery window is still open, otherwise tomorrow (Arkansas time). */
 /** Server window codes still open for delivery on `isoDate`, in Arkansas time. */
 export const getAvailableDeliveryWindowCodes = (
   isoDate: string,
@@ -233,6 +239,7 @@ export const getAvailableDeliveryWindowCodes = (
 ): DeliveryWindowCode[] =>
   getAvailableDeliveryWindows(isoDate, now).map(deliveryWindowCode);
 
+/** Today while a delivery window is still open, otherwise tomorrow (Arkansas time). */
 export const getMinDeliveryDate = (now = new Date()): string => {
   const today = getTodayIsoDate(now);
   return getAvailableDeliveryWindows(today, now).length > 0
@@ -257,8 +264,11 @@ export const reconcileDeliveryTiming = (
   now = new Date()
 ): Pick<BookingFormValues, "deliveryDate" | "deliveryWindow"> | null => {
   const minDate = getMinDeliveryDate(now);
+  const maxDate = getMaxDeliveryDate(now);
   const date =
-    isIsoDateValid(values.deliveryDate) && values.deliveryDate >= minDate
+    isIsoDateValid(values.deliveryDate) &&
+    values.deliveryDate >= minDate &&
+    values.deliveryDate <= maxDate
       ? values.deliveryDate
       : getDefaultDeliveryDate(now);
   const open = getAvailableDeliveryWindows(date, now);
@@ -665,13 +675,6 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
           ? Math.max(1, Math.min(4, Math.trunc(parsed.values.donationBins)))
           : 1,
     };
-    // Drafts saved before the window labels changed may hold a retired label.
-    if (!isValidDeliveryWindow(merged.deliveryWindow)) {
-      merged.deliveryWindow = defaults.deliveryWindow;
-    }
-    if (!isValidDeliveryWindow(merged.pickupWindow)) {
-      merged.pickupWindow = defaults.pickupWindow;
-    }
     const maxAllowed = getFurthestValidStep(merged);
     const clampedStep = Math.min(
       Math.max(1, parsed.step),

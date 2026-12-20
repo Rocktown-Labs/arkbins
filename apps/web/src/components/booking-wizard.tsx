@@ -115,7 +115,11 @@ export const BookingWizard = ({
   const [errors, setErrors] = useState<FieldErrors>({});
   // Ticks every minute so same-day windows and the calendar roll over in an open tab.
   const [now, setNow] = useState(() => new Date());
-  const [timingNotice, setTimingNotice] = useState("");
+  const [timingNotice, setTimingNotice] = useState<{
+    text: string;
+    deliveryDate: string;
+    deliveryWindow: string;
+  } | null>(null);
   useEffect(() => {
     const timer = window.setInterval(() => setNow(new Date()), 60_000);
     return () => window.clearInterval(timer);
@@ -131,12 +135,23 @@ export const BookingWizard = ({
   );
   if (timingPatch) {
     setValues((prev) => ({ ...prev, ...timingPatch }));
-    setTimingNotice(
-      timingPatch.deliveryDate === values.deliveryDate
-        ? `Delivery window moved to ${timingPatch.deliveryWindow}, the next one still open today.`
-        : `Your earlier delivery date has passed, so we moved it to ${formatReadableDate(timingPatch.deliveryDate)}.`
+    setErrors((prev) =>
+      prev.deliveryDate || prev.deliveryWindow
+        ? { ...prev, deliveryDate: undefined, deliveryWindow: undefined }
+        : prev
     );
+    setTimingNotice({
+      ...timingPatch,
+      text:
+        timingPatch.deliveryDate === values.deliveryDate
+          ? `Delivery window moved to ${timingPatch.deliveryWindow}, the next one still open today.`
+          : `Your earlier delivery date is no longer available, so we moved it to ${formatReadableDate(timingPatch.deliveryDate)}.`,
+    });
   }
+  // The note explains an automatic move; it disappears once the customer picks something else.
+  const showTimingNotice =
+    timingNotice?.deliveryDate === values.deliveryDate &&
+    timingNotice.deliveryWindow === values.deliveryWindow;
   const deliveryWindowOptions = getAvailableDeliveryWindows(
     values.deliveryDate,
     now
@@ -595,8 +610,8 @@ export const BookingWizard = ({
                     {errors.deliveryDate}
                   </p>
                 )}
-                {timingNotice && (
-                  <output className="field-hint">{timingNotice}</output>
+                {showTimingNotice && (
+                  <output className="field-hint">{timingNotice?.text}</output>
                 )}
 
                 <div className="field-grid-2" style={{ marginTop: 18 }}>

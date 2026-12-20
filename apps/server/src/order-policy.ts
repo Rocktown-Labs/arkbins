@@ -172,20 +172,42 @@ const next = { booked: "delivered", delivered: "picked_up" } as const;
 export const advanceFrom = (status: OrderStatus) =>
   status in next ? next[status as keyof typeof next] : undefined;
 
+const ARKANSAS_TIME_ZONE = "America/Chicago";
+
 // The fleet runs on Arkansas time; a UTC date would reject same-day bookings after ~6pm.
 export const today = (now = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(now);
+  new Intl.DateTimeFormat("en-CA", { timeZone: ARKANSAS_TIME_ZONE }).format(
+    now
+  );
+
+const arkansasClock = new Intl.DateTimeFormat("en-US", {
+  timeZone: ARKANSAS_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 
 const arkansasMinutes = (now: Date) => {
-  const parts = new Intl.DateTimeFormat("en-US", {
-    timeZone: "America/Chicago",
-    hour: "2-digit",
-    minute: "2-digit",
-    hourCycle: "h23",
-  }).formatToParts(now);
-  const part = (type: "hour" | "minute") =>
-    Number(parts.find((p) => p.type === type)?.value ?? 0);
+  const parts = arkansasClock.formatToParts(now);
+  const part = (type: "hour" | "minute") => {
+    const value = Number(parts.find((p) => p.type === type)?.value);
+    if (!Number.isInteger(value)) {
+      throw new TypeError(
+        `Cannot read the Arkansas ${type} for ${now.toISOString()}`
+      );
+    }
+    return value;
+  };
   return part("hour") * 60 + part("minute");
+};
+
+// Window codes are "HH-HH" in 24-hour time; anything else must fail loudly, not book.
+const windowStartMinutes = (window: (typeof windows)[number]) => {
+  const match = /^(?<start>\d{2})-\d{2}$/u.exec(window);
+  if (!match) {
+    throw new Error(`Unexpected delivery window code: ${window}`);
+  }
+  return Number(match.groups?.start) * 60;
 };
 
 /**
@@ -203,7 +225,7 @@ export const bookingTimeError = (
   }
   if (
     startDate === current &&
-    Number(window.slice(0, 2)) * 60 <= arkansasMinutes(now)
+    windowStartMinutes(window) <= arkansasMinutes(now)
   ) {
     return "That delivery window has already started. Choose a later window or day.";
   }

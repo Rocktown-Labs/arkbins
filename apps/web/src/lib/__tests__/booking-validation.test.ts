@@ -244,6 +244,16 @@ describe("multi-step booking validation", () => {
       deliveryDate: "2026-12-20",
       deliveryWindow: "2:00 PM – 4:00 PM",
     });
+    // Beyond the 180-day booking horizon: back to the default date.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2027-12-01", deliveryWindow: DELIVERY_WINDOWS[0] },
+        at1201
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-21",
+      deliveryWindow: DELIVERY_WINDOWS[0],
+    });
     // Still valid: nothing to change.
     expect(
       reconcileDeliveryTiming(
