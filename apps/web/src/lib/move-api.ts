@@ -62,6 +62,16 @@ export const parseBinCodes = (raw: string) => {
   return codes;
 };
 
+// A camera scan adds its sticker code to the typed list once; anything that is not a sticker
+// QR (a website, a shop barcode) leaves the list as it was.
+export const addScannedCode = (draft: string, scanned: string) => {
+  const [code] = parseBinCodes(scanned);
+  if (!code || parseBinCodes(draft).includes(code)) {
+    return draft;
+  }
+  return draft.trim() ? `${draft.trim()}, ${code}` : code;
+};
+
 export const packedCount = (bins: Bin[]) =>
   bins.filter((bin) => bin.status === "packed" || bin.status === "unpacked")
     .length;

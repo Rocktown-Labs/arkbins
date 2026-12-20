@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import type { Bin } from "../../../../server/src/moves";
 import {
+  addScannedCode,
   binCodeFromPath,
   clearInviteToken,
   groupBinsByRoom,
@@ -132,5 +133,16 @@ describe("invite token handoff", () => {
     expect(peekInviteToken(broken)).toBe("");
     expect(() => clearInviteToken(broken)).not.toThrow();
     expect(peekInviteToken(safeStorage(null))).toBe("");
+  });
+});
+
+describe("addScannedCode", () => {
+  it("appends a scanned sticker once and ignores other QR codes", () => {
+    let draft = addScannedCode("", "https://arkbins.com/q/BIN-004?src=sticker");
+    expect(draft).toBe("BIN-004");
+    draft = addScannedCode(draft, "https://arkbins.com/q/DON-02");
+    expect(draft).toBe("BIN-004, DON-02");
+    expect(addScannedCode(draft, "https://arkbins.com/q/bin-4")).toBe(draft);
+    expect(addScannedCode(draft, "https://example.com/menu")).toBe(draft);
   });
 });

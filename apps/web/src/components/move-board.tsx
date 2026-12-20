@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 
 import type { Bin, Helper, Move, MoveSummary } from "../../../server/src/moves";
 import {
+  addScannedCode,
   binStatusLabel,
   groupBinsByRoom,
   nextBinStatus,
@@ -15,6 +16,7 @@ import {
   safeStorage,
   saveInviteToken,
 } from "../lib/move-api";
+import { QrCameraScanner } from "./QrCameraScanner";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
 
@@ -78,6 +80,7 @@ const AddBins = ({
   const [draft, setDraft] = useState("");
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
+  const [scanning, setScanning] = useState(false);
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     const codes = parseBinCodes(draft);
@@ -118,6 +121,20 @@ const AddBins = ({
       <button className="btn btn-primary" disabled={busy} type="submit">
         Add bins
       </button>
+      <button type="button" onClick={() => setScanning((on) => !on)}>
+        {scanning ? "Done scanning" : "Scan stickers with camera"}
+      </button>
+      {scanning && (
+        <QrCameraScanner
+          autoStart
+          compact
+          cooldownMs={800}
+          subtitle="Each sticker you scan is added to the list above."
+          title="Scan bin stickers"
+          onClose={() => setScanning(false)}
+          onScan={(raw) => setDraft((prev) => addScannedCode(prev, raw))}
+        />
+      )}
       {note && <output>{note}</output>}
     </form>
   );
