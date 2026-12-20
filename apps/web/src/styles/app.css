@@ -186,25 +186,11 @@ select:focus-visible {
   color: var(--ozark-cream);
 }
 
-/* The lockup image (mark + ARKBINS) keeps its proportions in the header. */
-.nav-inner .brand-lockup img.brand-logo-img {
-  height: 36px;
-  width: auto;
-  border-radius: 6px;
-}
-
-.hero-logo {
-  display: block;
-  height: 64px;
-  width: auto;
-  margin-bottom: 20px;
-  border-radius: 8px;
-}
-
-@media (max-width: 600px) {
-  .nav-inner .brand-lockup img.brand-logo-img {
-    height: 28px;
-  }
+/* Both tote marks share one box so the wordmark never moves. */
+.nav-inner .brand-lockup img {
+  width: 45px;
+  height: 32px;
+  object-fit: contain;
 }
 
 /* The links can land on the photo or the cream panel, so give them a
