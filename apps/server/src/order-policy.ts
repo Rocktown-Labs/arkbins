@@ -175,10 +175,10 @@ export const advanceFrom = (status: OrderStatus) =>
 const ARKANSAS_TIME_ZONE = "America/Chicago";
 
 // The fleet runs on Arkansas time; a UTC date would reject same-day bookings after ~6pm.
-export const today = (now = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: ARKANSAS_TIME_ZONE }).format(
-    now
-  );
+const arkansasDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: ARKANSAS_TIME_ZONE,
+});
+export const today = (now = new Date()) => arkansasDate.format(now);
 
 const arkansasClock = new Intl.DateTimeFormat("en-US", {
   timeZone: ARKANSAS_TIME_ZONE,
@@ -203,11 +203,12 @@ const arkansasMinutes = (now: Date) => {
 
 // Window codes are "HH-HH" in 24-hour time; anything else must fail loudly, not book.
 const windowStartMinutes = (window: (typeof windows)[number]) => {
-  const match = /^(?<start>\d{2})-\d{2}$/u.exec(window);
-  if (!match) {
+  const match = /^(?<start>[01]\d|2[0-3])-(?:[01]\d|2[0-4])$/u.exec(window);
+  const start = match?.groups?.start;
+  if (start === undefined) {
     throw new Error(`Unexpected delivery window code: ${window}`);
   }
-  return Number(match.groups?.start) * 60;
+  return Number(start) * 60;
 };
 
 /**

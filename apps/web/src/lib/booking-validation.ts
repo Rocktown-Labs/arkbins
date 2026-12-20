@@ -12,24 +12,16 @@ export const DELIVERY_WINDOWS = [
 
 export type DeliveryWindow = (typeof DELIVERY_WINDOWS)[number];
 
-/** Server `deliveryWindow` codes, index-aligned with DELIVERY_WINDOWS. */
-export const DELIVERY_WINDOW_CODES = [
-  "08-10",
-  "10-12",
-  "12-14",
-  "14-16",
-  "16-18",
-] as const;
-
-export type DeliveryWindowCode = (typeof DELIVERY_WINDOW_CODES)[number];
-
+/** Server `deliveryWindow` code ("HH-HH", 24-hour) for each customer label. */
 const WINDOW_CODE_BY_LABEL = {
   "8:00 AM – 10:00 AM": "08-10",
   "10:00 AM – 12:00 PM": "10-12",
   "12:00 PM – 2:00 PM": "12-14",
   "2:00 PM – 4:00 PM": "14-16",
   "4:00 PM – 6:00 PM": "16-18",
-} as const satisfies Record<DeliveryWindow, DeliveryWindowCode>;
+} as const satisfies Record<DeliveryWindow, `${number}-${number}`>;
+
+export type DeliveryWindowCode = (typeof WINDOW_CODE_BY_LABEL)[DeliveryWindow];
 
 export const deliveryWindowCode = (
   window: DeliveryWindow

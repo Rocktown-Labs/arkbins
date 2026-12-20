@@ -37,6 +37,7 @@ import {
 import type { PackageKey, RentalWeeks } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
+import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookingReviewStep } from "./booking-review-step";
 import { RentalCalendar } from "./rental-calendar";
@@ -114,16 +115,8 @@ export const BookingWizard = ({
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   // Ticks every minute so same-day windows and the calendar roll over in an open tab.
-  const [now, setNow] = useState(() => new Date());
-  const [timingNotice, setTimingNotice] = useState<{
-    text: string;
-    deliveryDate: string;
-    deliveryWindow: string;
-  } | null>(null);
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(new Date()), 60_000);
-    return () => window.clearInterval(timer);
-  }, []);
+  const now = useNow();
+  const [timingNotice, setTimingNotice] = useState("");
   // Adjusting state during render (not in an effect) is React's pattern for
   // state that must follow other state: an elapsed date or window moves on.
   const timingPatch = reconcileDeliveryTiming(
@@ -140,18 +133,12 @@ export const BookingWizard = ({
         ? { ...prev, deliveryDate: undefined, deliveryWindow: undefined }
         : prev
     );
-    setTimingNotice({
-      ...timingPatch,
-      text:
-        timingPatch.deliveryDate === values.deliveryDate
-          ? `Delivery window moved to ${timingPatch.deliveryWindow}, the next one still open today.`
-          : `Your earlier delivery date is no longer available, so we moved it to ${formatReadableDate(timingPatch.deliveryDate)}.`,
-    });
+    setTimingNotice(
+      timingPatch.deliveryDate === values.deliveryDate
+        ? `Delivery window moved to ${timingPatch.deliveryWindow}, the next one still open today.`
+        : `Your delivery date is no longer available, so we moved it to ${formatReadableDate(timingPatch.deliveryDate)}.`
+    );
   }
-  // The note explains an automatic move; it disappears once the customer picks something else.
-  const showTimingNotice =
-    timingNotice?.deliveryDate === values.deliveryDate &&
-    timingNotice.deliveryWindow === values.deliveryWindow;
   const deliveryWindowOptions = getAvailableDeliveryWindows(
     values.deliveryDate,
     now
@@ -287,6 +274,10 @@ export const BookingWizard = ({
     field: K,
     value: BookingFormValues[K]
   ) => {
+    // The timing note explains an automatic move; a customer's own pick replaces it.
+    if (field === "deliveryDate" || field === "deliveryWindow") {
+      setTimingNotice("");
+    }
     setValues((prev) => {
       const next = { ...prev, [field]: value };
       if (field === "donationBins") {
@@ -303,6 +294,9 @@ export const BookingWizard = ({
   };
 
   const updateFields = (patch: Partial<BookingFormValues>) => {
+    if ("deliveryDate" in patch || "deliveryWindow" in patch) {
+      setTimingNotice("");
+    }
     setValues((prev) => ({ ...prev, ...patch }));
     setErrors((prev) => {
       const next = { ...prev };
@@ -610,8 +604,8 @@ export const BookingWizard = ({
                     {errors.deliveryDate}
                   </p>
                 )}
-                {showTimingNotice && (
-                  <output className="field-hint">{timingNotice?.text}</output>
+                {timingNotice && (
+                  <output className="field-hint">{timingNotice}</output>
                 )}
 
                 <div className="field-grid-2" style={{ marginTop: 18 }}>
