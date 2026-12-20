@@ -194,7 +194,7 @@ describe("unauthenticated guest checkout", () => {
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({
       error: expect.stringContaining(
-        "can't calculate tax for this delivery address"
+        "can't calculate tax for this delivery city"
       ),
     });
     expect(await capacity()).toBe(before);
@@ -241,7 +241,16 @@ describe("unauthenticated guest checkout", () => {
         ORIGIN,
         STRIPE_SECRET_KEY: STRIPE_KEY,
       },
-      input: booking({ email: "Guest.Renter@Gmail.com" }),
+      input: booking({
+        email: "Guest.Renter@Gmail.com",
+        extras: {
+          stacks: 0,
+          dollies: 1,
+          blankets: 0,
+          donations: 1,
+          travel: false,
+        },
+      }),
       stripe: {
         checkout: {
           sessions: {
@@ -249,7 +258,7 @@ describe("unauthenticated guest checkout", () => {
               expect(params.mode).toBe("payment");
               expect(params.line_items).toEqual([
                 expect.objectContaining({
-                  price_data: expect.objectContaining({ unit_amount: 22_139 }),
+                  price_data: expect.objectContaining({ unit_amount: 23_808 }),
                 }),
               ]);
               expect(params.customer_email).toBe("guest.renter@gmail.com");
@@ -289,7 +298,7 @@ describe("unauthenticated guest checkout", () => {
       status: "pending",
       kit: "2br",
       weeks: 2,
-      amountCents: 22_139,
+      amountCents: 23_808,
     });
   });
 
@@ -637,6 +646,32 @@ const mockStripe = (id: string) =>
   }) as unknown as Stripe;
 
 describe("checkout expiry, payment guards, and retries", () => {
+  test("does not reopen a legacy session without calculated tax", async () => {
+    const options = {
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      idempotencyKey: "legacy-tax-checkout",
+      input: booking({
+        email: "legacy-tax@example.invalid",
+        startDate: future(45),
+      }),
+      stripe: mockStripe("cs_test_legacy_tax"),
+    };
+    const created = await createPendingCheckout(options);
+    expect(created.ok).toBe(true);
+    await db
+      .prepare(
+        "UPDATE pending_orders SET tax_rate_bps=NULL, tax_cents=NULL, total_cents=NULL WHERE idempotency_key=?"
+      )
+      .bind(options.idempotencyKey)
+      .run();
+    expect(await createPendingCheckout(options)).toMatchObject({
+      ok: false,
+      status: 422,
+      body: { error: expect.stringContaining("checkout can't be reopened") },
+    });
+  });
+
   test("a confirmed expiry or an abandoned session setup allows rebooking", async () => {
     const created = await createPendingCheckout({
       db,
