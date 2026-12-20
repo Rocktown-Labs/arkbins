@@ -26,6 +26,7 @@ import {
   ADDON_PRICING,
   MOVE_PACKAGES,
   PACKAGE_ORDER,
+  REFUNDABLE_DEPOSIT,
   RENTAL_WEEKS_OPTIONS,
   formatPackagePickerMeta,
 } from "../lib/bundles";
@@ -33,6 +34,7 @@ import type { PackageKey, RentalWeeks } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
+import { BookingReviewStep } from "./booking-review-step";
 import { RentalCalendar } from "./RentalCalendar";
 import { authClient } from "./rentals";
 import { TurnstileWidget } from "./turnstile-widget";
@@ -1015,166 +1017,28 @@ export const BookingWizard = ({
                     <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
                     <circle cx="7" cy="7" r="1.5" />
                   </svg>
-                  <span>Confirm the final amount on Stripe Checkout.</span>
+                  <span>Confirm the final amount at checkout.</span>
                 </div>
               </div>
             )}
 
             {step === 5 && (
-              <div className="wizard-body">
-                <div className="review-recap">
-                  <div>
-                    <span>Selected package</span>
-                    <strong>
-                      {activePkg.name} · {totalBins} bins, {totalDollies}{" "}
-                      {totalDollies === 1 ? "dolly" : "dollies"}
-                      {totalDonationBins > 0
-                        ? `, ${totalDonationBins} red donation ${totalDonationBins === 1 ? "bin" : "bins"}`
-                        : ""}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Drop-off date</span>
-                    <strong>
-                      {formatReadableDate(values.deliveryDate)} ·{" "}
-                      {values.deliveryWindow}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Pickup date ({values.weeks} weeks)</span>
-                    <strong>
-                      {formatReadableDate(pickupDate)} · {values.pickupWindow}
-                    </strong>
-                  </div>
-                  <div>
-                    <span>Checkout amount</span>
-                    <strong>{due}</strong>
-                  </div>
-                  <div>
-                    <span>Refundable deposit</span>
-                    <strong>$0.00 (no separate refundable deposit)</strong>
-                  </div>
-                  <div>
-                    <span>Delivery address</span>
-                    <strong>
-                      {formatFullAddressLine({
-                        street: values.deliveryStreet,
-                        unit: values.deliveryUnit,
-                        city: values.deliveryCity,
-                        zip: values.deliveryZip,
-                      })}
-                    </strong>
-                  </div>
-                  {!values.samePickupAddress && (
-                    <div>
-                      <span>Pickup address</span>
-                      <strong>
-                        {formatFullAddressLine({
-                          street: values.pickupStreet,
-                          unit: values.pickupUnit,
-                          city: values.pickupCity,
-                          zip: values.pickupZip,
-                        })}
-                      </strong>
-                    </div>
-                  )}
-                  <div>
-                    <span>Contact</span>
-                    <strong>
-                      {sanitizeName(values.fullName)} ·{" "}
-                      {formatUsPhone(values.phone)} ·{" "}
-                      {sanitizeEmail(values.email)}
-                    </strong>
-                  </div>
-                </div>
-
-                <div
-                  className="agreement-box"
-
-                  aria-label="ArkBins Rental Agreement"
-                >
-                  <strong>ArkBins Arkansas Rental Agreement</strong>
-                  <p>
-                    1. <strong>Two-Week Rental &amp; Extensions:</strong> Your
-                    package includes a 14-day rental period with statewide
-                    delivery and pickup (subject to route availability). Extra
-                    weeks are $49.99 each.
-                  </p>
-                  <p>
-                    2. <strong>Payment, Deposits &amp; Cancellations:</strong>{" "}
-                    Full payment is due at checkout ($0 refundable security
-                    deposit). Because we hold bin inventory and schedule a truck
-                    for your date, confirmed bookings are non-refundable.
-                    Rescheduling is free with at least 48 hours&apos; notice,
-                    subject to availability.
-                  </p>
-                  <p>
-                    3. <strong>Equipment Care:</strong> Normal moving scuffs are
-                    expected and never billed. Lost, unreturned, or destroyed
-                    bins ($25 each), dollies ($40 each), or moving blankets ($15
-                    each) are billed only if missing or damaged beyond normal
-                    wear after pickup.
-                  </p>
-                </div>
-
-                <label className="checkbox-row" style={{ marginBottom: 14 }}>
-                  <input
-                    id="accept-policy"
-                    type="checkbox"
-                    checked={values.acceptedPolicy}
-                    onChange={(e) =>
-                      updateField("acceptedPolicy", e.target.checked)
-                    }
-                  />
-                  <span>
-                    I agree to the{" "}
-                    <Link to="/terms" className="auth-inline-link">
-                      Terms of Service
-                    </Link>
-                    ,{" "}
-                    <Link to="/privacy" className="auth-inline-link">
-                      Privacy Policy
-                    </Link>
-                    , and non-refundable booking policy.{" "}
-                    <span className="req-star" aria-hidden="true">
-                      *
-                    </span>
-                  </span>
-                </label>
-                {errors.acceptedPolicy && (
-                  <p className="field-error" style={{ marginBottom: 12 }}>
-                    {errors.acceptedPolicy}
-                  </p>
-                )}
-
-                <div className="field-group">
-                  <label htmlFor="e-signature">
-                    Type your full name to sign{" "}
-                    <span className="req-star" aria-hidden="true">
-                      *
-                    </span>
-                  </label>
-                  <input
-                    id="e-signature"
-                    type="text"
-                    required
-                    placeholder={sanitizeName(values.fullName) || "Alex Carter"}
-                    aria-invalid={Boolean(errors.eSignature)}
-                    value={values.eSignature}
-                    onChange={(e) => updateField("eSignature", e.target.value)}
-                    onBlur={() =>
-                      updateField("eSignature", sanitizeName(values.eSignature))
-                    }
-                  />
-                  {errors.eSignature && (
-                    <p className="field-error">{errors.eSignature}</p>
-                  )}
-                  <span className="field-hint">
-                    Next you will complete payment on Stripe Checkout. No
-                    password needed.
-                  </span>
-                </div>
-              </div>
+              <BookingReviewStep
+                values={values}
+                pickupDate={pickupDate}
+                deposit={REFUNDABLE_DEPOSIT}
+                errors={errors}
+                onAcceptChange={(accepted) =>
+                  updateField("acceptedPolicy", accepted)
+                }
+                onSignatureChange={(signature) =>
+                  updateField("eSignature", signature)
+                }
+                onEditStep={(target) => {
+                  handleStepJump(target);
+                  scrollToStepTop();
+                }}
+              />
             )}
 
             <div className="wizard-nav-row">
@@ -1211,7 +1075,7 @@ export const BookingWizard = ({
                   disabled={busy}
                   className="btn btn-primary btn-lg"
                 >
-                  Continue to Stripe →
+                  Continue to checkout →
                 </button>
               )}
             </div>
@@ -1264,10 +1128,12 @@ export const BookingWizard = ({
             </strong>
           </div>
 
-          <div className="summary-line">
-            <span>Refundable deposit</span>
-            <strong>$0.00</strong>
-          </div>
+          {REFUNDABLE_DEPOSIT > 0 && (
+            <div className="summary-line">
+              <span>Refundable deposit</span>
+              <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
+            </div>
+          )}
 
           <div className="summary-total">
             <span>Due today</span>
@@ -1278,18 +1144,20 @@ export const BookingWizard = ({
             Estimated total. Confirm the final amount at checkout.
           </p>
 
-          <div className="summary-schedule">
-            <div>
-              <span>Drop-off</span>
-              <strong>{formatReadableDate(values.deliveryDate)}</strong>
+          {step < 5 && (
+            <div className="summary-schedule">
+              <div>
+                <span>Drop-off</span>
+                <strong>{formatReadableDate(values.deliveryDate)}</strong>
+              </div>
+              <div>
+                <span>Pickup</span>
+                <strong>{formatReadableDate(pickupDate)}</strong>
+              </div>
             </div>
-            <div>
-              <span>Pickup</span>
-              <strong>{formatReadableDate(pickupDate)}</strong>
-            </div>
-          </div>
+          )}
 
-          {values.deliveryStreet && values.deliveryCity && (
+          {step < 5 && values.deliveryStreet && values.deliveryCity && (
             <div className="summary-address-mini">
               <span>Deliver to</span>
               <strong>
@@ -1389,7 +1257,7 @@ export const BookingWizard = ({
                 disabled={busy}
                 className="btn btn-primary"
               >
-                Continue to Stripe →
+                Continue to checkout →
               </button>
             )}
           </div>

@@ -96,6 +96,9 @@ export const PACKAGE_ORDER: PackageKey[] = [
 
 export const RENTAL_WEEKS_OPTIONS: RentalWeeks[] = [2, 3, 4];
 
+/** Separate refundable security deposit. Deposit rows render only when this is above zero. */
+export const REFUNDABLE_DEPOSIT = 0;
+
 export const ADDON_PRICING = {
   extraWeek: 49.99,
   extraTenBins: 49.99,
