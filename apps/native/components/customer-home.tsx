@@ -26,6 +26,8 @@ const windows: readonly Order["deliveryWindow"][] = [
   "14-16",
   "16-18",
 ];
+const CATALOG_ERROR =
+  "Cannot load kits. Check your connection and reopen the app.";
 // The API's default page size; it allows up to 100.
 const ORDER_PAGE = 50;
 const weekOptions: readonly Order["weeks"][] = [1, 2, 3];
@@ -364,16 +366,12 @@ export const CustomerHome = () => {
       try {
         const response = await api.catalog.$get();
         if (response.status !== 200) {
-          setCatalogError(
-            "Cannot load kits. Check your connection and reopen the app."
-          );
+          setCatalogError(CATALOG_ERROR);
           return;
         }
         setCatalog(await response.json());
       } catch {
-        setCatalogError(
-          "Cannot load kits. Check your connection and reopen the app."
-        );
+        setCatalogError(CATALOG_ERROR);
       }
     };
     loadCatalog();
