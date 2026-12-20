@@ -1172,6 +1172,7 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
     includeDonationBin: order.donationTotes > 0,
   };
   const open = async () => {
+    setSaving(true);
     setError("");
     try {
       const r = await fetch(url, { credentials: "include" });
@@ -1195,6 +1196,7 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
     } catch {
       setError("Could not load your rooms. Try again.");
     }
+    setSaving(false);
   };
   const save = async (next: OrderMoveWorkspace) => {
     setSaving(true);
@@ -1222,22 +1224,45 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
     <section>
       {error && <p role="alert">{error}</p>}
       {!workspace && (
-        <button className="btn btn-primary" type="button" onClick={open}>
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={saving}
+          onClick={open}
+        >
           Set up or view my move
         </button>
       )}
       {workspace && editing && (
-        <fieldset disabled={saving}>
-          <MoveSetupWizard
-            order={display}
-            workspace={workspace}
-            onComplete={save}
-            onSkip={() => setWorkspace(undefined)}
-            onCopyInvite={() => {
-              /* empty */
-            }}
-          />
-        </fieldset>
+        <dialog
+          aria-label="Set up your move"
+          className="move-dialog"
+          ref={(el) => {
+            if (el && !el.open) {
+              el.showModal();
+            }
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!saving) {
+              setWorkspace(undefined);
+              setError("");
+            }
+          }}
+        >
+          <fieldset className="move-setup-viewport" disabled={saving}>
+            {error && <p role="alert">{error}</p>}
+            <MoveSetupWizard
+              order={display}
+              workspace={workspace}
+              onComplete={save}
+              onSkip={() => {
+                setWorkspace(undefined);
+                setError("");
+              }}
+            />
+          </fieldset>
+        </dialog>
       )}
       {workspace && !editing && (
         <div>

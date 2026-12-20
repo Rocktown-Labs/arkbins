@@ -18,7 +18,6 @@ interface MoveSetupWizardProps {
   workspace: OrderMoveWorkspace;
   onComplete: (next: OrderMoveWorkspace) => void;
   onSkip: () => void;
-  onCopyInvite: () => void;
 }
 
 const QUICK_HELPER_SUGGESTIONS: {
@@ -77,7 +76,7 @@ export const MoveSetupWizard = ({
     if (step === 2) {
       sheetTopRef.current?.focus();
     }
-    window.scrollTo({ top: 0, behavior: "instant" as ScrollBehavior });
+
     sheetTopRef.current?.scrollIntoView({
       block: "start",
       behavior: "instant" as ScrollBehavior,
@@ -214,6 +213,7 @@ export const MoveSetupWizard = ({
   return (
     <section
       ref={sheetTopRef}
+      tabIndex={-1}
       className="move-setup-isolated"
       aria-label="Set up your move"
     >
