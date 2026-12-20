@@ -1025,6 +1025,14 @@ export const BookingWizard = ({
             {step === 5 && (
               <BookingReviewStep
                 values={values}
+                orderLabel={`${activePkg.name} · ${totalBins} bins, ${totalDollies} ${
+                  totalDollies === 1 ? "dolly" : "dollies"
+                }${
+                  totalDonationBins > 0
+                    ? `, ${totalDonationBins} red donation ${totalDonationBins === 1 ? "bin" : "bins"}`
+                    : ""
+                }`}
+                due={due}
                 pickupDate={pickupDate}
                 deposit={REFUNDABLE_DEPOSIT}
                 errors={errors}
@@ -1218,13 +1226,21 @@ export const BookingWizard = ({
                   {taxKnown ? formatCurrency(tax) : "At confirmation"}
                 </strong>
               </div>
-              <div className="summary-line">
-                <span>Drop-off → Pickup</span>
-                <strong>
-                  {formatReadableDate(values.deliveryDate)} →{" "}
-                  {formatReadableDate(pickupDate)}
-                </strong>
-              </div>
+              {REFUNDABLE_DEPOSIT > 0 && (
+                <div className="summary-line">
+                  <span>Refundable deposit</span>
+                  <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
+                </div>
+              )}
+              {step < 5 && (
+                <div className="summary-line">
+                  <span>Drop-off → Pickup</span>
+                  <strong>
+                    {formatReadableDate(values.deliveryDate)} →{" "}
+                    {formatReadableDate(pickupDate)}
+                  </strong>
+                </div>
+              )}
             </div>
           )}
           <div className="mobile-book-summary-bar">

@@ -96,7 +96,11 @@ export const PACKAGE_ORDER: PackageKey[] = [
 
 export const RENTAL_WEEKS_OPTIONS: RentalWeeks[] = [2, 3, 4];
 
-/** Separate refundable security deposit. Deposit rows render only when this is above zero. */
+/**
+ * Separate refundable security deposit shown in the booking review. Deposit
+ * rows and copy render only when this is above zero. It is display-only:
+ * a nonzero value must also be added to checkout pricing and the server.
+ */
 export const REFUNDABLE_DEPOSIT = 0;
 
 export const ADDON_PRICING = {
