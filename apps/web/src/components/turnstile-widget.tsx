@@ -116,6 +116,7 @@ export const TurnstileWidget = ({
       "error-callback": () => onToken(""),
     });
     return () => {
+      onToken("");
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = "";

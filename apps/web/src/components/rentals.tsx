@@ -474,7 +474,6 @@ export const Booking = () => {
       deliveryAddress: field("address"),
       pickupAddress: field("pickup") || undefined,
       notes: field("notes") || undefined,
-      ...(turnstileToken ? { "cf-turnstile-response": turnstileToken } : {}),
     };
     const fingerprint = JSON.stringify(json);
     const previous = bookingKey.current;

@@ -129,6 +129,7 @@ const sendWithResend = async (
   const from = emailFromAddress(env);
   const response = await fetch(RESEND_ENDPOINT, {
     method: "POST",
+    signal: AbortSignal.timeout(5000),
     headers: {
       Authorization: `Bearer ${apiKey}`,
       "Content-Type": "application/json",
@@ -185,6 +186,7 @@ const sendWithCloudflareRest = async (
     `https://api.cloudflare.com/client/v4/accounts/${accountId}/email/sending/send`,
     {
       method: "POST",
+      signal: AbortSignal.timeout(5000),
       headers: {
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
@@ -223,12 +225,21 @@ export const sendEmail = (
     return Promise.resolve(logFallback(message, reason));
   }
   if (provider === "resend") {
-    return sendWithResend(env, message);
+    return sendWithResend(env, message).catch(() => ({
+      delivered: false,
+      provider,
+    }));
   }
   if (cloudflareBindingReady(env)) {
-    return sendWithCloudflareBinding(env, message);
+    return sendWithCloudflareBinding(env, message).catch(() => ({
+      delivered: false,
+      provider,
+    }));
   }
-  return sendWithCloudflareRest(env, message);
+  return sendWithCloudflareRest(env, message).catch(() => ({
+    delivered: false,
+    provider,
+  }));
 };
 
 const sendRendered = (env: EmailEnv, rendered: RenderedEmail) =>

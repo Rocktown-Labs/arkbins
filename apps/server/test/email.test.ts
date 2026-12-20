@@ -205,6 +205,16 @@ describe("pluggable email adapter", () => {
     });
   });
 
+  test("isolates provider outages from order fulfillment", async () => {
+    globalThis.fetch = (() =>
+      Promise.reject(new Error("offline"))) as typeof fetch;
+    expect(
+      await sendEmail(
+        { RESEND_API_KEY: "re_test" },
+        { to: "guest@example.com", subject: "Test", text: "Test" }
+      )
+    ).toEqual({ delivered: false, provider: "resend" });
+  });
   test("keeps PR #8 Resend env vars working without EMAIL_PROVIDER", async () => {
     globalThis.fetch = (() =>
       Promise.resolve(new Response("{}", { status: 200 }))) as typeof fetch;

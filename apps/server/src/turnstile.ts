@@ -99,7 +99,7 @@ export const verifyTurnstile = async (options: {
       };
     }
     const result = (await response.json()) as { success?: boolean };
-    if (!result.success) {
+    if (result.success !== true) {
       return {
         ok: false,
         status: 403,
@@ -110,8 +110,8 @@ export const verifyTurnstile = async (options: {
   } catch {
     return {
       ok: false,
-      status: 403,
-      body: { error: "Turnstile verification failed" },
+      status: 503,
+      body: { error: "Verification is unavailable" },
     };
   }
 };
