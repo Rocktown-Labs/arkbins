@@ -113,7 +113,14 @@ const MobileBottomNav = () => {
 
 const RootDocument = () => {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const interactive = !["/", "/terms", "/privacy"].includes(pathname);
+  const interactive = ![
+    "/",
+    "/terms",
+    "/privacy",
+    "/book",
+    "/book/success",
+    "/book/cancel",
+  ].includes(pathname);
   return (
     <html lang="en">
       <head>

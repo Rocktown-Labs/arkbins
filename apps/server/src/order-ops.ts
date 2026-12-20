@@ -106,8 +106,15 @@ export const UNAVAILABLE = {
   error: "Temporarily unavailable, retry",
   retryable: true,
 } as const;
-export const isUniqueViolation = (error: unknown) =>
-  error instanceof Error && /UNIQUE constraint failed/iu.test(error.message);
+export const isUniqueViolation = (error: unknown) => {
+  const messages = [
+    error instanceof Error ? error.message : "",
+    error instanceof Error && error.cause instanceof Error
+      ? error.cause.message
+      : "",
+  ];
+  return messages.some((message) => /UNIQUE constraint failed/iu.test(message));
+};
 
 // Bounded retry with jittered backoff for idempotent work only (reads, keyed creates, guarded updates).
 const RETRY_ATTEMPTS = 3;

@@ -3,7 +3,7 @@ import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
@@ -113,7 +113,7 @@ const Login = () => {
             type="email"
             name="email"
             pattern=".+@example[.]invalid"
-            placeholder="name@example.invalid"
+            placeholder="you@example.com"
             autoComplete="email"
           />
         </label>
@@ -133,6 +133,7 @@ const Login = () => {
       </form>
       {error && <p role="alert">{error}</p>}
       <button
+        className="btn-secondary"
         type="button"
         disabled={busy}
         onClick={() => {
@@ -209,33 +210,135 @@ const Login = () => {
     </>
   );
 };
-const CheckoutSuccess = () => (
-  <>
-    <h1>Payment received</h1>
-    <p>
-      Your rental is confirmed. Check your email for a sign-in link to open your
-      dashboard.
-    </p>
-    <p>
-      <a href="/dashboard">Go to dashboard</a> ·{" "}
-      <a href="/book">Book another rental</a>
-    </p>
-  </>
-);
-const CheckoutCancel = () => (
-  <>
-    <h1>Checkout cancelled</h1>
-    <p>No payment was taken. You can return to booking and try again.</p>
-    <p>
-      <a href="/book">Back to booking</a>
-    </p>
-  </>
-);
-const Booking = () => {
+const windowLabel = (value: string) =>
+  ({
+    "08-10": "8–10 AM",
+    "10-12": "10 AM–12 PM",
+    "12-14": "12–2 PM",
+    "14-16": "2–4 PM",
+    "16-18": "4–6 PM",
+  })[value] ?? value;
+
+export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
+  const [state, setState] = useState<
+    "loading" | "paid" | "pending" | "cancelled" | "expired" | "not_found"
+  >(sessionId ? "loading" : "not_found");
+  useEffect(() => {
+    if (!sessionId) {
+      return;
+    }
+    const load = async () => {
+      try {
+        const response = await fetch(
+          `${baseURL}/api/checkout/status?session_id=${encodeURIComponent(sessionId)}`
+        );
+        const body = (await response.json()) as { status?: string };
+        if (body.status === "paid") {
+          setState("paid");
+          return;
+        }
+        if (body.status === "pending") {
+          setState("pending");
+          return;
+        }
+        if (body.status === "cancelled" || body.status === "expired") {
+          setState(body.status);
+          return;
+        }
+        setState("not_found");
+      } catch {
+        setState("not_found");
+      }
+    };
+    void load();
+  }, [sessionId]);
+  if (state === "loading") {
+    return <p>Checking your payment…</p>;
+  }
+  if (state === "paid") {
+    return (
+      <>
+        <h1>Payment received</h1>
+        <p>
+          Your rental is confirmed. Check your email for a sign-in link to open
+          your dashboard.
+        </p>
+        <p>
+          <a href="/dashboard">Go to dashboard</a> ·{" "}
+          <a href="/book">Book another rental</a>
+        </p>
+      </>
+    );
+  }
+  if (state === "pending") {
+    return (
+      <>
+        <h1>Payment is still processing</h1>
+        <p>
+          Stripe has not confirmed this checkout yet. Refresh this page in a
+          moment, or return to booking if you cancelled payment.
+        </p>
+        <p>
+          <a href="/book">Back to booking</a>
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>Checkout not found</h1>
+      <p>
+        We could not match this return link to a paid ArkBins rental. Start a
+        new booking if you still need bins.
+      </p>
+      <p>
+        <a href="/book">Back to booking</a>
+      </p>
+    </>
+  );
+};
+export const CheckoutCancel = ({ orderId }: { orderId?: string }) => {
+  useEffect(() => {
+    if (!orderId) {
+      return;
+    }
+    void fetch(`${baseURL}/api/checkout/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId }),
+    });
+  }, [orderId]);
+  return (
+    <>
+      <h1>Checkout cancelled</h1>
+      <p>No payment was taken. You can return to booking and try again.</p>
+      <p>
+        <a href="/book">Back to booking</a>
+      </p>
+    </>
+  );
+};
+export const checkoutErrorText = (status: number, body: unknown) => {
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    typeof body.error === "string"
+  ) {
+    return body.error;
+  }
+  if (status === 503) {
+    return "Online checkout is temporarily unavailable. Please check back shortly.";
+  }
+  return message(status);
+};
+
+export const Booking = () => {
   const [catalog, setCatalog] = useState<Catalog>();
   const [kit, setKit] = useState<Order["kit"]>(() =>
-    kitFromBookingSearch(location.search)
+    kitFromBookingSearch(typeof window === "undefined" ? "" : location.search)
   );
+  const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
   const [date, setDate] = useState(() =>
@@ -316,11 +419,21 @@ const Booking = () => {
       pickupAddress: field("pickup") || undefined,
       notes: field("notes") || undefined,
     };
+    const fingerprint = JSON.stringify(json);
+    const previous = bookingKey.current;
+    const attempt =
+      previous && previous.fingerprint === fingerprint
+        ? previous
+        : { fingerprint, key: crypto.randomUUID() };
+    bookingKey.current = attempt;
     try {
       const response = await fetch(`${baseURL}/api/checkout`, {
         method: "POST",
         credentials: "include",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": attempt.key,
+        },
         body: JSON.stringify(json),
       });
       const body: unknown = await response.json().catch(() => null);
@@ -334,22 +447,8 @@ const Booking = () => {
         location.assign(body.checkoutUrl);
         return;
       }
-      if (response.status === 409) {
-        const reason =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof body.error === "string"
-            ? body.error
-            : message(409);
-        setError(reason);
-        setBusy(false);
-        return;
-      }
-      if (response.status === 503) {
-        setError(
-          "Checkout is saved, but card payments are not connected yet. ArkBins will confirm once Stripe is live."
-        );
+      if (response.status === 409 || response.status === 503) {
+        setError(checkoutErrorText(response.status, body));
         setBusy(false);
         return;
       }
@@ -415,19 +514,32 @@ const Booking = () => {
             Delivery window · Central time
             <select name="window">
               {catalog.windows.map((w) => (
-                <option key={w}>{w}</option>
+                <option key={w} value={w}>
+                  {windowLabel(w)}
+                </option>
               ))}
             </select>
           </label>
           {price && (
-            <p>
-              {free} totes available ·{" "}
-              {price.totalCents === null
-                ? `${money(price.subtotalCents)} + tax at confirmation`
-                : `${money(price.totalCents)} including tax`}
-              {price.totes > free &&
-                " · Choose a smaller kit or different dates."}
-            </p>
+            <div className="book-price-breakdown">
+              <p>{free} totes available</p>
+              <p>Kit subtotal · {money(price.subtotalCents)}</p>
+              <p>
+                Tax ·{" "}
+                {price.taxCents === null
+                  ? "calculated at confirmation"
+                  : money(price.taxCents)}
+              </p>
+              <p>
+                Total ·{" "}
+                {price.totalCents === null
+                  ? `${money(price.subtotalCents)} + tax`
+                  : money(price.totalCents)}
+              </p>
+              {price.totes > free && (
+                <p>Choose a smaller kit or different dates.</p>
+              )}
+            </div>
           )}
           <label>
             Email

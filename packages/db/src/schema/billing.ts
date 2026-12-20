@@ -11,30 +11,31 @@ import {
 import { user } from "./auth";
 
 // Postgres-portable billing tables for a later D1 → PlanetScale cutover.
-// Keep column types explicit: text ids, integer cents, timestamptz, booleans.
+// SQL column names match the D1 migrations exactly so a cutover stays consistent.
+// Better Auth subscription columns stay camelCase; pending_orders stay snake_case.
 
 export const subscription = pgTable(
   "subscription",
   {
     id: text("id").primaryKey(),
     plan: text("plan").notNull(),
-    referenceId: text("reference_id").notNull(),
-    stripeCustomerId: text("stripe_customer_id"),
-    stripeSubscriptionId: text("stripe_subscription_id"),
+    referenceId: text("referenceId").notNull(),
+    stripeCustomerId: text("stripeCustomerId"),
+    stripeSubscriptionId: text("stripeSubscriptionId"),
     status: text("status").notNull().default("incomplete"),
-    periodStart: timestamp("period_start", { withTimezone: true }),
-    periodEnd: timestamp("period_end", { withTimezone: true }),
-    cancelAtPeriodEnd: boolean("cancel_at_period_end").default(false),
-    cancelAt: timestamp("cancel_at", { withTimezone: true }),
-    canceledAt: timestamp("canceled_at", { withTimezone: true }),
-    endedAt: timestamp("ended_at", { withTimezone: true }),
+    periodStart: timestamp("periodStart", { withTimezone: true }),
+    periodEnd: timestamp("periodEnd", { withTimezone: true }),
+    cancelAtPeriodEnd: boolean("cancelAtPeriodEnd").default(false),
+    cancelAt: timestamp("cancelAt", { withTimezone: true }),
+    canceledAt: timestamp("canceledAt", { withTimezone: true }),
+    endedAt: timestamp("endedAt", { withTimezone: true }),
     seats: integer("seats"),
-    trialStart: timestamp("trial_start", { withTimezone: true }),
-    trialEnd: timestamp("trial_end", { withTimezone: true }),
-    billingInterval: text("billing_interval"),
-    stripeScheduleId: text("stripe_schedule_id"),
+    trialStart: timestamp("trialStart", { withTimezone: true }),
+    trialEnd: timestamp("trialEnd", { withTimezone: true }),
+    billingInterval: text("billingInterval"),
+    stripeScheduleId: text("stripeScheduleId"),
   },
-  (table) => [index("subscription_reference_id_idx").on(table.referenceId)]
+  (table) => [index("subscription_referenceId_idx").on(table.referenceId)]
 );
 
 export const pendingOrders = pgTable(
@@ -65,6 +66,10 @@ export const pendingOrders = pgTable(
     stripeCustomerId: text("stripe_customer_id"),
     userId: text("user_id").references(() => user.id),
     rentalOrderId: text("rental_order_id"),
+    checkoutUrl: text("checkout_url"),
+    idempotencyKey: text("idempotency_key"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    magicLinkSentAt: timestamp("magic_link_sent_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true })
       .defaultNow()
       .notNull(),
@@ -76,6 +81,7 @@ export const pendingOrders = pgTable(
     uniqueIndex("pending_orders_stripe_checkout_session_id_idx").on(
       table.stripeCheckoutSessionId
     ),
+    uniqueIndex("pending_orders_idempotency_key_idx").on(table.idempotencyKey),
     index("pending_orders_email_created_at_idx").on(
       table.email,
       table.createdAt
@@ -83,6 +89,10 @@ export const pendingOrders = pgTable(
     index("pending_orders_status_created_at_idx").on(
       table.status,
       table.createdAt
+    ),
+    index("pending_orders_status_expires_at_idx").on(
+      table.status,
+      table.expiresAt
     ),
   ]
 );

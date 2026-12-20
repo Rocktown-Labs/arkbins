@@ -114,6 +114,12 @@ select:focus-visible {
   outline-offset: 2px;
 }
 
+.btn-secondary {
+  background: transparent;
+  color: var(--ink);
+  border: 1px solid var(--border);
+}
+
 .btn-primary {
   background: var(--brand-primary);
   color: var(--brand-primary-ink);
@@ -1478,6 +1484,100 @@ select:focus-visible {
   display: grid;
   grid-template-columns: repeat(5, 1fr);
   gap: 8px;
+}
+
+.guest-wizard-stepper {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  list-style: none;
+  padding: 0;
+  margin: 0 0 20px;
+}
+
+.guest-wizard-stepper li {
+  min-width: 0;
+}
+
+.guest-wizard-stepper .wizard-step-btn {
+  width: 100%;
+}
+
+.required-mark {
+  color: #dc2626;
+  margin-left: 0.2rem;
+  font-weight: 700;
+}
+
+.field-error {
+  color: #b42318;
+  margin: 0;
+  font-size: 0.92rem;
+}
+
+.guest-step {
+  display: grid;
+  gap: 0.9rem;
+  padding: 1.1rem;
+  border: 1px solid var(--border);
+  border-radius: 1rem;
+  background: var(--surface);
+}
+
+.guest-step label {
+  display: block;
+}
+
+.guest-step label input,
+.guest-step label select {
+  display: block;
+  margin-top: 0.4rem;
+}
+
+.guest-package-grid {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.guest-step input,
+.guest-step select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid var(--border);
+  border-radius: 0.7rem;
+  font: inherit;
+  background: #fff;
+}
+
+.guest-package-grid {
+  border: 0;
+  padding: 0;
+  margin: 0;
+}
+
+.guest-package-card {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.7rem;
+  align-items: start;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--border);
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
+.guest-package-card span {
+  display: grid;
+  gap: 0.15rem;
+}
+
+.text-link {
+  background: none;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+  font: inherit;
 }
 
 .wizard-step-btn {
@@ -4203,7 +4303,11 @@ body.is-admin-body {
   }
 
   body {
-    padding-bottom: calc(68px + env(safe-area-inset-bottom));
+    padding-bottom: calc(120px + env(safe-area-inset-bottom));
+  }
+
+  body:not(.is-admin-body) main {
+    padding-bottom: calc(48px + env(safe-area-inset-bottom));
   }
 
   .stripe-checkout-bar {
@@ -8870,8 +8974,12 @@ body {
   .mobile-book-summary-dock {
     background: #fffdf8;
   }
-  .wizard-nav-row .btn-primary {
+  .book-layout .wizard-nav-row .btn-primary {
     display: none;
+  }
+
+  .guest-wizard .wizard-nav-row .btn-primary {
+    display: inline-flex;
   }
   .confirm-top {
     flex-direction: column;
@@ -10074,6 +10182,24 @@ html {
   border: 1px solid #859e94;
   border-radius: 1rem;
 }
+.rentals label {
+  display: grid;
+  gap: 0.35rem;
+}
+.rentals input,
+.rentals select {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #859e94;
+  border-radius: 0.7rem;
+  font: inherit;
+  background: #fff;
+}
+.book-price-breakdown {
+  display: grid;
+  gap: 0.25rem;
+}
 .rentals button {
   background: #103f36;
   color: white;
@@ -10084,6 +10210,10 @@ html {
   font-weight: 700;
   cursor: pointer;
   border: 1px solid #859e94;
+}
+.rentals button.btn-secondary {
+  background: transparent;
+  color: #103f36;
 }
 .rentals [role="alert"] {
   background: #ffe0cc;
