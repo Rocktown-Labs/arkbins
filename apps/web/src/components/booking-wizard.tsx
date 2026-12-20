@@ -294,9 +294,6 @@ export const BookingWizard = ({
   };
 
   const updateFields = (patch: Partial<BookingFormValues>) => {
-    if ("deliveryDate" in patch || "deliveryWindow" in patch) {
-      setTimingNotice("");
-    }
     setValues((prev) => ({ ...prev, ...patch }));
     setErrors((prev) => {
       const next = { ...prev };

@@ -424,7 +424,9 @@ const useDeliveryTiming = (windows: readonly string[]) => {
   const now = useNow();
   const minDate = getMinDeliveryDate(now);
   const maxDate = getMaxDeliveryDate(now);
-  const [storedDate, setStoredDate] = useState(() => getDefaultDeliveryDate());
+  const [storedDate, setStoredDate] = useState(() =>
+    getDefaultDeliveryDate(now)
+  );
   const date = storedDate;
   const [chosenWindow, setChosenWindow] = useState("");
   const [timingNotice, setTimingNotice] = useState("");
@@ -458,6 +460,12 @@ const useDeliveryTiming = (windows: readonly string[]) => {
         ]
           .filter(Boolean)
           .join(" ");
+  // An empty date is the only real error; automatic moves are just news.
+  const windowNoteTone =
+    openWindows.length === 0
+      ? ({ className: "field-error", role: "alert" } as const)
+      : ({ className: "field-hint", role: "status" } as const);
+  const windowNoteId = windowNote ? "book-window-note" : undefined;
   return {
     date,
     setDate,
@@ -467,6 +475,8 @@ const useDeliveryTiming = (windows: readonly string[]) => {
     windowValue,
     setChosenWindow,
     windowNote,
+    windowNoteTone,
+    windowNoteId,
   };
 };
 
@@ -487,6 +497,8 @@ export const Booking = () => {
     windowValue,
     setChosenWindow,
     windowNote,
+    windowNoteTone,
+    windowNoteId,
   } = useDeliveryTiming(catalog?.windows ?? []);
   const [quotedDate, setQuotedDate] = useState("");
   const [quoted, setQuoted] = useState<Quote>();
@@ -670,7 +682,7 @@ export const Booking = () => {
               name="window"
               value={windowValue}
               aria-invalid={openWindows.length === 0}
-              aria-describedby="book-window-note"
+              aria-describedby={windowNoteId}
               onChange={(e) => setChosenWindow(e.target.value)}
             >
               {openWindows.map((w) => (
@@ -681,7 +693,7 @@ export const Booking = () => {
             </select>
           </label>
           {windowNote && (
-            <p id="book-window-note" className="field-error" role="alert">
+            <p id="book-window-note" {...windowNoteTone}>
               {windowNote}
             </p>
           )}
