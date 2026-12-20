@@ -83,7 +83,7 @@ const env = {
   STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET,
 };
 
-const startDb = async () => {
+beforeAll(async () => {
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       bindings: { ORIGIN },
@@ -93,11 +93,11 @@ const startDb = async () => {
       script: "export default { fetch() { return new Response('ok'); } }",
     })
   );
+  mf = runtime;
   await runtime.ready;
-  const database = await runtime.getD1Database("DB");
-  await applyMigrations(database);
-  return { database, runtime };
-};
+  db = await runtime.getD1Database("DB");
+  await applyMigrations(db);
+}, 30_000);
 
 const request = (
   path: string,
@@ -113,11 +113,6 @@ const request = (
   return app.request(path, { ...init, headers }, { ...env, DB: db });
 };
 
-beforeAll(async () => {
-  const started = await startDb();
-  mf = started.runtime;
-  db = started.database;
-}, 30_000);
 afterAll(async () => {
   await mf?.dispose();
 }, 30_000);

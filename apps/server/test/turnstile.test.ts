@@ -66,7 +66,7 @@ const applyMigrations = async (database: D1Database) => {
   }
 };
 
-const startDb = async () => {
+beforeAll(async () => {
   const runtime = new Miniflare(
     convertV4MiniflareOptions({
       bindings: { ORIGIN },
@@ -76,11 +76,11 @@ const startDb = async () => {
       script: "export default { fetch() { return new Response('ok'); } }",
     })
   );
+  mf = runtime;
   await runtime.ready;
-  const database = await runtime.getD1Database("DB");
-  await applyMigrations(database);
-  return { database, runtime };
-};
+  db = await runtime.getD1Database("DB");
+  await applyMigrations(db);
+}, 30_000);
 
 const request = (
   path: string,
@@ -110,11 +110,6 @@ const request = (
   );
 };
 
-beforeAll(async () => {
-  const started = await startDb();
-  mf = started.runtime;
-  db = started.database;
-}, 30_000);
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await mf?.dispose();
