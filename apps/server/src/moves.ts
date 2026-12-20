@@ -577,6 +577,12 @@ export const moves = new Hono<OrdersEnv>()
         }
       }
     }
+    if (live) {
+      return c.json(
+        { claimable: [], code, error: "This bin is on another move" },
+        404
+      );
+    }
     const { results } = await db
       .prepare(
         `SELECT r.id,r.status,r.kit,r.city,r.start_date AS startDate,r.end_date AS endDate,r.totes,
@@ -589,13 +595,7 @@ export const moves = new Hono<OrdersEnv>()
       .bind(c.var.user.id)
       .all<MoveSummary>();
     return c.json(
-      {
-        claimable: live ? [] : results,
-        code,
-        error: live
-          ? "This bin is on another move"
-          : "Bin not on your moves yet",
-      },
+      { claimable: results, code, error: "Bin not on your moves yet" },
       404
     );
   })

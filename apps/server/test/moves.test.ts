@@ -94,6 +94,9 @@ describe("bin codes", () => {
     expect(canonicalBinCode("BIN-004")).toBe("BIN-004");
     expect(canonicalBinCode(" bin4 ")).toBe("BIN-004");
     expect(canonicalBinCode("https://arkbins.com/q/BIN-019")).toBe("BIN-019");
+    expect(canonicalBinCode("https://arkbins.com/q/BIN-020?ref=qr#top")).toBe(
+      "BIN-020"
+    );
     expect(canonicalBinCode("don-3")).toBe("DON-03");
     for (const bad of ["BIN-000", "DON-100", "BOX-001", "", "BIN-1234"]) {
       expect(canonicalBinCode(bad)).toBeNull();
