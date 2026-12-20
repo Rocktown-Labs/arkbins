@@ -163,14 +163,21 @@ export const getTodayIsoDate = (now = new Date()): string => {
   return `${year}-${month}-${day}`;
 };
 
+// Same-day delivery is allowed until this local hour; after it, the earliest day is tomorrow.
+export const SAME_DAY_CUTOFF_HOUR = 8;
+
 export const getMinDeliveryDate = (now = new Date()): string =>
-  addDaysToIsoDate(getTodayIsoDate(now), 1);
+  addDaysToIsoDate(
+    getTodayIsoDate(now),
+    now.getHours() < SAME_DAY_CUTOFF_HOUR ? 0 : 1
+  );
 
 export const getMaxDeliveryDate = (now = new Date()): string =>
   addDaysToIsoDate(getTodayIsoDate(now), 180);
 
+// Default pick is tomorrow, so a booking never starts on a day the customer did not choose.
 export const getDefaultDeliveryDate = (now = new Date()): string =>
-  addDaysToIsoDate(getTodayIsoDate(now), 2);
+  addDaysToIsoDate(getTodayIsoDate(now), 1);
 
 export const isIsoDateValid = (isoDate: string): boolean => {
   if (!ISO_DATE_RE.test(isoDate)) {

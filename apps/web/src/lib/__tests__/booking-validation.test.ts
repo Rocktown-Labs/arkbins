@@ -15,10 +15,13 @@ import {
   sanitizeZip,
   validateFullBooking,
   validateStep,
+  getDefaultDeliveryDate,
+  getMinDeliveryDate,
 } from "../booking-validation";
 import type { BookingFormValues } from "../booking-validation";
 
-const FIXED_NOW = new Date("2026-12-16T12:00:00Z");
+// Local noon, so the same-day cutoff is not in play unless a test sets it.
+const FIXED_NOW = new Date(2026, 11, 16, 12);
 
 const makeValidValues = (
   overrides: Partial<BookingFormValues> = {}
@@ -110,6 +113,17 @@ describe("multi-step booking validation", () => {
       FIXED_NOW
     );
     expect(tomorrow.valid).toBe(true);
+  });
+
+  it("allows same-day delivery before the 8 AM cutoff and defaults to tomorrow", () => {
+    expect(getMinDeliveryDate(new Date(2026, 11, 20, 7))).toBe("2026-12-20");
+    expect(getMinDeliveryDate(new Date(2026, 11, 20, 9))).toBe("2026-12-21");
+    expect(getDefaultDeliveryDate(new Date(2026, 11, 20, 7))).toBe(
+      "2026-12-21"
+    );
+    expect(getDefaultDeliveryDate(new Date(2026, 11, 20, 9))).toBe(
+      "2026-12-21"
+    );
   });
 
   it("validates contact, street, statewide city, phone, and Arkansas ZIP on Step 3", () => {
