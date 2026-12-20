@@ -1047,6 +1047,17 @@ const OrderIssues = ({
   );
 };
 
+const OrderPrice = ({ order: o }: { order: Order }) => (
+  <p>
+    <strong>
+      {o.totalCents === null
+        ? `${money(o.subtotalCents)} + tax at confirmation`
+        : money(o.totalCents)}
+    </strong>{" "}
+    · {o.payment === "paid" ? "Paid" : "Unpaid"}
+  </p>
+);
+
 const OrderCard = ({
   order: o,
   admin,
@@ -1096,14 +1107,7 @@ const OrderCard = ({
           {o.notes ? ` · ${o.notes}` : ""}
         </p>
       )}
-      <p>
-        <strong>
-          {o.totalCents === null
-            ? `${money(o.subtotalCents)} + tax at confirmation`
-            : money(o.totalCents)}
-        </strong>{" "}
-        · Unpaid
-      </p>
+      <OrderPrice order={o} />
       {o.lateDays !== null && (
         <p role="note">
           Picked up {o.lateDays} day(s) late ·{" "}

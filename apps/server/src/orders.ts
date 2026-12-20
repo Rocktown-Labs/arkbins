@@ -84,6 +84,8 @@ export type Order = Omit<Quote, "city"> & {
   lateDays: number | null;
   lateReason: LateReason | null;
   lateFeeCents: number;
+  // "paid" when the order came from a completed Stripe checkout.
+  payment: "paid" | "unpaid";
   createdAt: string;
   updatedAt: string;
 };
@@ -127,7 +129,8 @@ start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,de
 pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,returned_totes AS returnedTotes,
 returned_dollies AS returnedDollies,cancelled_at AS cancelledAt,cancel_reason AS cancelReason,
-late_days AS lateDays,late_reason AS lateReason,late_fee_cents AS lateFeeCents,created_at AS createdAt,updated_at AS updatedAt`;
+late_days AS lateDays,late_reason AS lateReason,late_fee_cents AS lateFeeCents,
+CASE WHEN pending_order_id IS NULL THEN 'unpaid' ELSE 'paid' END AS payment,created_at AS createdAt,updated_at AS updatedAt`;
 const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,bin_code AS binCode,description,status,
 resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";

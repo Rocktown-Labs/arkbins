@@ -297,6 +297,22 @@ describe("idempotent retries", () => {
     expect(await bookStatus(alex, { kit: "1br" })).toBe(409);
   });
 
+  test("orders report whether Stripe checkout paid for them", async () => {
+    const { id } = await bookOrder(alex);
+    expect(
+      await bodyOf<Order>(admin, "GET", `/api/orders/${id}`)
+    ).toMatchObject({ payment: "unpaid" });
+    await worker.db
+      .prepare("UPDATE rental_orders SET pending_order_id=?2 WHERE id=?1")
+      .bind(id, `po_${id}`)
+      .run();
+    expect(
+      await bodyOf<Order>(admin, "GET", `/api/orders/${id}`)
+    ).toMatchObject({ payment: "paid" });
+    const mine = await bodyOf<Order[]>(alex, "GET", "/api/orders");
+    expect(mine.find((o) => o.id === id)?.payment).toBe("paid");
+  });
+
   test("the database refuses impossible stock values", async () => {
     const { id } = await bookOrder(alex);
     const overReturn = worker.db
