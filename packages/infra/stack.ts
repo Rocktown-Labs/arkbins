@@ -151,6 +151,14 @@ export const arkbinsStack = (production = false) =>
             GOOGLE_CLIENT_SECRET: googleClientSecret.value,
           }
         : {};
+      // The Google OAuth client only lists preview redirect URIs, so
+      // production uses email-link sign-in. Fail instead of silently
+      // dropping credentials that were supplied for production.
+      if (production && Object.keys(google).length > 0) {
+        throw new Error(
+          "Google sign-in is preview-only; unset GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for production"
+        );
+      }
       const { payments, turnstileSiteKey } =
         yield* integrationBindings(production);
       const emailBinding = yield* Cloudflare.Email.SendEmail("EMAIL");
