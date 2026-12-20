@@ -1,7 +1,7 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 
 import { BinsShowcase } from "../components/BinsShowcase";
-import { FamilyAppShowcase } from "../components/FamilyAppShowcase";
+import { FamilyAppShowcase } from "../components/family-app-showcase";
 import { MoveEstimator } from "../components/MoveEstimator";
 import { PackagesAndSizing } from "../components/PackagesAndSizing";
 import { HowItWorksBand, StatewideAndFaq } from "../components/StatewideAndFaq";

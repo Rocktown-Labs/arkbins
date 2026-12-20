@@ -56,7 +56,7 @@ export const Navbar = () => {
               search={{ tab: "overview" }}
               className={`nav-app-link${pathname === "/dashboard" || pathname.startsWith("/bin/") ? " active" : ""}`}
             >
-              {signedIn ? "Dashboard" : "Sign in"}
+              {signedIn ? "My Move" : "Sign in"}
             </Link>
             <Link
               to="/book"
@@ -126,7 +126,7 @@ export const Navbar = () => {
                 search={{ tab: "overview" }}
                 onClick={() => setMenuOpen(false)}
               >
-                {signedIn ? "Customer Dashboard" : "Sign In"}
+                {signedIn ? "My Move" : "Sign In"}
               </Link>
             </li>
             <li>

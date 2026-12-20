@@ -18,6 +18,23 @@ export const PENDING_TTL_MINUTES = 30;
 
 export const checkoutInput = orderInput.extend({
   email: z.email(),
+  extras: z
+    .strictObject({
+      stacks: z.number().int().min(0).max(20),
+      dollies: z.number().int().min(0).max(20),
+      blankets: z.number().int().min(0).max(20),
+      donations: z.number().int().min(1).max(20),
+      travel: z.boolean(),
+    })
+    .optional(),
+  agreement: z
+    .strictObject({
+      name: z.string().trim().min(1).max(150),
+      signature: z.string().trim().min(1).max(150),
+      pickup: z.string().max(60),
+      accepted: z.literal(true),
+    })
+    .optional(),
 });
 export type CheckoutInput = z.infer<typeof checkoutInput>;
 
@@ -157,7 +174,7 @@ const bookingConflict = async (
   const donationShort =
     free?.freeDonationTotes !== null &&
     free?.freeDonationTotes !== undefined &&
-    free.freeDonationTotes < 1;
+    free.freeDonationTotes < quoted.donationTotes;
   if (
     (free?.freeTotes ?? 0) < quoted.totes ||
     (free?.freeDollies ?? 0) < quoted.dollies ||
@@ -242,6 +259,23 @@ export const createPendingCheckout = async (options: {
     };
   }
   const quoted = quote(options.input);
+  const { extras, agreement } = options.input;
+  if (extras) {
+    quoted.totes += extras.stacks * 10;
+    quoted.dollies += extras.dollies;
+    quoted.donationTotes = extras.donations;
+    quoted.subtotalCents +=
+      extras.stacks * 4999 +
+      (extras.dollies + extras.blankets) * 1500 +
+      (extras.donations - 1) * 1000 +
+      (extras.travel ? 10_000 : 0);
+    if (quoted.taxRateBps !== null) {
+      quoted.taxCents = Math.round(
+        (quoted.subtotalCents * quoted.taxRateBps) / 10_000
+      );
+      quoted.totalCents = quoted.subtotalCents + quoted.taxCents;
+    }
+  }
   const blocked = await bookingConflict(
     options.db,
     email,
@@ -258,7 +292,7 @@ export const createPendingCheckout = async (options: {
       `INSERT INTO pending_orders(id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
  delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,
  total_cents,amount_cents,status,idempotency_key,expires_at)
- VALUES (?1,?2,?3,?4,?5,?6,1,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,'pending',?20,?21)`
+ VALUES (?1,?2,?3,?4,?5,?6,?22,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,'pending',?20,?21)`
     )
     .bind(
       id,
@@ -274,14 +308,17 @@ export const createPendingCheckout = async (options: {
       options.input.deliveryAddress,
       options.input.pickupAddress ?? null,
       options.input.contactPhone,
-      options.input.notes ?? null,
+      agreement || extras
+        ? JSON.stringify({ agreement, extras, notes: options.input.notes })
+        : (options.input.notes ?? null),
       quoted.subtotalCents,
       quoted.taxRateBps,
       quoted.taxCents,
       quoted.totalCents,
       amountCents,
       options.idempotencyKey ?? null,
-      expiresAtFromNow()
+      expiresAtFromNow(),
+      quoted.donationTotes
     )
     .run();
 

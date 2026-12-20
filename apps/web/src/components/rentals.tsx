@@ -9,6 +9,9 @@ import type { FormEvent } from "react";
 import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
+import { createFreshOrderWorkspace } from "../lib/move-store";
+import type { OrderMoveWorkspace } from "../lib/move-store";
+import { MoveSetupWizard } from "./move-setup-wizard";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
 export const authClient = createAuthClient({
@@ -37,6 +40,9 @@ const locationError = () =>
     : "";
 
 const isProtectedPath = (path: string) =>
+  path.startsWith("/q/") ||
+  path === "/my-move" ||
+  path.startsWith("/bin/") ||
   path === "/dashboard" ||
   path.startsWith("/dashboard/") ||
   path === "/admin" ||
@@ -1153,6 +1159,99 @@ const OrderSearch = ({
   </form>
 );
 
+const MovePanel = ({ order, name }: { order: Order; name: string }) => {
+  const [workspace, setWorkspace] = useState<OrderMoveWorkspace>();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const url = `${baseURL}/api/orders/${encodeURIComponent(order.id)}/setup`;
+  const display = {
+    reference: order.id,
+    binsRequested: order.totes,
+    packageName: order.kit,
+    includeDonationBin: order.donationTotes > 0,
+  };
+  const open = async () => {
+    setError("");
+    try {
+      const r = await fetch(url, { credentials: "include" });
+      if (!r.ok) {
+        setError("Unable to access this move.");
+        setSaving(false);
+        return;
+      }
+      const { setup } = await r.json();
+      setWorkspace(
+        createFreshOrderWorkspace({
+          ...display,
+          orderRef: order.id,
+          customerName: name,
+          rooms: setup?.rooms,
+          members: setup?.members,
+          onboardingComplete: Boolean(setup),
+        })
+      );
+      setEditing(!setup);
+    } catch {
+      setError("Could not load your rooms. Try again.");
+    }
+  };
+  const save = async (next: OrderMoveWorkspace) => {
+    setSaving(true);
+    setError("");
+    try {
+      const r = await fetch(url, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rooms: next.rooms, members: next.members }),
+      });
+      if (!r.ok) {
+        setError("Unable to access this move.");
+        setSaving(false);
+        return;
+      }
+      setWorkspace(next);
+      setEditing(false);
+    } catch {
+      setError("Could not save your move. Please try again.");
+    }
+    setSaving(false);
+  };
+  return (
+    <section>
+      {error && <p role="alert">{error}</p>}
+      {!workspace && (
+        <button className="btn btn-primary" type="button" onClick={open}>
+          Set up or view my move
+        </button>
+      )}
+      {workspace && editing && (
+        <fieldset disabled={saving}>
+          <MoveSetupWizard
+            order={display}
+            workspace={workspace}
+            onComplete={save}
+            onSkip={() => setWorkspace(undefined)}
+            onCopyInvite={() => {
+              /* empty */
+            }}
+          />
+        </fieldset>
+      )}
+      {workspace && !editing && (
+        <div>
+          <h3>My move</h3>
+          <p>{workspace.rooms.join(" · ")}</p>
+          <p>{workspace.members.map((m) => m.name).join(", ")}</p>
+          <button type="button" onClick={() => setEditing(true)}>
+            Edit rooms and helpers
+          </button>
+        </div>
+      )}
+    </section>
+  );
+};
 const Workspace = ({ profile }: { profile: Profile }) => {
   const admin = profile.role === "admin";
   const issuesView = admin && location.pathname === "/admin/issues";
@@ -1278,7 +1377,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
   }
   return (
     <>
-      <h1>{admin ? "Manage orders" : "My rentals"}</h1>
+      <h1>{admin ? "Manage orders" : "My Move"}</h1>
       <p>
         {profile.name} · {profile.role}
       </p>
@@ -1343,16 +1442,23 @@ const Workspace = ({ profile }: { profile: Profile }) => {
       )}
       {ready &&
         orders.map((o) => (
-          <OrderCard
-            admin={admin}
-            busy={busy}
-            cancel={cancel}
-            change={change}
-            issues={issues}
-            key={o.id}
-            order={o}
-            setCancel={setCancel}
-          />
+          <div key={o.id}>
+            <OrderCard
+              admin={admin}
+              busy={busy}
+              cancel={cancel}
+              change={change}
+              issues={issues}
+              key={o.id}
+              order={o}
+              setCancel={setCancel}
+            />
+            {!admin &&
+              profile.id === o.userId &&
+              (o.status === "booked" || o.status === "delivered") && (
+                <MovePanel order={o} name={profile.name} />
+              )}
+          </div>
         ))}
       {ready && hasMore && (
         <button disabled={busy} type="button" onClick={loadMore}>
@@ -1396,9 +1502,12 @@ export const Rentals = () => {
     }
   }, [profile]);
   return (
-    <section className="demo-orders rentals">
+    <section className="account-shell rentals">
       <header>
-        <a href="/">← ArkBins</a>
+        <a href="/" className="brand-word">
+          ARKBINS
+        </a>
+        {profile?.role === "admin" && <a href="/admin">Admin</a>}
         {profile && (
           <button
             type="button"

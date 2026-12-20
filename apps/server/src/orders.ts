@@ -446,6 +446,56 @@ export const orders = new Hono<OrdersEnv>()
     }
     await proceed();
   })
+  .get("/orders/:id/setup", async (c) => {
+    const row = await c.env.DB.prepare(
+      "SELECT s.setup FROM rental_orders r LEFT JOIN move_setups s ON s.order_id=r.id WHERE r.id=? AND r.user_id=?"
+    )
+      .bind(c.req.param("id"), c.var.user.id)
+      .first<{ setup: string | null }>();
+    if (!row) {
+      return c.json({ error: "Order not found" }, 404);
+    }
+    return c.json({ setup: row.setup ? JSON.parse(row.setup) : null });
+  })
+  .put(
+    "/orders/:id/setup",
+    validator(
+      "json",
+      parse(
+        z.object({
+          rooms: z.array(z.string().trim().min(1).max(100)).max(100),
+          members: z
+            .array(
+              z.object({
+                id: z.string().max(100),
+                name: z.string().max(100),
+                initials: z.string().max(12),
+                accent: z.string().regex(/^#[a-f0-9]{3,8}$/iu),
+                contact: z.string().max(254).optional(),
+              })
+            )
+            .min(1)
+            .max(60),
+        }),
+        "Invalid rooms or helpers"
+      )
+    ),
+    async (c) => {
+      const result = await c.env.DB.prepare(
+        "INSERT INTO move_setups(order_id,setup) SELECT id,? FROM rental_orders WHERE id=? AND user_id=? AND status IN ('booked','delivered') ON CONFLICT(order_id) DO UPDATE SET setup=excluded.setup"
+      )
+        .bind(
+          JSON.stringify(c.req.valid("json")),
+          c.req.param("id"),
+          c.var.user.id
+        )
+        .run();
+      if (!result.meta.changes) {
+        return c.json({ error: "Active order not found" }, 404);
+      }
+      return c.json({ saved: true });
+    }
+  )
   .get("/catalog", async (c) => {
     const tote = await withRetry(() =>
       c.env.DB.prepare("SELECT total FROM inventory WHERE sku='tote'").first<

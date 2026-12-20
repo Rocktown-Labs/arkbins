@@ -138,6 +138,21 @@ describe("orders", () => {
     });
   });
 
+  test("only the owner can save and reload rooms and helpers", async () => {
+    const response = await book();
+    const order = response.body as Order;
+    const path = `/api/orders/${order.id}/setup`;
+    const setup = {
+      rooms: ["Kitchen"],
+      members: [
+        { name: "Alex", id: "owner", initials: "A", accent: "#103F36" },
+      ],
+    };
+    expect(await statusOf(sam, "PUT", path, setup)).toBe(404);
+    expect(await statusOf(alex, "PUT", path, setup)).toBe(200);
+    expect(await bodyOf(alex, "GET", path)).toEqual({ setup });
+    expect(await statusOf(sam, "GET", path)).toBe(404);
+  });
   test("books, scopes by owner, and enforces shared tote capacity", async () => {
     const created = await book();
     expect(created.status).toBe(201);

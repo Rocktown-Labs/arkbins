@@ -1,4 +1,8 @@
-import type { D1Database } from "@cloudflare/workers-types";
+import type {
+  ScheduledController,
+  ExecutionContext,
+  D1Database,
+} from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
@@ -114,7 +118,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       credentials: true,
       allowHeaders: ["Content-Type", "Idempotency-Key"],
       exposeHeaders: ["X-Request-Id", "Idempotent-Replayed", "Retry-After"],
-      allowMethods: ["GET", "POST", "PATCH", "OPTIONS"],
+      allowMethods: ["GET", "POST", "PATCH", "PUT", "OPTIONS"],
     })(c, n)
   )
   .use("*", async (c, proceed) => {

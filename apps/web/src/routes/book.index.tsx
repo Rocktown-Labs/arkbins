@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { GuestBookingWizard } from "../components/guest-booking-wizard";
+import { BookingWizard } from "../components/booking-wizard";
 import { isPackageKey } from "../lib/bundles";
 import type { PackageKey } from "../lib/bundles";
 
@@ -23,9 +23,9 @@ const BookPage = () => {
             bin.
           </p>
         </div>
-        <GuestBookingWizard
+        <BookingWizard
           initialPackage={search.package}
-          initialStep={search.step}
+          initialStep={search.package && search.step ? 2 : 1}
         />
       </div>
     </section>

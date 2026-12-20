@@ -1100,11 +1100,6 @@ select:focus-visible {
     transform 0.14s ease;
 }
 
-.preview-bin-row:hover {
-  border-color: var(--ink);
-  transform: translateY(-1px);
-}
-
 .preview-bin-thumb {
   width: 76px;
   height: 56px;
@@ -10119,20 +10114,20 @@ html {
   gap: 12px;
   flex-wrap: wrap;
 }
-.demo-orders {
+.account-shell {
   max-width: 38rem;
   margin: auto;
   padding: 3rem 1.25rem 7rem;
   display: grid;
   gap: 1rem;
 }
-.demo-orders label {
+.account-shell label {
   display: grid;
   gap: 0.4rem;
   font-weight: 700;
 }
-.demo-orders select,
-.demo-orders input {
+.account-shell select,
+.account-shell input {
   font: inherit;
   width: 100%;
   min-width: 0;
@@ -10142,14 +10137,14 @@ html {
   border: 1px solid #859e94;
   border-radius: 0.75rem;
 }
-.demo-orders article {
+.account-shell article {
   border-top: 1px solid #859e94;
   padding: 1rem 0;
 }
-.demo-orders article p {
+.account-shell article p {
   margin: 0.5rem 0;
 }
-.demo-orders button:disabled {
+.account-shell button:disabled {
   opacity: 0.5;
 }
 .rentals {
@@ -10248,6 +10243,86 @@ html {
   }
 
   .nav-inner .brand-word {
+    font-size: 16px;
+  }
+}
+
+.book-layout .wizard-column {
+  min-width: 0;
+}
+.book-layout [role="alert"] {
+  overflow-wrap: anywhere;
+}
+@media (max-width: 768px) {
+  .book-layout {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom));
+  }
+  .book-layout .wizard-step-btn {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .book-layout .wizard-step-label {
+    font-size: 11px;
+  }
+}
+
+.account-shell.rentals {
+  max-width: 70rem;
+  padding-top: 1.25rem;
+  gap: 1.25rem;
+}
+.account-shell > header {
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 1rem;
+}
+.account-shell h1 {
+  font-family: var(--font-display);
+  font-size: clamp(2rem, 5vw, 3.5rem);
+  line-height: 1.06;
+}
+.account-shell > nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+}
+.account-shell article {
+  background: white;
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: clamp(1rem, 3vw, 2rem);
+}
+.account-shell article h2 {
+  font-size: 1.3rem;
+}
+.account-shell > div {
+  min-width: 0;
+}
+.account-shell fieldset {
+  min-width: 0;
+  border: 0;
+  padding: 0;
+}
+.account-shell .move-setup-room-list {
+  list-style: none;
+  padding: 0;
+}
+.account-shell [role="alert"],
+.book-layout [role="alert"] {
+  background: #fff2eb;
+  color: #812c18;
+  padding: 0.8rem 1rem;
+  border-radius: 10px;
+}
+@media (max-width: 600px) {
+  .account-shell.rentals {
+    padding-inline: 14px;
+  }
+  .account-shell button {
+    min-height: 44px;
+  }
+  .account-shell input,
+  .account-shell select {
     font-size: 16px;
   }
 }
