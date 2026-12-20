@@ -164,6 +164,65 @@ select:focus-visible {
   top: 0;
   z-index: 60;
   backdrop-filter: blur(12px);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
+}
+
+/* Home page, scrolled to the top: the navbar sits on the hero photo. */
+.site-nav[data-over-hero="true"] {
+  background: transparent;
+  border-bottom-color: transparent;
+  backdrop-filter: none;
+}
+
+.site-nav[data-over-hero="true"] .brand-lockup {
+  color: var(--ozark-cream);
+}
+
+/* The links can land on the photo or the cream panel, so give them a
+   cream backing that only shows up over the photo. */
+.site-nav[data-over-hero="true"] .nav-links,
+.site-nav[data-over-hero="true"] .nav-app-link {
+  background: var(--nav-bg);
+  border-radius: 999px;
+}
+
+.site-nav[data-over-hero="true"] .nav-links {
+  padding: 8px 18px;
+}
+
+.site-nav[data-over-hero="true"] .nav-app-link {
+  padding: 8px 14px;
+  border-bottom: 0;
+}
+
+.site-nav[data-over-hero="true"] .nav-links a,
+.site-nav[data-over-hero="true"] .nav-app-link {
+  white-space: nowrap;
+}
+
+.site-nav[data-over-hero="true"] .mobile-menu-btn {
+  background: var(--nav-bg);
+}
+
+/* Green on the green photo: a faint cream ring keeps the button visible. */
+.site-nav[data-over-hero="true"] .nav-book-btn {
+  box-shadow: inset 0 0 0 1.5px rgba(255, 240, 214, 0.55);
+}
+
+@media (max-width: 1100px) {
+  .site-nav[data-over-hero="true"] .nav-links {
+    gap: 20px;
+  }
+
+  .site-nav[data-over-hero="true"] .nav-book-full {
+    display: none;
+  }
+
+  .site-nav[data-over-hero="true"] .nav-book-short {
+    display: inline;
+  }
 }
 
 .nav-inner {
@@ -275,30 +334,64 @@ select:focus-visible {
 /* ================================================================
    HERO (B1 OZARK DUSK REFINED)
 ================================================================ */
+/* The hero runs up behind the sticky navbar (72px tall). */
 .hero {
+  --hero-nav-height: 72px;
+  --hero-cream-text: var(--ozark-cream);
+  --hero-orange: var(--brand-accent);
   background: var(--hero-bg);
-  color: var(--hero-ink);
-  padding: 64px 0 144px;
+  color: var(--hero-cream-text);
+  margin-top: calc(-1 * var(--hero-nav-height));
+  padding: calc(var(--hero-nav-height) + 40px) 0 88px;
   position: relative;
   overflow: hidden;
 }
 
-.b1-hills-backdrop {
+/* Bin photo under a green scrim on the left 58%; the cream panel
+   on the right is the hero background showing through. */
+.hero-photo {
   position: absolute;
   left: 0;
-  right: 0;
+  top: 0;
   bottom: 0;
-  width: 100%;
-  height: 120px;
-  object-fit: cover;
+  width: 58%;
+  background: url("/assets/arkbins-donation-bin.jpg") 75% center / cover
+    no-repeat;
   pointer-events: none;
   z-index: 1;
 }
 
+.hero-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(
+      90deg,
+      rgba(16, 63, 54, 0.92) 0%,
+      rgba(16, 63, 54, 0.72) 55%,
+      rgba(16, 63, 54, 0.2) 100%
+    ),
+    linear-gradient(0deg, rgba(16, 63, 54, 0.85), rgba(16, 63, 54, 0) 45%);
+}
+
+.hero .btn-primary {
+  background: var(--brand-accent-strong);
+  color: #fff;
+}
+
+.hero .btn-primary:hover {
+  background: #c2552b;
+}
+
+.hero .estimator-card {
+  box-shadow: 0 20px 50px rgba(16, 63, 54, 0.18);
+}
+
 .hero-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-  gap: 52px;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
+  gap: 60px;
   align-items: center;
   position: relative;
   z-index: 3;
@@ -319,7 +412,7 @@ select:focus-visible {
   font-weight: 700;
   letter-spacing: 0.03em;
   text-transform: uppercase;
-  color: var(--brand-primary);
+  color: var(--hero-orange);
   margin-bottom: 12px;
 }
 
@@ -333,13 +426,13 @@ select:focus-visible {
 }
 
 .hero-title .hl {
-  color: var(--brand-accent-strong);
+  color: var(--hero-orange);
 }
 
 .hero-sub {
   font-size: 17px;
   line-height: 1.6;
-  color: var(--hero-sub);
+  color: var(--hero-cream-text);
   max-width: 520px;
   margin-bottom: 16px;
 }
@@ -347,12 +440,12 @@ select:focus-visible {
 .hero-price-line {
   font-size: 15.5px;
   line-height: 1.45;
-  color: var(--ink);
+  color: var(--hero-cream-text);
   margin-bottom: 24px;
 }
 
 .hero-price-line strong {
-  color: var(--brand-accent-strong);
+  color: var(--hero-orange);
   font-weight: 700;
 }
 
@@ -367,9 +460,9 @@ select:focus-visible {
 .hero-text-link {
   font-size: 15px;
   font-weight: 600;
-  color: var(--ink);
+  color: var(--hero-cream-text);
   text-decoration: none;
-  border-bottom: 1.5px solid rgba(16, 63, 54, 0.28);
+  border-bottom: 1.5px solid currentColor;
   padding-bottom: 2px;
   transition:
     border-color 0.15s ease,
@@ -377,8 +470,8 @@ select:focus-visible {
 }
 
 .hero-text-link:hover {
-  border-bottom-color: var(--brand-accent-strong);
-  color: var(--brand-accent-strong);
+  border-bottom-color: var(--hero-orange);
+  color: var(--hero-orange);
 }
 
 .hero-facts {
@@ -386,14 +479,14 @@ select:focus-visible {
   grid-template-columns: repeat(3, 1fr);
   gap: 20px;
   padding-top: 24px;
-  border-top: 1px solid rgba(16, 63, 54, 0.14);
+  border-top: 1px solid rgba(255, 255, 255, 0.25);
 }
 
 .hero-fact strong {
   display: block;
   font-size: 14px;
   font-weight: 700;
-  color: var(--ink);
+  color: var(--hero-cream-text);
   margin-bottom: 3px;
 }
 
@@ -401,7 +494,8 @@ select:focus-visible {
   display: block;
   font-size: 13px;
   line-height: 1.45;
-  color: var(--ink-soft);
+  color: var(--hero-cream-text);
+  opacity: 0.85;
 }
 
 /* ================================================================
@@ -10119,5 +10213,58 @@ html {
 
   .nav-inner .brand-word {
     font-size: 16px;
+  }
+}
+
+/* Hero B3 stacked (tablets and phones): the photo spans the full width
+   behind the copy and runs under the top of the package picker, so it
+   always fits the copy whatever its height. */
+@media (max-width: 860px) {
+  .hero {
+    padding: calc(var(--hero-nav-height) + 24px) 0 56px;
+  }
+
+  .hero-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+
+  .hero-photo {
+    display: none;
+  }
+
+  .hero-copy {
+    position: relative;
+  }
+
+  .hero-copy::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    top: calc(-1 * (var(--hero-nav-height) + 24px));
+    bottom: -150px;
+    left: calc(50% - 50vw);
+    right: calc(50% - 50vw);
+    background:
+      linear-gradient(
+        90deg,
+        rgba(16, 63, 54, 0.92) 0%,
+        rgba(16, 63, 54, 0.72) 55%,
+        rgba(16, 63, 54, 0.2) 100%
+      ),
+      linear-gradient(0deg, rgba(16, 63, 54, 0.85), rgba(16, 63, 54, 0) 45%),
+      url("/assets/arkbins-donation-bin.jpg") 70% 30% / cover no-repeat;
+  }
+
+  .hero-actions .btn {
+    width: 100%;
+  }
+}
+
+/* Keep the split hero side by side down to 861px (the generic 1040px
+   rule above stacks it earlier). */
+@media (min-width: 861px) {
+  .hero-grid {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 0.9fr);
   }
 }

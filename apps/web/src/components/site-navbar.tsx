@@ -1,16 +1,50 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { authClient } from "./rentals";
+
+const BrandMark = ({ overHero }: { overHero: boolean }) =>
+  overHero ? (
+    <img
+      src="/assets/arkbins-tote-mark-outlined.svg"
+      alt=""
+      width={48}
+      height={34}
+      aria-hidden="true"
+    />
+  ) : (
+    <img
+      src="/assets/arkbins-tote-mark.svg"
+      alt=""
+      width={36}
+      height={32}
+      aria-hidden="true"
+    />
+  );
+
+// The home navbar sits on the hero photo until the page scrolls.
+const useOverHero = (isHome: boolean, menuOpen: boolean) => {
+  const [atTop, setAtTop] = useState(true);
+
+  useEffect(() => {
+    const update = () => setAtTop(window.scrollY < 8);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, []);
+
+  return isHome && atTop && !menuOpen;
+};
 
 export const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const signedIn = Boolean(authClient.useSession().data);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isHome = pathname === "/";
+  const overHero = useOverHero(isHome, menuOpen);
 
   return (
-    <header className="site-nav">
+    <header className="site-nav" data-over-hero={overHero}>
       <div className="container">
         <div className="nav-inner">
           <Link
@@ -19,13 +53,7 @@ export const Navbar = () => {
             className="brand-lockup"
             aria-label="ArkBins"
           >
-            <img
-              src="/assets/arkbins-tote-mark.svg"
-              alt=""
-              width={36}
-              height={32}
-              aria-hidden="true"
-            />
+            <BrandMark overHero={overHero} />
             <span className="brand-word">ARKBINS</span>
           </Link>
 
