@@ -130,9 +130,6 @@ export function RentalCalendar({
           const isInRange = cell.iso > deliveryDate && cell.iso < pickupDate;
 
           const classes = ["cal-day"];
-          if (disabled) {
-            classes.push("is-disabled");
-          }
           if (isDelivery) {
             classes.push("is-delivery");
           }
@@ -147,7 +144,6 @@ export function RentalCalendar({
             <button
               key={cell.iso}
               type="button"
-              disabled={disabled}
               aria-pressed={isDelivery}
               aria-label={`${cell.iso}${isDelivery ? " (Delivery date)" : ""}${isPickup ? " (Pickup date)" : ""}`}
               className={classes.join(" ")}
