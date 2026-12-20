@@ -15,7 +15,7 @@ import { z } from "zod";
 import { canonicalBinCode } from "./bin-code";
 import { isUniqueViolation } from "./order-ops";
 import type { OrdersEnv } from "./orders";
-import { deleteBinPhotoObjects } from "./photo-store";
+import { binPhotoKeys, deletePhotoObjects } from "./photo-store";
 import { parse } from "./validation";
 
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -525,7 +525,8 @@ export const moves = new Hono<OrdersEnv>()
     if (!access.active) {
       return c.json(closed, 409);
     }
-    await deleteBinPhotoObjects(c.env.DB, c.env.PHOTOS, access.order.id, code);
+    // The bin's photo rows cascade with it; their files are removed only once that has happened.
+    const photoKeys = await binPhotoKeys(c.env.DB, access.order.id, code);
     const [removed] = await c.env.DB.batch([
       c.env.DB.prepare(
         "DELETE FROM order_bins WHERE order_id=? AND code=? AND active=1"
@@ -538,6 +539,7 @@ export const moves = new Hono<OrdersEnv>()
     if (!removed?.meta.changes) {
       return c.json({ error: "Bin not on this order" }, 404);
     }
+    await deletePhotoObjects(c.env.PHOTOS, photoKeys);
     return c.json({ removed: code }, 200);
   })
   // A scanned sticker: the bin if the caller can see its order, otherwise the caller's

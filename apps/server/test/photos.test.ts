@@ -9,7 +9,12 @@ import {
 } from "bun:test";
 
 import type { Order } from "../src/orders";
-import { MAX_PHOTOS_PER_BIN, sniffImage } from "../src/photo-store";
+import {
+  MAX_PHOTOS_PER_BIN,
+  PHOTO_DAYS,
+  prunePhotoRows,
+  sniffImage,
+} from "../src/photo-store";
 import type { BinPhoto } from "../src/photo-store";
 import { customer, future, startWorker } from "./harness";
 
@@ -152,6 +157,72 @@ describe("bin photos", () => {
     const big = new Uint8Array(5 * 1024 * 1024 + 1);
     big.set(jpeg);
     expect(await statusOf(post(id, "BIN-001", big, "image/jpeg"))).toBe(413);
+  });
+
+  test("caps a streamed upload that declares no size", async () => {
+    const id = await deliveredMove();
+    const chunk = new Uint8Array(1024 * 1024);
+    chunk.set(jpeg);
+    let sent = 0;
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        sent += 1;
+        if (sent > 8) {
+          controller.close();
+        } else {
+          controller.enqueue(chunk);
+        }
+      },
+    });
+    const res = await fetch(
+      new URL(`/api/orders/${id}/bins/BIN-001/photos`, worker.base),
+      {
+        body,
+        duplex: "half",
+        headers: {
+          "Content-Type": "image/jpeg",
+          "x-test-user": JSON.stringify(owner),
+        },
+        method: "POST",
+      } as RequestInit
+    );
+    expect(res.status).toBe(413);
+    const bucket = await worker.mf.getR2Bucket("PHOTOS");
+    const { objects } = await bucket.list({ prefix: `orders/${id}/` });
+    expect(objects).toHaveLength(0);
+  });
+
+  test("expired photos are hidden, free their slot and are pruned", async () => {
+    const id = await deliveredMove();
+    const old = await photoOf(post(id, "BIN-001", jpeg, "image/jpeg"));
+    await worker.db
+      .prepare(
+        `UPDATE bin_photos SET created_at=strftime('%Y-%m-%dT%H:%M:%fZ','now','-${PHOTO_DAYS} days')
+         WHERE id=?`
+      )
+      .bind(old.id)
+      .run();
+    const list = await worker.request(
+      owner,
+      "GET",
+      `/api/orders/${id}/bins/BIN-001/photos`
+    );
+    expect((list.body as { photos: BinPhoto[] }).photos).toEqual([]);
+    expect(
+      await statusOf(
+        worker.upload(owner, "GET", `/api/orders/${id}/photos/${old.id}`)
+      )
+    ).toBe(404);
+    for (let i = 0; i < MAX_PHOTOS_PER_BIN; i += 1) {
+      // oxlint-disable-next-line no-await-in-loop
+      expect(await statusOf(post(id, "BIN-001", jpeg, "image/jpeg"))).toBe(201);
+    }
+    await prunePhotoRows(worker.db as never);
+    const { count } = (await worker.db
+      .prepare("SELECT count(*) AS count FROM bin_photos WHERE order_id=?")
+      .bind(id)
+      .first<{ count: number }>()) ?? { count: -1 };
+    expect(count).toBe(MAX_PHOTOS_PER_BIN);
   });
 
   test("caps photos per bin and refuses bins not on the order", async () => {

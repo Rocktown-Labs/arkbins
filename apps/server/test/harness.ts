@@ -119,8 +119,16 @@ export const startWorker = async ({ photos = true } = {}) => {
         "DELETE FROM audit_events",
       ].map((sql) => db.prepare(sql))
     );
+    // Photo rows cascade away with their orders; their stored files have to be emptied too.
+    if (photos) {
+      const bucket = await mf.getR2Bucket("PHOTOS");
+      const { objects } = await bucket.list();
+      if (objects.length) {
+        await bucket.delete(objects.map((object) => object.key));
+      }
+    }
   };
-  return { db, dispose: () => mf.dispose(), mf, request, reset, upload };
+  return { base, db, dispose: () => mf.dispose(), mf, request, reset, upload };
 };
 
 export const future = (days: number) => {

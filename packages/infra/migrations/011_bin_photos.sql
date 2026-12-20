@@ -1,8 +1,8 @@
 -- bin_photos: pictures of what is inside a tote, so a family can find "the box with the router"
 -- without opening ten bins. The image bytes live in the R2 bucket bound as PHOTOS under
 -- object_key; this row is the index and the access check. Photos go with their bin: removing the
--- bin from the order deletes the rows (the API deletes the objects first), and the bucket's
--- lifecycle rule deletes any object after 60 days.
+-- bin from the order deletes the rows (the API then deletes the objects), and the bucket's
+-- lifecycle rule deletes any object after 60 days; the hourly cron prunes rows a day before.
 CREATE TABLE bin_photos (
   id TEXT PRIMARY KEY,
   order_id TEXT NOT NULL,

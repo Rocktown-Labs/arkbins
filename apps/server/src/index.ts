@@ -38,6 +38,7 @@ import {
   windows,
 } from "./order-policy";
 import { orders } from "./orders";
+import { prunePhotoRows } from "./photo-store";
 import { photos } from "./photos";
 import {
   routeInput,
@@ -460,6 +461,7 @@ export default {
       Promise.all([
         reconcile(env.DB, "cron", requestId),
         dispatchScheduledEmails(env, requestId),
+        prunePhotoRows(env.DB),
       ])
     );
   },

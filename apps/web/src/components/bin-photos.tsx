@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import type { ChangeEvent } from "react";
 
-import type { BinPhoto } from "../../../server/src/photo-store";
+import type { ListedPhoto } from "../../../server/src/photo-store";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
 const MAX_EDGE = 1600;
@@ -27,35 +27,53 @@ export const shrinkPhoto = async (file: File): Promise<Blob> => {
       Math.round(bitmap.width * scale),
       Math.round(bitmap.height * scale)
     );
-    canvas
-      .getContext("2d")
-      ?.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-    bitmap.close();
+    const context = canvas.getContext("2d");
+    try {
+      // No 2D context would upload a blank JPEG, so keep the original instead.
+      if (!context) {
+        return file;
+      }
+      context.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    } finally {
+      bitmap.close();
+    }
     return await canvas.convertToBlob({ quality: 0.82, type: "image/jpeg" });
   } catch {
     return file;
   }
 };
 
-interface Shown extends BinPhoto {
+interface Shown extends ListedPhoto {
   url: string;
 }
 
 // Loads each photo with the session cookie and shows it from a local blob URL, so images work
 // across the web and API origins without exposing a public link.
-const loadPhotos = async (path: string) => {
-  const list = await api(path);
+const orderPath = (orderId: string) => `/orders/${encodeURIComponent(orderId)}`;
+
+const loadImage = async (orderId: string, photo: ListedPhoto) => {
+  try {
+    const image = await api(`${orderPath(orderId)}/photos/${photo.id}`);
+    return image.ok ? URL.createObjectURL(await image.blob()) : "";
+  } catch {
+    return "";
+  }
+};
+
+const loadPhotos = async (orderId: string, code: string) => {
+  const list = await api(
+    `${orderPath(orderId)}/bins/${encodeURIComponent(code)}/photos`
+  );
   if (!list.ok) {
     return { error: await errorOf(list, "Couldn’t load photos."), photos: [] };
   }
-  const { photos } = (await list.json()) as { photos: BinPhoto[] };
-  const [orderPath] = path.split("/bins/");
+  const { photos } = (await list.json()) as { photos: ListedPhoto[] };
+  // One failed image shows as "unavailable" instead of failing the list, so no blob URL leaks.
   const shown = await Promise.all(
-    photos.map(async (photo) => {
-      const image = await api(`${orderPath}/photos/${photo.id}`);
-      const url = image.ok ? URL.createObjectURL(await image.blob()) : "";
-      return { ...photo, url };
-    })
+    photos.map(async (photo) => ({
+      ...photo,
+      url: await loadImage(orderId, photo),
+    }))
   );
   return { error: "", photos: shown };
 };
@@ -71,11 +89,9 @@ export const BinPhotos = ({
   const [shown, setShown] = useState<Shown[]>([]);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
-  const path = `/orders/${encodeURIComponent(orderId)}/bins/${encodeURIComponent(code)}/photos`;
-
   const refresh = useCallback(
     (isCurrent: () => boolean = () => true) =>
-      loadPhotos(path)
+      loadPhotos(orderId, code)
         .then(({ error, photos }) => {
           if (isCurrent()) {
             setShown(photos);
@@ -85,10 +101,14 @@ export const BinPhotos = ({
               URL.revokeObjectURL(p.url);
             }
           }
-          return photos.length;
+          return null;
         })
-        .catch(() => isCurrent() && setNote("Couldn’t reach ArkBins.")),
-    [path]
+        .catch(() => {
+          if (isCurrent()) {
+            setNote("Couldn’t reach ArkBins.");
+          }
+        }),
+    [orderId, code]
   );
   useEffect(() => {
     if (!open) {
@@ -120,11 +140,14 @@ export const BinPhotos = ({
     setNote("");
     try {
       const blob = await shrinkPhoto(file);
-      const response = await api(path, {
-        body: blob,
-        headers: { "Content-Type": blob.type || file.type },
-        method: "POST",
-      });
+      const response = await api(
+        `${orderPath(orderId)}/bins/${encodeURIComponent(code)}/photos`,
+        {
+          body: blob,
+          headers: { "Content-Type": blob.type || file.type },
+          method: "POST",
+        }
+      );
       if (response.ok) {
         await refresh();
       } else {
@@ -137,10 +160,11 @@ export const BinPhotos = ({
   };
 
   const remove = async (photo: Shown) => {
-    const response = await api(
-      `/orders/${encodeURIComponent(orderId)}/photos/${photo.id}`,
-      { method: "DELETE" }
-    ).catch(() => null);
+    setBusy(true);
+    setNote("");
+    const response = await api(`${orderPath(orderId)}/photos/${photo.id}`, {
+      method: "DELETE",
+    }).catch(() => null);
     if (response?.ok) {
       await refresh();
     } else {
@@ -150,6 +174,7 @@ export const BinPhotos = ({
           : "Couldn’t reach ArkBins."
       );
     }
+    setBusy(false);
   };
 
   return (
@@ -171,13 +196,16 @@ export const BinPhotos = ({
                 ) : (
                   <span>Photo unavailable</span>
                 )}
-                <button
-                  aria-label={`Delete photo from ${code}`}
-                  type="button"
-                  onClick={() => remove(photo)}
-                >
-                  ×
-                </button>
+                {photo.canDelete && (
+                  <button
+                    aria-label={`Delete photo from ${code}`}
+                    disabled={busy}
+                    type="button"
+                    onClick={() => remove(photo)}
+                  >
+                    ×
+                  </button>
+                )}
               </li>
             ))}
           </ul>
