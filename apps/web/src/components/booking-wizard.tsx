@@ -33,11 +33,7 @@ import {
 } from "../lib/bundles";
 import type { PackageKey, RentalWeeks } from "../lib/bundles";
 import { kitFromPackage, GUEST_CITIES } from "../lib/guest-booking";
-import {
-  calculateOrderPricing,
-  formatCurrency,
-  formatPercent,
-} from "../lib/tax";
+import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { AddressAutocompleteInput } from "./AddressAutocompleteInput";
 import { RentalCalendar } from "./RentalCalendar";
 import { authClient } from "./rentals";
@@ -126,6 +122,11 @@ export const BookingWizard = ({
     outOfTownMove: values.outOfTownMove,
   });
 
+  const taxKnown = values.deliveryCity.trim().toLowerCase() === "searcy";
+  const tax =
+    Math.round((Math.round(pricing.taxableSubtotal * 100) * 1125) / 10_000) /
+    100;
+  const due = formatCurrency(pricing.taxableSubtotal + (taxKnown ? tax : 0));
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.weeks * 7);
   const totalBins = activePkg.bins + values.extraTenBins * 10;
   const totalDollies = activePkg.dollies + values.extraDollies;
@@ -195,6 +196,7 @@ export const BookingWizard = ({
     }
     setErrors({});
     const next = Math.min(5, step + 1) as BookingStep;
+    setFailure("");
     setStep(next);
     scrollToStepTop();
   };
@@ -263,6 +265,7 @@ export const BookingWizard = ({
       );
     }
     setBusy(false);
+    window.scrollTo({ top: 0 });
   };
   const handleReviewSubmit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -968,8 +971,8 @@ export const BookingWizard = ({
                     </strong>
                   </div>
                   <div>
-                    <span>Due today (incl. est. AR tax)</span>
-                    <strong>{formatCurrency(pricing.grandTotal)}</strong>
+                    <span>Checkout amount</span>
+                    <strong>{due}</strong>
                   </div>
                   <div>
                     <span>Refundable deposit</span>
@@ -1179,8 +1182,10 @@ export const BookingWizard = ({
           </div>
 
           <div className="summary-line">
-            <span>Est. AR tax ({formatPercent(pricing.combinedTaxRate)})</span>
-            <strong>{formatCurrency(pricing.totalTaxAmount)}</strong>
+            <span>Arkansas tax</span>
+            <strong>
+              {taxKnown ? formatCurrency(tax) : "At confirmation"}
+            </strong>
           </div>
 
           <div className="summary-line">
@@ -1190,7 +1195,7 @@ export const BookingWizard = ({
 
           <div className="summary-total">
             <span>Due today</span>
-            <strong>{formatCurrency(pricing.grandTotal)}</strong>
+            <strong>{due}</strong>
           </div>
 
           <p className="summary-stripe-note">
@@ -1264,10 +1269,10 @@ export const BookingWizard = ({
               </div>
               <div className="summary-divider" />
               <div className="summary-line">
-                <span>
-                  Est. AR tax ({formatPercent(pricing.combinedTaxRate)})
-                </span>
-                <strong>{formatCurrency(pricing.totalTaxAmount)}</strong>
+                <span>Arkansas tax</span>
+                <strong>
+                  {taxKnown ? formatCurrency(tax) : "At confirmation"}
+                </strong>
               </div>
               <div className="summary-line">
                 <span>Drop-off → Pickup</span>
@@ -1289,8 +1294,7 @@ export const BookingWizard = ({
                 {totalBins} bins · {values.weeks} wks
               </span>
               <strong>
-                {formatCurrency(pricing.grandTotal)}{" "}
-                {mobileSummaryOpen ? "▾" : "▴"}
+                {due} {mobileSummaryOpen ? "▾" : "▴"}
               </strong>
             </button>
             {step < 5 ? (

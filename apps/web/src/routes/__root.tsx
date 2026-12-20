@@ -135,7 +135,7 @@ const RootDocument = () => {
           {interactive ? <Rentals key={pathname} /> : <Outlet />}
         </main>
         {!interactive && <Footer />}
-        {!interactive && <MobileBottomNav />}
+        {!interactive && pathname !== "/book" && <MobileBottomNav />}
         <Scripts />
       </body>
     </html>
