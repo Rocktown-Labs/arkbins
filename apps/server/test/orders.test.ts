@@ -8,6 +8,7 @@ import {
   test,
 } from "bun:test";
 
+import { today } from "../src/order-policy";
 import type { AuditEvent, Issue, Order } from "../src/orders";
 import { admin, customer, future, startWorker } from "./harness";
 
@@ -284,13 +285,17 @@ describe("idempotent retries", () => {
   });
 });
 
+// SQLite date('now') is UTC. Late-pickup math uses the server's America/Chicago business date.
+const chicagoDay = (offsetDays: number) =>
+  new Date(Date.parse(`${today()}T12:00:00Z`) + offsetDays * 86_400_000)
+    .toISOString()
+    .slice(0, 10);
+
 // The API refuses past start dates, so tests that need a started order move it back in the database.
 const startedToday = (id: string) =>
   worker.db
-    .prepare(
-      "UPDATE rental_orders SET start_date=date('now','-1 day') WHERE id=?1"
-    )
-    .bind(id)
+    .prepare("UPDATE rental_orders SET start_date=?2 WHERE id=?1")
+    .bind(id, chicagoDay(-1))
     .run();
 
 describe("duplicate bookings", () => {
@@ -338,10 +343,8 @@ describe("duplicate bookings", () => {
 // Moves a delivered order's return date back so its pickup is late.
 const overdueBy = (id: string, days: number) =>
   worker.db
-    .prepare(
-      "UPDATE rental_orders SET start_date=date('now','-30 days'),end_date=date('now',?2) WHERE id=?1"
-    )
-    .bind(id, `-${days} days`)
+    .prepare("UPDATE rental_orders SET start_date=?2,end_date=?3 WHERE id=?1")
+    .bind(id, chicagoDay(-30), chicagoDay(-days))
     .run();
 
 const deliveredLate = async (days: number, over = {}) => {
