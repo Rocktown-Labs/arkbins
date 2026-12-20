@@ -100,7 +100,7 @@ export const BookingReviewStep = ({
         <dl className="review-recap-list">
           <RecapRow
             label="Order"
-            editLabel="Edit package and add-ons"
+            editLabel="Edit order"
             onEdit={() => onEditStep(REVIEW_EDIT_STEP.order)}
           >
             <span>{orderLabel}</span>

@@ -149,7 +149,7 @@ export const formatOrderLabel = (
   donationBins: number
 ): string => {
   const parts = [
-    `${bins} bins`,
+    `${bins} ${bins === 1 ? "bin" : "bins"}`,
     `${dollies} ${dollies === 1 ? "dolly" : "dollies"}`,
   ];
   if (donationBins > 0) {
