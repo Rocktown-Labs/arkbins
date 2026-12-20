@@ -311,20 +311,25 @@ describe("checkout.session.completed webhook", () => {
     expect(bad.status).toBe(400);
   });
 
-  test("verifies signatures asynchronously and fulfills payment idempotently", async () => {
+  test.each([
+    "checkout.session.completed",
+    "checkout.session.async_payment_succeeded",
+  ])("fulfills signed %s only once", async (eventType) => {
+    const tag = eventType.endsWith("completed") ? "paid" : "delayed";
+    const email = `${tag}.renter@gmail.com`;
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
-        email: "Paid.Renter@Gmail.com",
-        deliveryAddress: "300 Paid Lane, Searcy",
+        email,
+        deliveryAddress: `300 ${tag} Lane, Searcy`,
       }),
       stripe: {
         checkout: {
           sessions: {
             create: () =>
               Promise.resolve({
-                id: "cs_test_paid",
+                id: `cs_test_${tag}`,
                 url: "https://checkout.stripe.test/paid",
               }),
           },
@@ -336,21 +341,21 @@ describe("checkout.session.completed webhook", () => {
       return;
     }
     const payload = JSON.stringify({
-      id: "evt_test_paid",
+      id: `evt_test_${tag}`,
       object: "event",
-      type: "checkout.session.completed",
+      type: eventType,
       data: {
         object: {
-          id: "cs_test_paid",
+          id: `cs_test_${tag}`,
           object: "checkout.session",
           mode: "payment",
           payment_status: "paid",
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId },
-          customer: "cus_test_paid",
-          customer_email: "Paid.Renter@Gmail.com",
+          customer: `cus_test_${tag}`,
+          customer_email: email,
           customer_details: {
-            email: "Paid.Renter@Gmail.com",
+            email,
             name: "Paid Renter",
           },
         },
@@ -373,7 +378,7 @@ describe("checkout.session.completed webhook", () => {
       .prepare(
         `SELECT id,email,"emailVerified","stripeCustomerId" FROM "user" WHERE email=?`
       )
-      .bind("paid.renter@gmail.com")
+      .bind(email)
       .first<{
         id: string;
         email: string;
@@ -381,9 +386,9 @@ describe("checkout.session.completed webhook", () => {
         stripeCustomerId: string;
       }>();
     expect(user).toMatchObject({
-      email: "paid.renter@gmail.com",
+      email,
       emailVerified: 1,
-      stripeCustomerId: "cus_test_paid",
+      stripeCustomerId: `cus_test_${tag}`,
     });
     expect(
       canCreateUser({ email: user?.email ?? "", emailVerified: true })
@@ -405,7 +410,7 @@ describe("checkout.session.completed webhook", () => {
       .first<{ userId: string; email: string; status: string; kit: string }>();
     expect(order).toMatchObject({
       userId: user?.id,
-      email: "paid.renter@gmail.com",
+      email,
       status: "booked",
       kit: "2br",
     });
@@ -424,7 +429,7 @@ describe("checkout.session.completed webhook", () => {
     expect(replay.status).toBe(200);
     const orders = await db
       .prepare("SELECT COUNT(*) AS n FROM rental_orders WHERE email=?")
-      .bind("paid.renter@gmail.com")
+      .bind(email)
       .first<number>("n");
     expect(orders).toBe(1);
   });

@@ -168,7 +168,10 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (!verified.ok) {
       return c.json(verified.body, verified.status);
     }
-    if (verified.event.type === "checkout.session.completed") {
+    if (
+      verified.event.type === "checkout.session.completed" ||
+      verified.event.type === "checkout.session.async_payment_succeeded"
+    ) {
       await fulfillCheckoutSession({
         db: c.env.DB,
         auth: auth(c.env),
