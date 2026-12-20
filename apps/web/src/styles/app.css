@@ -10492,7 +10492,8 @@ body:has(.move-dialog[open]) {
 .sticker-pages {
   display: grid;
   gap: 24px;
-  justify-content: center;
+  justify-content: safe center;
+  overflow-x: auto;
 }
 
 /* One US Letter page: 2 columns x 3 rows of 3in stickers inside 0.5in margins. */
@@ -10567,6 +10568,7 @@ body:has(.move-dialog[open]) {
 
   .sticker-pages {
     display: block;
+    overflow: visible;
   }
 
   .sticker-page {
@@ -10609,8 +10611,8 @@ body:has(.move-dialog[open]) {
   width: 96px;
   height: 96px;
   object-fit: cover;
-  border-radius: 8px;
-  border: 1px solid #c9bfa8;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border);
 }
 
 .bin-photos li button {
@@ -10621,23 +10623,30 @@ body:has(.move-dialog[open]) {
   height: 24px;
   border-radius: 50%;
   border: 0;
-  background: rgb(16 63 54 / 85%);
-  color: #fff0d6;
+  background: color-mix(in srgb, var(--brand-primary) 85%, transparent);
+  color: var(--surface-soft);
   cursor: pointer;
 }
 
 .bin-photo-add {
+  position: relative;
   display: inline-block;
+  overflow: hidden;
   padding: 6px 12px;
-  border: 2px dashed #103f36;
-  border-radius: 8px;
+  border: 2px dashed var(--brand-primary);
+  border-radius: var(--radius-sm);
   cursor: pointer;
   font-weight: 600;
 }
 
+.bin-photo-add:focus-within {
+  outline: 2px solid var(--brand-accent-strong);
+  outline-offset: 2px;
+}
+
 .bin-photo-add input {
   position: absolute;
-  width: 1px;
-  height: 1px;
+  inset: 0;
+  cursor: pointer;
   opacity: 0;
 }

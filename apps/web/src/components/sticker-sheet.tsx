@@ -1,14 +1,22 @@
 import { useMemo, useState, useSyncExternalStore } from "react";
+import { flushSync } from "react-dom";
 
 import { getQrMatrix } from "../lib/qr";
 import type { StickerSpec } from "../lib/stickers";
-import { chunk, stickerRun, stickerUrl } from "../lib/stickers";
+import {
+  MAX_SHEET_STICKERS,
+  chunk,
+  clampCount,
+  stickerRun,
+  stickerUrl,
+} from "../lib/stickers";
 import { QrCameraScanner } from "./QrCameraScanner";
 
 const GREEN = "#103F36";
 const CREAM = "#FFF0D6";
 const ORANGE = "#FF9868";
 const BRICK = "#8B261C";
+// Must match the 2 columns x 3 rows of `.sticker-page` in app.css (US Letter, 0.5in margins).
 const PER_PAGE = 6;
 
 // The brand's 3"×3" waterproof decal (public/assets/b1-qr-decal-BIN-042.svg), drawn in a
@@ -28,15 +36,20 @@ export const StickerDecal = ({
   const plate = 168;
   const module = plate / (matrix.size + 4);
   const band = sticker.kind === "donation" ? BRICK : GREEN;
-  const path = matrix.data
-    .flatMap((row, r) =>
-      row.map((dark, c) =>
-        dark
-          ? `M${(66 + (c + 2) * module).toFixed(2)},${(76 + (r + 2) * module).toFixed(2)}h${module.toFixed(2)}v${module.toFixed(2)}h-${module.toFixed(2)}z`
-          : ""
-      )
-    )
-    .join("");
+  // The stack view's size slider re-renders every decal, so build each path once per QR.
+  const path = useMemo(
+    () =>
+      matrix.data
+        .flatMap((row, r) =>
+          row.map((dark, c) =>
+            dark
+              ? `M${(66 + (c + 2) * module).toFixed(2)},${(76 + (r + 2) * module).toFixed(2)}h${module.toFixed(2)}v${module.toFixed(2)}h-${module.toFixed(2)}z`
+              : ""
+          )
+        )
+        .join(""),
+    [matrix, module]
+  );
   const clip = `decal-${sticker.code}`;
   return (
     <svg
@@ -93,7 +106,12 @@ export const StickerDecal = ({
           x="66"
           y="76"
         />
-        <path className="sticker-qr-modules" d={path} fill={GREEN} />
+        <path
+          className="sticker-qr-modules"
+          d={path}
+          fill={GREEN}
+          shapeRendering="crispEdges"
+        />
         <text
           fill={ORANGE}
           fontFamily="'JetBrains Mono', monospace"
@@ -175,8 +193,8 @@ const numberFrom = (value: unknown, fallback: number) => {
 export const stickerSettings = (
   search: Record<string, unknown>
 ): StickerSettings => ({
-  count: numberFrom(search.count, 10),
-  don: numberFrom(search.don, 2),
+  count: clampCount(numberFrom(search.count, 10), MAX_SHEET_STICKERS),
+  don: clampCount(numberFrom(search.don, 2), MAX_SHEET_STICKERS),
   start: typeof search.start === "string" ? search.start : "BIN-001",
   target: search.target === "here" ? "here" : "live",
 });
@@ -206,6 +224,15 @@ export const StickerSheet = ({ initial }: { initial: StickerSettings }) => {
   const origin = settings.target === "here" && here ? here : undefined;
   const set = (patch: Partial<typeof settings>) =>
     setSettings((prev) => ({ ...prev, ...patch }));
+  // Codes scanned before the settings changed no longer count toward this sheet.
+  const onSheet = scanned.filter((code) =>
+    stickers.some((sticker) => sticker.code === code)
+  );
+  // The stack demo has no decals to print, so printing always prints the sheet.
+  const print = () => {
+    flushSync(() => setView("sheet"));
+    window.print();
+  };
   const onScan = (raw: string) => {
     const code = scannedCode(raw);
     if (code) {
@@ -236,7 +263,14 @@ export const StickerSheet = ({ initial }: { initial: StickerSettings }) => {
               min={0}
               type="number"
               value={settings.count}
-              onChange={(event) => set({ count: Number(event.target.value) })}
+              onChange={(event) =>
+                set({
+                  count: clampCount(
+                    Number(event.target.value),
+                    MAX_SHEET_STICKERS
+                  ),
+                })
+              }
             />
           </label>
           <label>
@@ -246,7 +280,14 @@ export const StickerSheet = ({ initial }: { initial: StickerSettings }) => {
               min={0}
               type="number"
               value={settings.don}
-              onChange={(event) => set({ don: Number(event.target.value) })}
+              onChange={(event) =>
+                set({
+                  don: clampCount(
+                    Number(event.target.value),
+                    MAX_SHEET_STICKERS
+                  ),
+                })
+              }
             />
           </label>
           <label className="sticker-check">
@@ -275,11 +316,7 @@ export const StickerSheet = ({ initial }: { initial: StickerSettings }) => {
           >
             Stacked totes demo
           </button>
-          <button
-            className="btn btn-primary"
-            type="button"
-            onClick={() => window.print()}
-          >
+          <button className="btn btn-primary" type="button" onClick={print}>
             Print
           </button>
           <button type="button" onClick={() => setScanning((on) => !on)}>
@@ -312,14 +349,14 @@ export const StickerSheet = ({ initial }: { initial: StickerSettings }) => {
               autoStart
               compact
               cooldownMs={600}
-              subtitle="Point at the stack; each new sticker is ticked off."
               title="Scan test"
               onClose={() => setScanning(false)}
               onScan={onScan}
             />
             <output>
-              Scanned {scanned.length} of {stickers.length}:{" "}
-              {scanned.join(", ") || "none yet"}
+              Point at the stack; each new sticker is ticked off. Scanned{" "}
+              {onSheet.length} of {stickers.length}:{" "}
+              {onSheet.join(", ") || "none yet"}
             </output>
             <button type="button" onClick={() => setScanned([])}>
               Reset
