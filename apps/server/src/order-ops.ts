@@ -36,7 +36,7 @@ const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
 ), stock AS (
  SELECT (SELECT total FROM inventory WHERE sku='tote') tote,(SELECT total FROM inventory WHERE sku='dolly') dolly,
  (SELECT total FROM inventory WHERE sku='donation_tote') donation,
- (SELECT outstanding FROM tote_plan WHERE id=1) planned,(SELECT received_total FROM tote_plan WHERE id=1) received
+ COALESCE((SELECT outstanding FROM tote_plan WHERE id=1),0) planned,COALESCE((SELECT received_total FROM tote_plan WHERE id=1),0) received
 ) ${tail}`;
 
 // One row: free units on the busiest day of the range. freeDonationTotes is NULL while untracked.

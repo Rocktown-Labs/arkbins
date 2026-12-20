@@ -10984,7 +10984,7 @@ body:has(.move-dialog[open]) {
   font-size: 20px;
   font-weight: 700;
 }
-.tote-ledger-form {
+.tote-ledger .tote-ledger-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;

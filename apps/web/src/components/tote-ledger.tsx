@@ -20,6 +20,16 @@ const STAT_LABELS: [keyof ToteFlow, string][] = [
 ];
 
 // The server answers with `{ totes }` on success and `{ error }` otherwise.
+const statusMessage = (status: number): string => {
+  if (status === 401 || status === 403) {
+    return "Your admin session cannot change totes. Sign in again.";
+  }
+  if (status === 429) {
+    return "Too many tries. Wait a moment and try again.";
+  }
+  return "Could not update totes. Try again.";
+};
+
 const flowFrom = (body: unknown): ToteFlow | null =>
   body && typeof body === "object" && "totes" in body
     ? (body as { totes: ToteFlow }).totes
@@ -64,17 +74,23 @@ export const ToteLedger = () => {
     setBusy(true);
     setError("");
     let next: ToteFlow | null = null;
+    let message = "Could not update totes. Try again.";
     try {
       const response = await request();
-      next = flowFrom(await response.json());
+      if (response.ok) {
+        next = flowFrom(await response.json());
+      } else {
+        message = statusMessage(response.status);
+      }
     } catch {
       next = null;
     }
     setBusy(false);
     if (next) {
       setFlow(next);
+      setPlanned(String(next.planned));
     } else {
-      setError("Could not update totes. Try again.");
+      setError(message);
     }
     return next;
   };

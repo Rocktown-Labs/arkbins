@@ -948,13 +948,16 @@ export const orders = new Hono<OrdersEnv>()
         return c.json({ error: "Forbidden" }, 403);
       }
       const { outstanding } = c.req.valid("json");
-      await withRetry(() =>
+      const saved = await withRetry(() =>
         c.env.DB.prepare(
-          `UPDATE tote_plan SET outstanding=?1,updated_by=?2,request_id=?3,updated_at=${now} WHERE id=1`
+          `UPDATE tote_plan SET outstanding=?1,updated_by=?2,request_id=?3,updated_at=${now} WHERE id=1 RETURNING outstanding`
         )
           .bind(outstanding, user.id, requestId ?? null)
-          .run()
+          .first<{ outstanding: number }>()
       );
+      if (!saved) {
+        return c.json({ error: "Tote plan is missing" }, 500);
+      }
       const totes = await withRetry(() => toteFlow(c.env.DB, today()));
       logEvent("inventory.planned", requestId, {
         outstanding,
