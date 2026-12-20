@@ -94,6 +94,7 @@ const Login = () => {
   const [google, setGoogle] = useState(false);
   const [magicSent, setMagicSent] = useState("");
   const [error, setError] = useState(locationError);
+  const [passwordError, setPasswordError] = useState("");
   const [busy, setBusy] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
   const [turnstileReset, setTurnstileReset] = useState(0);
@@ -123,7 +124,7 @@ const Login = () => {
           })
         : await authClient.signIn.email(input);
       if (result.error) {
-        setError(
+        setPasswordError(
           result.error.status === 429
             ? message(429)
             : "Check your email and password, then try again."
@@ -133,7 +134,7 @@ const Login = () => {
       }
       location.reload();
     } catch {
-      setError("Connection failed. Try again.");
+      setPasswordError("Connection failed. Try again.");
     }
     setBusy(false);
   };
@@ -225,7 +226,7 @@ const Login = () => {
           {magicSent}.
         </p>
       )}
-      <details className="test-sign-in" open={register || undefined}>
+      <details className="test-sign-in">
         <summary>Test account sign-in (password)</summary>
         <form onSubmit={submit}>
           {register && (
@@ -259,13 +260,14 @@ const Login = () => {
             {register ? "Create account" : "Sign in"}
           </button>
         </form>
+        {passwordError && <p role="alert">{passwordError}</p>}
         <button
           className="btn-secondary"
           type="button"
           disabled={busy}
           onClick={() => {
             setRegister(!register);
-            setError("");
+            setPasswordError("");
           }}
         >
           {register ? "Back to sign in" : "Create an account"}
@@ -1061,7 +1063,7 @@ const OverdueNote = ({
   <p role="note">
     {admin
       ? `Overdue: return date ${endDate} has passed and the totes are not picked up yet.`
-      : `Your return date, ${endDate}, has passed and pickup is still open. We'll reach out to schedule it. A late fee applies only if the totes aren't ready when we arrive.`}
+      : `Your return date, ${endDate}, has passed and pickup is still open. We’ll reach out to schedule it. A late fee applies only if the totes aren’t ready when we arrive.`}
   </p>
 );
 
