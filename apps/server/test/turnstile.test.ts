@@ -35,6 +35,12 @@ const future = (days: number) => {
 };
 
 const booking = (over: Record<string, unknown> = {}) => ({
+  agreement: {
+    name: "Guest Renter",
+    signature: "Guest Renter",
+    pickup: "Morning",
+    accepted: true,
+  },
   email: "turnstile.guest@example.com",
   city: "Searcy",
   contactPhone: "501-555-0100",

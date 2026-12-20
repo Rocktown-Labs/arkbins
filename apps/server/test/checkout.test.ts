@@ -41,6 +41,12 @@ const future = (days: number) => {
 };
 
 const booking = (over: Record<string, unknown> = {}) => ({
+  agreement: {
+    name: "Guest Renter",
+    signature: "Guest Renter",
+    pickup: "Morning",
+    accepted: true,
+  },
   email: "Guest.Renter@Gmail.com",
   city: "Searcy",
   contactPhone: "501-555-0100",
@@ -180,6 +186,11 @@ describe("unauthenticated guest checkout", () => {
   });
 
   test("saves a pending order and keeps ArkBins booking rules", async () => {
+    const unsigned = await request("/api/checkout", {
+      method: "POST",
+      body: JSON.stringify(booking({ agreement: undefined })),
+    });
+    expect(unsigned.status).toBe(400);
     const past = await request("/api/checkout", {
       method: "POST",
       body: JSON.stringify(booking({ startDate: "2020-01-01" })),

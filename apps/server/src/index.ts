@@ -260,6 +260,12 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (!parsed.success) {
       return c.json({ error: "Invalid checkout" }, 400);
     }
+    if (!parsed.data.agreement) {
+      return c.json(
+        { error: "Sign the rental agreement before checkout." },
+        400
+      );
+    }
     const keyHeader = c.req.header("Idempotency-Key");
     const key = keyHeader ? idempotencyKey.safeParse(keyHeader) : null;
     if (keyHeader && !key?.success) {
