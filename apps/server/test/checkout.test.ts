@@ -322,6 +322,7 @@ describe("checkout.session.completed webhook", () => {
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
         email,
+        startDate: future(tag === "paid" ? 3 : 60),
         deliveryAddress: `300 ${tag} Lane, Searcy`,
       }),
       stripe: {
