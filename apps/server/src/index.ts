@@ -1,24 +1,36 @@
 import type { D1Database } from "@cloudflare/workers-types";
-import { betterAuth } from "better-auth";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 
+import { AUTH_ALLOWLIST, createAuth, googleProvider } from "./auth";
+import type { AuthBindings } from "./auth";
+import {
+  checkoutInput,
+  createPendingCheckout,
+  fulfillCheckoutSession,
+  verifyStripeEvent,
+} from "./checkout";
 import {
   errorKind,
   isTransient,
   reconcile,
   UNAVAILABLE,
   withRetry,
+  capacitySql,
 } from "./order-ops";
+import {
+  availabilityQuery,
+  cities,
+  kits,
+  quote,
+  quoteInput,
+  windows,
+} from "./order-policy";
 import { orders } from "./orders";
+import { stripeConfigured } from "./stripe-client";
 
-interface Bindings {
+interface Bindings extends AuthBindings {
   DB: D1Database;
-  ORIGIN: string;
-  AUTH_URL: string;
-  BETTER_AUTH_SECRET: string;
-  GOOGLE_CLIENT_ID?: string;
-  GOOGLE_CLIENT_SECRET?: string;
 }
 interface User {
   id: string;
@@ -26,60 +38,7 @@ interface User {
   name: string;
   role: "customer" | "admin";
 }
-const google = (e: Bindings) =>
-  e.GOOGLE_CLIENT_ID && e.GOOGLE_CLIENT_SECRET
-    ? {
-        google: {
-          clientId: e.GOOGLE_CLIENT_ID,
-          clientSecret: e.GOOGLE_CLIENT_SECRET,
-        },
-      }
-    : {};
-const auth = (e: Bindings) => {
-  if (!e.BETTER_AUTH_SECRET) {
-    throw new Error("Missing auth configuration");
-  }
-  return betterAuth({
-    database: e.DB,
-    baseURL: e.AUTH_URL,
-    secret: e.BETTER_AUTH_SECRET,
-    trustedOrigins: [e.ORIGIN],
-    logger: { disabled: true },
-    rateLimit: { enabled: true, storage: "database" },
-    advanced: {
-      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
-      useSecureCookies: true,
-      // Web and API are different sites (*.workers.dev), so cookies must be
-      // sent on cross-site fetches with credentials.
-      defaultCookieAttributes: {
-        sameSite: "none",
-        secure: true,
-        httpOnly: true,
-      },
-    },
-    emailAndPassword: { enabled: true, minPasswordLength: 12 },
-    // Encrypted session copy in a cookie: most API calls skip the D1 session read (Finding 8).
-    // Trade-off: a session revoked elsewhere keeps working for up to 5 minutes.
-    session: {
-      cookieCache: { enabled: true, maxAge: 5 * 60, strategy: "jwe" },
-    },
-    socialProviders: google(e),
-    account: { accountLinking: { enabled: false } },
-    databaseHooks: {
-      user: {
-        create: {
-          before: (user) =>
-            Promise.resolve(
-              user.email.toLowerCase().endsWith("@example.invalid") ||
-                user.emailVerified
-                ? { data: user }
-                : false
-            ),
-        },
-      },
-    },
-  });
-};
+const auth = (e: Bindings) => createAuth(e);
 interface Variables {
   user: User;
   requestId: string;
@@ -91,13 +50,11 @@ const LOG_AREAS = [
   "availability",
   "quote",
   "catalog",
+  "checkout",
   "me",
   "admin",
   "inventory",
 ] as const;
-// Logs carry only: request id, coarse area, method, status, latency and the
-// error class name. Never paths with ids, query strings, headers, cookies,
-// bodies, emails or error messages (those can contain private data).
 const areaOf = (path: string) =>
   LOG_AREAS.find((name) => path.startsWith(`/api/${name}`)) ?? "other";
 const logLine = (
@@ -119,6 +76,13 @@ const levelFor = (status: number) => {
   }
   return status >= 400 ? "warn" : "info";
 };
+const PUBLIC_API = new Set([
+  "/api/catalog",
+  "/api/availability",
+  "/api/quote",
+  "/api/checkout",
+]);
+const isStripeWebhook = (path: string) => path === "/api/auth/stripe/webhook";
 const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   .use("*", async (c, proceed) => {
     const requestId = crypto.randomUUID();
@@ -149,6 +113,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   .use("*", async (c, proceed) => {
     if (
       !["GET", "HEAD", "OPTIONS"].includes(c.req.method) &&
+      !isStripeWebhook(c.req.path) &&
       c.req.header("origin") !== c.env.ORIGIN
     ) {
       return c.json({ error: "Origin rejected" }, 403);
@@ -159,32 +124,98 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     c.json({
       service: "arkbins-server",
       mode: "auth-preview",
-      google: Boolean(google(c.env).google),
-      payments: false,
+      google: Boolean(googleProvider(c.env).google),
+      payments: stripeConfigured(c.env),
       dispatch: false,
     })
   )
+  .post("/api/auth/stripe/webhook", async (c) => {
+    const payload = await c.req.text();
+    const verified = await verifyStripeEvent({
+      env: c.env,
+      payload,
+      signature: c.req.header("stripe-signature"),
+    });
+    if (!verified.ok) {
+      return c.json(verified.body, verified.status);
+    }
+    if (verified.event.type === "checkout.session.completed") {
+      await fulfillCheckoutSession({
+        db: c.env.DB,
+        auth: auth(c.env),
+        origin: c.env.ORIGIN,
+        session: verified.event.data.object,
+      });
+    }
+    return c.json({ received: true }, 200);
+  })
   .on(["POST", "GET"], "/api/auth/*", (c) => {
     const path = c.req.path.slice("/api/auth/".length);
-    if (
-      ![
-        "sign-up/email",
-        "sign-in/email",
-        "sign-in/social",
-        "callback/google",
-        "sign-out",
-        "get-session",
-        "error",
-      ].includes(path)
-    ) {
+    if (!AUTH_ALLOWLIST.includes(path as (typeof AUTH_ALLOWLIST)[number])) {
       return c.json({ error: "Not available" }, 404);
     }
     return auth(c.env).handler(c.req.raw);
   })
+  .get("/api/catalog", async (c) => {
+    const tote = await withRetry(() =>
+      c.env.DB.prepare("SELECT total FROM inventory WHERE sku='tote'").first<
+        number | null
+      >("total")
+    );
+    return c.json({ kits, cities, windows, fleetTotes: tote ?? 0 }, 200);
+  })
+  .get("/api/availability", async (c) => {
+    const parsed = availabilityQuery.safeParse({
+      start: c.req.query("start"),
+      weeks: c.req.query("weeks"),
+    });
+    if (!parsed.success) {
+      return c.json({ error: "Invalid availability query" }, 400);
+    }
+    const free = await withRetry(() =>
+      c.env.DB.prepare(capacitySql)
+        .bind(parsed.data.start, parsed.data.weeks * 7)
+        .first<{
+          freeTotes: number;
+          freeDollies: number;
+          freeDonationTotes: number | null;
+        }>()
+    );
+    const donation = free?.freeDonationTotes ?? null;
+    return c.json(
+      {
+        availableTotes: Math.max(free?.freeTotes ?? 0, 0),
+        availableDollies: Math.max(free?.freeDollies ?? 0, 0),
+        availableDonationTotes:
+          donation === null ? null : Math.max(donation, 0),
+      },
+      200
+    );
+  })
+  .post("/api/quote", async (c) => {
+    const parsed = quoteInput.safeParse(await c.req.json());
+    if (!parsed.success) {
+      return c.json({ error: "Invalid quote" }, 400);
+    }
+    return c.json(quote(parsed.data), 200);
+  })
+  .post("/api/checkout", async (c) => {
+    const parsed = checkoutInput.safeParse(await c.req.json());
+    if (!parsed.success) {
+      return c.json({ error: "Invalid checkout" }, 400);
+    }
+    const result = await createPendingCheckout({
+      db: c.env.DB,
+      env: c.env,
+      input: parsed.data,
+    });
+    return c.json(result.body, result.status);
+  })
   .use("/api/*", async (c, proceed) => {
-    // Session reads hit D1 on every API call, so they get the same bounded retry as order reads.
-    // returnHeaders: the refreshed cache cookie must reach the browser, or every call after
-    // the first 5 minutes falls back to D1.
+    if (PUBLIC_API.has(c.req.path)) {
+      await proceed();
+      return;
+    }
     const { headers, response: session } = await withRetry(() =>
       auth(c.env).api.getSession({
         headers: c.req.raw.headers,
@@ -226,8 +257,8 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     return c.json({ error: "Request failed" }, 500);
   });
 export type AppType = typeof app;
-// Hourly cron (see alchemy.run.ts): repair shortfall issues and log health.
 export { app };
+export { createAuth } from "./auth";
 
 export default {
   fetch: app.fetch,

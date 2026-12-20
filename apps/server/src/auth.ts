@@ -1,0 +1,115 @@
+import { stripe } from "@better-auth/stripe";
+import type { D1Database } from "@cloudflare/workers-types";
+import { betterAuth } from "better-auth";
+import { magicLink } from "better-auth/plugins";
+
+import { sendMagicLinkEmail } from "./email";
+import type { EmailEnv } from "./email";
+import { createStripeClient, stripeWebhookSecret } from "./stripe-client";
+import type { StripeEnv } from "./stripe-client";
+
+export interface AuthBindings extends EmailEnv, StripeEnv {
+  DB: D1Database;
+  ORIGIN: string;
+  AUTH_URL: string;
+  BETTER_AUTH_SECRET: string;
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+}
+
+export const AUTH_ALLOWLIST = [
+  "sign-up/email",
+  "sign-in/email",
+  "sign-in/social",
+  "callback/google",
+  "sign-out",
+  "get-session",
+  "error",
+  "sign-in/magic-link",
+  "magic-link/verify",
+  "stripe/webhook",
+  "subscription/billing-portal",
+  "subscription/upgrade",
+  "subscription/cancel",
+  "subscription/restore",
+  "subscription/list",
+  "subscription/success",
+] as const;
+
+export const googleProvider = (env: AuthBindings) =>
+  env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+    ? {
+        google: {
+          clientId: env.GOOGLE_CLIENT_ID,
+          clientSecret: env.GOOGLE_CLIENT_SECRET,
+        },
+      }
+    : {};
+
+export const canCreateUser = (user: {
+  email: string;
+  emailVerified?: boolean | null;
+}) =>
+  user.email.toLowerCase().endsWith("@example.invalid") ||
+  Boolean(user.emailVerified);
+
+export const createAuth = (env: AuthBindings) => {
+  if (!env.BETTER_AUTH_SECRET) {
+    throw new Error("Missing auth configuration");
+  }
+  const stripeClient = createStripeClient(env);
+  return betterAuth({
+    database: env.DB,
+    baseURL: env.AUTH_URL,
+    secret: env.BETTER_AUTH_SECRET,
+    trustedOrigins: [env.ORIGIN],
+    logger: { disabled: true },
+    rateLimit: { enabled: true, storage: "database" },
+    advanced: {
+      ipAddress: { ipAddressHeaders: ["cf-connecting-ip"] },
+      useSecureCookies: true,
+      defaultCookieAttributes: {
+        sameSite: "none",
+        secure: true,
+        httpOnly: true,
+      },
+    },
+    emailAndPassword: { enabled: true, minPasswordLength: 12 },
+    session: {
+      cookieCache: { enabled: true, maxAge: 5 * 60, strategy: "jwe" },
+    },
+    socialProviders: googleProvider(env),
+    account: {
+      accountLinking: {
+        enabled: true,
+        trustedProviders: ["google"],
+      },
+    },
+    databaseHooks: {
+      user: {
+        create: {
+          before: (user) =>
+            Promise.resolve(canCreateUser(user) ? { data: user } : false),
+        },
+      },
+    },
+    plugins: [
+      magicLink({
+        sendMagicLink: async ({ email, url }) => {
+          await sendMagicLinkEmail(env, { email, url });
+        },
+      }),
+      stripe({
+        stripeClient,
+        stripeWebhookSecret: stripeWebhookSecret(env),
+        createCustomerOnSignUp: false,
+        subscription: {
+          enabled: true,
+          plans: [],
+        },
+      }),
+    ],
+  });
+};
+
+export type AuthInstance = ReturnType<typeof createAuth>;

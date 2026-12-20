@@ -37,6 +37,35 @@ export default Alchemy.Stack(
           GOOGLE_CLIENT_SECRET: googleClientSecret.value,
         }
       : {};
+    // Stripe and Resend stay optional so pr-* previews boot before the ArkBins
+    // Stripe account and sending domain are connected. Missing values become
+    // runtime checks, never a failed Worker start.
+    const stripeSecretKey = yield* Config.option(
+      Config.Redacted("STRIPE_SECRET_KEY")
+    );
+    const stripeWebhookSecret = yield* Config.option(
+      Config.Redacted("STRIPE_WEBHOOK_SECRET")
+    );
+    const resendApiKey = yield* Config.option(
+      Config.Redacted("RESEND_API_KEY")
+    );
+    const resendFromEmail = yield* Config.option(
+      Config.String("RESEND_FROM_EMAIL")
+    );
+    const payments: Record<string, Redacted.Redacted<string> | string> = {
+      ...(Option.isSome(stripeSecretKey)
+        ? { STRIPE_SECRET_KEY: stripeSecretKey.value }
+        : {}),
+      ...(Option.isSome(stripeWebhookSecret)
+        ? { STRIPE_WEBHOOK_SECRET: stripeWebhookSecret.value }
+        : {}),
+      ...(Option.isSome(resendApiKey)
+        ? { RESEND_API_KEY: resendApiKey.value }
+        : {}),
+      ...(Option.isSome(resendFromEmail)
+        ? { RESEND_FROM_EMAIL: resendFromEmail.value }
+        : {}),
+    };
     // auth and local stay long-lived. pr-<n> is one pull-request preview.
     assertAllowedStage(stage);
     const names = stageResourceNames(stage);
@@ -57,6 +86,7 @@ export default Alchemy.Stack(
         DB: db,
         BETTER_AUTH_SECRET: authSecret,
         ...google,
+        ...payments,
         AUTH_URL: `https://${names.server}.rocktown-labs.workers.dev`,
         ORIGIN:
           stage === "local"

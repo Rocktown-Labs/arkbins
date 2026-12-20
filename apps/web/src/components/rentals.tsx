@@ -1,7 +1,9 @@
+import { stripeClient } from "@better-auth/stripe/client";
+import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect } from "react";
 import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
@@ -9,7 +11,10 @@ import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
-export const authClient = createAuthClient({ baseURL });
+export const authClient = createAuthClient({
+  baseURL,
+  plugins: [magicLinkClient(), stripeClient({ subscription: true })],
+});
 const client = hc<AppType>(baseURL, { init: { credentials: "include" } });
 const { api } = client;
 type Catalog = InferResponseType<typeof api.catalog.$get, 200>;
@@ -51,6 +56,7 @@ const nextPathFrom = (search: string) => {
 const Login = () => {
   const [register, setRegister] = useState(false);
   const [google, setGoogle] = useState(false);
+  const [magicSent, setMagicSent] = useState("");
   const [error, setError] = useState(locationError);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
@@ -157,9 +163,74 @@ const Login = () => {
           Continue with Google
         </button>
       )}
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const email = String(
+            new FormData(event.currentTarget).get("magic-email")
+          ).trim();
+          setBusy(true);
+          try {
+            const result = await authClient.signIn.magicLink({
+              email,
+              callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
+            });
+            if (result.error) {
+              setError("Could not send a sign-in link. Try again.");
+            } else {
+              setMagicSent(email);
+              setError("");
+            }
+          } catch {
+            setError("Could not send a sign-in link. Try again.");
+          }
+          setBusy(false);
+        }}
+      >
+        <label>
+          Email for a sign-in link
+          <input
+            required
+            type="email"
+            name="magic-email"
+            autoComplete="email"
+          />
+        </label>
+        <button disabled={busy} type="submit">
+          Email me a sign-in link
+        </button>
+      </form>
+      {magicSent && (
+        <p>
+          If that inbox can receive mail, a sign-in link is on the way to{" "}
+          {magicSent}.
+        </p>
+      )}
     </>
   );
 };
+const CheckoutSuccess = () => (
+  <>
+    <h1>Payment received</h1>
+    <p>
+      Your rental is confirmed. Check your email for a sign-in link to open your
+      dashboard.
+    </p>
+    <p>
+      <a href="/dashboard">Go to dashboard</a> ·{" "}
+      <a href="/book">Book another rental</a>
+    </p>
+  </>
+);
+const CheckoutCancel = () => (
+  <>
+    <h1>Checkout cancelled</h1>
+    <p>No payment was taken. You can return to booking and try again.</p>
+    <p>
+      <a href="/book">Back to booking</a>
+    </p>
+  </>
+);
 const Booking = () => {
   const [catalog, setCatalog] = useState<Catalog>();
   const [kit, setKit] = useState<Order["kit"]>(() =>
@@ -183,7 +254,6 @@ const Booking = () => {
   const [free, setFree] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   useEffect(() => {
     api.catalog
       .$get()
@@ -235,6 +305,7 @@ const Booking = () => {
     const data = new FormData(e.currentTarget);
     const field = (key: string) => String(data.get(key)).trim();
     const json = {
+      email: field("email"),
       kit,
       weeks,
       city,
@@ -245,33 +316,25 @@ const Booking = () => {
       pickupAddress: field("pickup") || undefined,
       notes: field("notes") || undefined,
     };
-    const fingerprint = JSON.stringify(json);
-    const previous = bookingKey.current;
-    const attempt =
-      previous && previous.fingerprint === fingerprint
-        ? previous
-        : { fingerprint, key: crypto.randomUUID() };
-    bookingKey.current = attempt;
     try {
-      const response = await api.orders.$post(
-        { json },
-        { headers: { "Idempotency-Key": attempt.key } }
-      );
-      if (response.status === 201 || response.status === 200) {
-        bookingKey.current = null;
-        location.assign("/dashboard");
-        return;
-      }
-      if (response.status === 422) {
-        bookingKey.current = null;
-        setError(
-          "This booking was already sent with other details. Refresh and try again."
-        );
-        setBusy(false);
+      const response = await fetch(`${baseURL}/api/checkout`, {
+        method: "POST",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(json),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (
+        response.status === 201 &&
+        typeof body === "object" &&
+        body !== null &&
+        "checkoutUrl" in body &&
+        typeof body.checkoutUrl === "string"
+      ) {
+        location.assign(body.checkoutUrl);
         return;
       }
       if (response.status === 409) {
-        const body: unknown = await response.json().catch(() => null);
         const reason =
           typeof body === "object" &&
           body !== null &&
@@ -280,6 +343,13 @@ const Booking = () => {
             ? body.error
             : message(409);
         setError(reason);
+        setBusy(false);
+        return;
+      }
+      if (response.status === 503) {
+        setError(
+          "Checkout is saved, but card payments are not connected yet. ArkBins will confirm once Stripe is live."
+        );
         setBusy(false);
         return;
       }
@@ -360,6 +430,16 @@ const Booking = () => {
             </p>
           )}
           <label>
+            Email
+            <input
+              name="email"
+              required
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+            />
+          </label>
+          <label>
             Delivery address
             <input name="address" required minLength={5} maxLength={200} />
           </label>
@@ -382,7 +462,7 @@ const Booking = () => {
             <input name="notes" maxLength={500} />
           </label>
           <button type="submit" disabled={busy || !price || price.totes > free}>
-            Reserve bins
+            Continue to payment
           </button>
         </form>
       )}
@@ -1093,6 +1173,36 @@ const Workspace = ({ profile }: { profile: Profile }) => {
       <nav>
         {admin ? <a href="/admin">Orders</a> : <a href="/dashboard">Orders</a>}{" "}
         · <a href="/book">New booking</a>
+        {!admin && (
+          <>
+            {" "}
+            ·{" "}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const result = await authClient.subscription.billingPortal({
+                    returnUrl: `${location.origin}/dashboard`,
+                    disableRedirect: true,
+                  });
+                  if (result.data?.url) {
+                    location.assign(result.data.url);
+                    return;
+                  }
+                  setError(
+                    "Billing portal is unavailable until Stripe is connected."
+                  );
+                } catch {
+                  setError(
+                    "Billing portal is unavailable until Stripe is connected."
+                  );
+                }
+              }}
+            >
+              Manage billing
+            </button>
+          </>
+        )}
         {admin && (
           <>
             {" "}
@@ -1197,9 +1307,36 @@ export const Rentals = () => {
         )}
       </header>
       {error && <p role="alert">{error}</p>}
-      {profile === undefined && !error && "Checking account…"}
-      {profile === null && <Login />}
-      {profile && <Workspace profile={profile} />}
+      <AccountGate error={error} profile={profile} />
     </section>
   );
+};
+
+const guestPath = (path: string) =>
+  path === "/book" || path === "/book/success" || path === "/book/cancel";
+
+const AccountGate = ({
+  error,
+  profile,
+}: {
+  error: string;
+  profile: Profile | null | undefined;
+}) => {
+  const path = location.pathname;
+  if (profile === undefined) {
+    return error ? null : "Checking account…";
+  }
+  if (path === "/book/success") {
+    return <CheckoutSuccess />;
+  }
+  if (path === "/book/cancel") {
+    return <CheckoutCancel />;
+  }
+  if (profile === null) {
+    return path === "/book" ? <Booking /> : <Login />;
+  }
+  if (guestPath(path) && path !== "/book") {
+    return null;
+  }
+  return <Workspace profile={profile} />;
 };
