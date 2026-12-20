@@ -11,6 +11,7 @@
   "dependencies": {
     "@arkbins/auth": "workspace:*",
     "@arkbins/db": "workspace:*",
+    "@better-auth/expo": "catalog:",
     "better-auth": "catalog:",
     "hono": "^5.0.3",
     "varlock": "catalog:",

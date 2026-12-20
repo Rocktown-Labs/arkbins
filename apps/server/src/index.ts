@@ -1,4 +1,9 @@
-import type { D1Database } from "@cloudflare/workers-types";
+import { expo } from "@better-auth/expo";
+import type {
+  D1Database,
+  ExecutionContext,
+  ScheduledController,
+} from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
@@ -35,6 +40,18 @@ const google = (e: Bindings) =>
         },
       }
     : {};
+// The native app (custom scheme from apps/native/app.json) sends no Origin header; the
+// Better Auth Expo client sends its scheme URL in `expo-origin` instead. Browsers always
+// send Origin on writes and cannot set `expo-origin` cross-site (CORS preflight rejects it),
+// so accepting it only when Origin is absent keeps the CSRF check for the website.
+export const NATIVE_ORIGIN = "arkbins://";
+export const writeOriginAllowed = (headers: Headers, webOrigin: string) => {
+  const origin = headers.get("origin");
+  if (origin !== null) {
+    return origin === webOrigin;
+  }
+  return headers.get("expo-origin") === NATIVE_ORIGIN;
+};
 const auth = (e: Bindings) => {
   if (!e.BETTER_AUTH_SECRET) {
     throw new Error("Missing auth configuration");
@@ -43,7 +60,7 @@ const auth = (e: Bindings) => {
     database: e.DB,
     baseURL: e.AUTH_URL,
     secret: e.BETTER_AUTH_SECRET,
-    trustedOrigins: [e.ORIGIN],
+    trustedOrigins: [e.ORIGIN, NATIVE_ORIGIN],
     logger: { disabled: true },
     rateLimit: { enabled: true, storage: "database" },
     advanced: {
@@ -65,6 +82,9 @@ const auth = (e: Bindings) => {
     },
     socialProviders: google(e),
     account: { accountLinking: { enabled: false } },
+    // Copies `expo-origin` into Origin for Better Auth's own checks and returns the session
+    // cookie to the app after Google sign-in.
+    plugins: [expo()],
     databaseHooks: {
       user: {
         create: {
@@ -149,7 +169,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   .use("*", async (c, proceed) => {
     if (
       !["GET", "HEAD", "OPTIONS"].includes(c.req.method) &&
-      c.req.header("origin") !== c.env.ORIGIN
+      !writeOriginAllowed(c.req.raw.headers, c.env.ORIGIN)
     ) {
       return c.json({ error: "Origin rejected" }, 403);
     }
@@ -172,6 +192,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         "sign-in/email",
         "sign-in/social",
         "callback/google",
+        "expo-authorization-proxy",
         "sign-out",
         "get-session",
         "error",
