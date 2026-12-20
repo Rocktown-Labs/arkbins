@@ -12,12 +12,7 @@ import {
 const HomePage = () => (
   <>
     <section className="hero" aria-label="ArkBins Overview">
-      <img
-        src="/assets/b1-ozark-hills-backdrop.svg"
-        alt=""
-        className="b1-hills-backdrop"
-        aria-hidden="true"
-      />
+      <div className="hero-photo" aria-hidden="true" />
 
       <div className="hero-grid container">
         <div className="hero-copy">

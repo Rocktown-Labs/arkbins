@@ -5,58 +5,60 @@
 
 :root {
   /* Typography */
-  --font-display: 'Fraunces', Georgia, serif;
-  --font-wordmark: 'Archivo Black', 'Barlow Condensed', sans-serif;
-  --font-sans: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', 'SF Mono', Menlo, monospace;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-wordmark: "Archivo Black", "Barlow Condensed", sans-serif;
+  --font-sans:
+    "Plus Jakarta Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", "SF Mono", Menlo, monospace;
 
   --display-tracking: -0.025em;
 
   /* Core Brand Palette (B1 Ozark Dusk) */
-  --ozark-pine: #103F36;
-  --ozark-pine-deep: #0B2E27;
-  --ozark-pine-card: #154A3F;
+  --ozark-pine: #103f36;
+  --ozark-pine-deep: #0b2e27;
+  --ozark-pine-card: #154a3f;
   --ozark-pine-border: rgba(255, 240, 214, 0.16);
   --ozark-sage: #548674;
-  --ozark-cream: #FFF0D6;
-  --ozark-cream-bg: #FFF7E8;
-  --ozark-cream-border: #E5D7BD;
-  --ozark-coral: #FF9868;
-  --ozark-coral-text: #D86234;
+  --ozark-cream: #fff0d6;
+  --ozark-cream-bg: #fff7e8;
+  --ozark-cream-border: #e5d7bd;
+  --ozark-coral: #ff9868;
+  --ozark-coral-text: #d86234;
 
   /* Semantic UI Tokens */
-  --bg: #FFF7E8;
-  --surface: #FFFFFF;
-  --surface-soft: #FFF0D6;
-  --surface-tint: #FBF1DF;
-  --ink: #103F36;
-  --ink-soft: #3D5F56;
-  --ink-muted: #5F7E75;
-  --border: #E6DAC4;
+  --bg: #fff7e8;
+  --surface: #ffffff;
+  --surface-soft: #fff0d6;
+  --surface-tint: #fbf1df;
+  --ink: #103f36;
+  --ink-soft: #3d5f56;
+  --ink-muted: #5f7e75;
+  --border: #e6dac4;
   --border-subtle: rgba(16, 63, 54, 0.11);
 
+  --nav-height: 72px;
   --nav-bg: rgba(255, 240, 214, 0.94);
-  --nav-ink: #103F36;
+  --nav-ink: #103f36;
   --nav-border: rgba(16, 63, 54, 0.1);
 
-  --hero-bg: #FFF0D6;
-  --hero-ink: #103F36;
-  --hero-sub: #35584F;
+  --hero-bg: #fff0d6;
+  --hero-ink: #103f36;
+  --hero-sub: #35584f;
 
-  --brand-primary: #103F36;
-  --brand-primary-ink: #FFF7E8;
-  --brand-accent: #FF9868;
-  --brand-accent-strong: #D86234;
-  --brand-accent-ink: #103F36;
+  --brand-primary: #103f36;
+  --brand-primary-ink: #fff7e8;
+  --brand-accent: #ff9868;
+  --brand-accent-strong: #d86234;
+  --brand-accent-ink: #103f36;
 
-  --dark-band: #103F36;
-  --dark-band-ink: #FFF0D6;
+  --dark-band: #103f36;
+  --dark-band-ink: #fff0d6;
   --dark-band-sub: rgba(255, 240, 214, 0.8);
-  --dark-card: #164C41;
+  --dark-card: #164c41;
   --dark-border: rgba(255, 240, 214, 0.15);
 
   /* Donation Tote Accent (used strictly on the small tote icon, never on loud cards) */
-  --donation-red: #C93B2B;
+  --donation-red: #c93b2b;
 
   /* Radii & Layout */
   --radius-sm: 8px;
