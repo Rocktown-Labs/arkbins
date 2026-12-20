@@ -24,7 +24,7 @@ const ORIGIN = "http://localhost:3001";
 const AUTH_URL = "http://localhost:3000";
 const SECRET = "queue-test-secret-value-that-is-long-enough";
 
-let mf: Miniflare;
+let mf: Miniflare | undefined;
 let db: D1Database;
 
 const applyMigrations = async (database: D1Database) => {

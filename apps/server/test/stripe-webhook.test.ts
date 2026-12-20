@@ -45,7 +45,7 @@ const booking = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let mf: Miniflare;
+let mf: Miniflare | undefined;
 let db: D1Database;
 const sent: OrderQueueEvent[] = [];
 

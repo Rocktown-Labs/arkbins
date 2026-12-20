@@ -26,7 +26,7 @@ const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .filter((file) => file.endsWith(".sql"))
   .toSorted();
 
-let mf: Miniflare;
+let mf: Miniflare | undefined;
 let db: D1Database;
 
 const applyMigrations = async (database: D1Database) => {
