@@ -303,7 +303,7 @@ const MyOrders = () => {
     const loadOrders = async () => {
       try {
         const response = await api.orders.$get(
-          { query: {} },
+          { query: { limit: "50" } },
           { init: { cache: "no-store" } }
         );
         if (response.status !== 200) {

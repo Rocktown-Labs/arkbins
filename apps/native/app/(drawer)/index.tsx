@@ -13,9 +13,7 @@ export default function Home() {
   return (
     <Container className="p-6">
       <View className="mb-6 py-4">
-        <Text className="text-foreground mb-2 text-4xl font-bold">
-          BETTER T STACK
-        </Text>
+        <Text className="text-foreground mb-2 text-4xl font-bold">ArkBins</Text>
       </View>
 
       {session?.user ? (
