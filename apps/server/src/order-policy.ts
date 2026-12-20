@@ -246,6 +246,13 @@ export const issueListQuery = z.object({
 export const inventoryInput = z.strictObject({
   total: z.int().min(0).max(100_000),
 });
+export const totePlanInput = z.strictObject({
+  outstanding: z.int().min(0).max(100_000),
+});
+export const toteReceiptInput = z.strictObject({
+  id: z.uuid(),
+  totes: z.int().min(1).max(10_000),
+});
 export const auditQuery = z.object({
   entity: z.enum(["order", "issue", "inventory", "ops"]).optional(),
   entityId: z.string().max(100).optional(),
