@@ -10345,3 +10345,46 @@ dialog.move-dialog {
 body:has(.move-dialog[open]) {
   overflow: hidden;
 }
+
+.pkg-radio-row .pkg-radio-meta {
+  white-space: pre-line;
+  line-height: 1.45;
+}
+.pkg-radio-row .pkg-radio-copy {
+  min-width: 0;
+}
+.route-fields,
+.field-grid-2.contact-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 1fr);
+  gap: 10px;
+}
+.field-grid-2.contact-fields {
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+}
+.route-fields .field-group,
+.contact-fields .field-group,
+.route-fields input,
+.contact-fields input {
+  min-width: 0;
+  width: 100%;
+}
+.route-options {
+  grid-column: 1/-1;
+  display: grid;
+  gap: 4px;
+}
+.route-options button {
+  text-align: left;
+  background: white;
+  color: var(--ink);
+  border: 1px solid #dbcbb5;
+  border-radius: 8px;
+  padding: 12px;
+}
+@media (max-width: 359px) {
+  .route-fields,
+  .field-grid-2.contact-fields {
+    grid-template-columns: 1fr;
+  }
+}

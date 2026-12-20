@@ -37,6 +37,12 @@ import {
   windows,
 } from "./order-policy";
 import { orders } from "./orders";
+import {
+  routeInput,
+  searchInput,
+  suggestions,
+  routeQuote,
+} from "./radar-route";
 import { stripeConfigured } from "./stripe-client";
 import {
   readTurnstileToken,
@@ -45,6 +51,7 @@ import {
 } from "./turnstile";
 
 interface Bindings extends AuthBindings {
+  RADAR_SECRET_KEY?: string;
   DB: D1Database;
 }
 interface User {
@@ -234,6 +241,39 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       200
     );
   })
+  .post("/api/address-search", async (c) => {
+    const input = searchInput.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) {
+      return c.json({ error: "Enter a street address" }, 400);
+    }
+    if (!c.env.RADAR_SECRET_KEY) {
+      return c.json({ error: "Address search unavailable" }, 503);
+    }
+    try {
+      return c.json(
+        await suggestions(c.env.RADAR_SECRET_KEY, input.data.query)
+      );
+    } catch {
+      return c.json({ error: "Address search unavailable" }, 503);
+    }
+  })
+  .post("/api/move-route", async (c) => {
+    const input = routeInput.safeParse(await c.req.json().catch(() => null));
+    if (!input.success) {
+      return c.json({ error: "Select both addresses" }, 400);
+    }
+    if (!c.env.RADAR_SECRET_KEY) {
+      return c.json({ error: "Route lookup unavailable" }, 503);
+    }
+    try {
+      const route = await routeQuote(c.env.RADAR_SECRET_KEY, input.data);
+      return route
+        ? c.json(route)
+        : c.json({ error: "Check the street number and ZIP code." }, 400);
+    } catch {
+      return c.json({ error: "Route lookup unavailable" }, 503);
+    }
+  })
   .post("/api/quote", async (c) => {
     const parsed = quoteInput.safeParse(await c.req.json());
     if (!parsed.success) {
@@ -275,6 +315,27 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         },
         400
       );
+    }
+    if (stripeConfigured(c.env) && c.env.ARKBINS_STAGE !== "local") {
+      const radarSecret = c.env.RADAR_SECRET_KEY;
+      if (!radarSecret) {
+        return c.json({ error: "Address verification unavailable" }, 503);
+      }
+      const { deliveryAddress, pickupAddress, extras, city } = parsed.data;
+      const route = await routeQuote(radarSecret, {
+        delivery: deliveryAddress,
+        pickup: pickupAddress,
+      }).catch(() => null);
+      if (
+        !route ||
+        city !== route.city ||
+        route.travel !== Boolean(extras?.travel)
+      ) {
+        return c.json(
+          { error: "Recheck your addresses and pickup fee before paying." },
+          400
+        );
+      }
     }
     const result = await createPendingCheckout({
       db: c.env.DB,

@@ -22,6 +22,7 @@ export default Alchemy.Stack(
     // BETTER_AUTH_SECRET is required: a deploy without it fails instead of
     // dropping sign-in. Google is optional: without both values, Google
     // sign-in stays off and the sign-in page hides the button.
+    const radarKey = yield* Config.option(Config.Redacted("RADAR_SECRET_KEY"));
     const authSecret = yield* Config.Redacted("BETTER_AUTH_SECRET");
     const googleClientId = yield* Config.option(
       Config.Redacted("GOOGLE_CLIENT_ID")
@@ -118,6 +119,9 @@ export default Alchemy.Stack(
         ...google,
         ...payments,
         AUTH_URL: `https://${names.server}.rocktown-labs.workers.dev`,
+        ...(Option.isSome(radarKey)
+          ? { RADAR_SECRET_KEY: radarKey.value }
+          : {}),
         ARKBINS_STAGE: stage,
         ORIGIN:
           stage === "local"

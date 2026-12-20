@@ -1,11 +1,8 @@
 import { Link } from "@tanstack/react-router";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-import {
-  estimateMilesBetweenArkansasCities,
-  formatFullAddressLine,
-} from "../lib/address-lookup";
+import { formatFullAddressLine } from "../lib/address-lookup";
 import {
   DELIVERY_WINDOWS,
   addDaysToIsoDate,
@@ -32,9 +29,9 @@ import {
   formatPackagePickerMeta,
 } from "../lib/bundles";
 import type { PackageKey, RentalWeeks } from "../lib/bundles";
-import { kitFromPackage, GUEST_CITIES } from "../lib/guest-booking";
+import { kitFromPackage } from "../lib/guest-booking";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
-import { AddressAutocompleteInput } from "./AddressAutocompleteInput";
+import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { RentalCalendar } from "./RentalCalendar";
 import { authClient } from "./rentals";
 import { TurnstileWidget } from "./turnstile-widget";
@@ -88,28 +85,6 @@ const focusFirstError = (fieldErrors: FieldErrors) => {
   });
 };
 
-const validateCheckoutStep = (
-  current: BookingStep,
-  draft: BookingFormValues
-) => {
-  const result = validateStep(current, draft);
-  if (
-    current === 3 &&
-    !result.errors.deliveryCity &&
-    !GUEST_CITIES.some(
-      (city) => city.toLowerCase() === draft.deliveryCity.trim().toLowerCase()
-    )
-  ) {
-    return {
-      valid: false,
-      errors: {
-        ...result.errors,
-        deliveryCity: `Available cities: ${GUEST_CITIES.join(", ")}`,
-      },
-    };
-  }
-  return result;
-};
 // oxlint-disable-next-line complexity -- keep all five existing wizard panels in the same form.
 export const BookingWizard = ({
   initialPackage,
@@ -144,7 +119,7 @@ export const BookingWizard = ({
     extraDollies: values.extraDollies,
     blanketPacks: values.blanketPacks,
     donationBins: values.donationBins,
-    outOfTownMove: values.outOfTownMove,
+    outOfTownMove: values.outOfTownMove && !values.samePickupAddress,
   });
 
   const taxKnown = values.deliveryCity.trim().toLowerCase() === "searcy";
@@ -157,20 +132,97 @@ export const BookingWizard = ({
   const totalDollies = activePkg.dollies + values.extraDollies;
   const totalDonationBins = values.donationBins;
 
-  const estimatedMoveMiles = useMemo(() => {
-    if (
-      values.samePickupAddress ||
-      !values.deliveryCity ||
-      !values.pickupCity
-    ) {
-      return null;
+  const delivery = formatFullAddressLine({
+    street: values.deliveryStreet,
+    unit: values.deliveryUnit,
+    city: values.deliveryCity,
+    zip: values.deliveryZip,
+  });
+  const pickup = values.samePickupAddress
+    ? undefined
+    : formatFullAddressLine({
+        street: values.pickupStreet,
+        unit: values.pickupUnit,
+        city: values.pickupCity,
+        zip: values.pickupZip,
+      });
+  const request =
+    values.deliveryAddressVerified &&
+    (values.samePickupAddress || values.pickupAddressVerified)
+      ? JSON.stringify({ delivery, pickup })
+      : "";
+  const [route, setRoute] = useState<{
+    request: string;
+    travel: boolean;
+    miles: number;
+    city: string;
+  }>();
+  const [routeError, setRouteError] = useState("");
+  const ready =
+    !routeError &&
+    route &&
+    request === route.request &&
+    route.travel === values.outOfTownMove;
+  useEffect(() => {
+    if (!request) {
+      return;
     }
-    return estimateMilesBetweenArkansasCities(
-      values.deliveryCity,
-      values.pickupCity
-    );
-  }, [values.samePickupAddress, values.deliveryCity, values.pickupCity]);
-
+    const controller = new AbortController();
+    const check = async () => {
+      setRouteError("");
+      try {
+        const r = await fetch(
+          `${
+            import.meta.env.VITE_SERVER_URL || "http://localhost:3000"
+          }/api/move-route`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: request,
+            signal: controller.signal,
+          }
+        );
+        if (!r.ok) {
+          setRouteError("Check the street number and ZIP or try again.");
+          return;
+        }
+        const data = await r.json();
+        if (!controller.signal.aborted) {
+          setRoute({ ...data, request });
+          setValues((v) => ({ ...v, outOfTownMove: data.travel }));
+        }
+      } catch {
+        if (!controller.signal.aborted) {
+          setRouteError(
+            "Could not confirm this route. Select the address again."
+          );
+        }
+      }
+    };
+    const timer = setTimeout(() => {
+      void check();
+    }, 250);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [request]);
+  const validateCheckoutStep = (
+    current: BookingStep,
+    draft: BookingFormValues
+  ) => {
+    if (current === 3 && !ready) {
+      return {
+        valid: false,
+        errors: {
+          deliveryStreet:
+            routeError ||
+            "Select a matching address and wait for the route check.",
+        },
+      };
+    }
+    return validateStep(current, draft);
+  };
   const updateField = <K extends keyof BookingFormValues>(
     field: K,
     value: BookingFormValues[K]
@@ -314,16 +366,11 @@ export const BookingWizard = ({
       return;
     }
     const v = result.sanitized;
-    const city = GUEST_CITIES.find(
-      (c) => c.toLowerCase() === v.deliveryCity.trim().toLowerCase()
-    );
-    if (!city) {
+    if (!ready) {
       setStep(3);
-      setErrors({
-        deliveryCity: `Available cities: ${GUEST_CITIES.join(", ")}`,
-      });
       return;
     }
+    const { city } = route;
     if (v.deliveryWindow.startsWith("1:")) {
       setStep(2);
       setFailure("Choose an available time window.");
@@ -338,14 +385,8 @@ export const BookingWizard = ({
       deliveryWindow: ["08-10", "10-12", "12-14", "16-18"][
         DELIVERY_WINDOWS.indexOf(v.deliveryWindow)
       ],
-      deliveryAddress: [v.deliveryStreet, v.deliveryUnit, city, v.deliveryZip]
-        .filter(Boolean)
-        .join(", "),
-      pickupAddress: v.samePickupAddress
-        ? undefined
-        : [v.pickupStreet, v.pickupUnit, v.pickupCity, v.pickupZip]
-            .filter(Boolean)
-            .join(", "),
+      deliveryAddress: delivery,
+      pickupAddress: pickup,
       contactPhone: v.phone,
       notes: v.notes || undefined,
       extras: {
@@ -465,9 +506,9 @@ export const BookingWizard = ({
                   })}
                 </div>
                 <p className="field-hint">
-                  Every package includes statewide Arkansas delivery and pickup,
-                  a two-week rental, QR bin tracking in ArkBins, and 1 free
-                  red-lid donation bin. Extra weeks: $49.99 each.
+                  Every package includes priority scheduling, delivery and
+                  pickup, a two-week rental, QR bin tracking in ArkBins, and 1
+                  free red-lid donation bin. Extra weeks: $49.99 each.
                 </p>
               </div>
             )}
@@ -603,7 +644,10 @@ export const BookingWizard = ({
                   )}
                 </div>
 
-                <div className="field-grid-2" style={{ marginBottom: 16 }}>
+                <div
+                  className="field-grid-2 contact-fields"
+                  style={{ marginBottom: 16 }}
+                >
                   <div className="field-group">
                     <label htmlFor="email">
                       Email address{" "}
@@ -657,7 +701,7 @@ export const BookingWizard = ({
 
                 <AddressAutocompleteInput
                   prefix="delivery"
-                  streetLabel="Deliver bins to (where you are packing)"
+                  streetLabel="Delivery address"
                   streetPlaceholder="Start typing an Arkansas address (e.g. 412 W Markham)..."
                   street={values.deliveryStreet}
                   unit={values.deliveryUnit}
@@ -704,7 +748,7 @@ export const BookingWizard = ({
                     <br />
                     <span className="muted-inline">
                       Uncheck if we should pick up empty bins at your new
-                      Arkansas address.
+                      address.
                     </span>
                   </span>
                 </label>
@@ -713,7 +757,7 @@ export const BookingWizard = ({
                   <div className="sub-address-block">
                     <AddressAutocompleteInput
                       prefix="pickup"
-                      streetLabel="Pick up bins from (your new place)"
+                      streetLabel="Pickup address"
                       streetPlaceholder="Start typing your new Arkansas address..."
                       street={values.pickupStreet}
                       unit={values.pickupUnit}
@@ -743,30 +787,21 @@ export const BookingWizard = ({
                         })
                       }
                     />
-
-                    {estimatedMoveMiles !== null && estimatedMoveMiles > 50 && (
-                      <div className="distance-flag-banner">
-                        <span>
-                          Estimated route:{" "}
-                          <strong>~{estimatedMoveMiles} miles</strong> (
-                          {values.deliveryCity} → {values.pickupCity}).
-                          Long-distance pickup (+$100) applies to moves over 50
-                          miles.
-                        </span>
-                        {!values.outOfTownMove && (
-                          <button
-                            type="button"
-                            className="btn btn-outline-clean btn-sm"
-                            onClick={() => updateField("outOfTownMove", true)}
-                          >
-                            Add Long-Distance Pickup
-                          </button>
-                        )}
-                      </div>
-                    )}
                   </div>
                 )}
-
+                <p aria-live="polite">
+                  {ready
+                    ? (pickup
+                        ? `${route.miles.toFixed(1)} driving miles. `
+                        : "") +
+                      (route.travel
+                        ? "$100 pickup fee included for routes over 50 miles."
+                        : "No long-distance fee.")
+                    : routeError ||
+                      (request
+                        ? "Checking driving distance…"
+                        : "Select an address from the suggestions.")}
+                </p>
                 <div className="field-group" style={{ marginTop: 14 }}>
                   <label htmlFor="delivery-notes">
                     Gate code or porch instructions{" "}
@@ -943,27 +978,10 @@ export const BookingWizard = ({
                     </div>
                   </div>
 
-                  <label className="checkbox-row extra-check">
-                    <input
-                      type="checkbox"
-                      checked={values.outOfTownMove}
-                      onChange={(e) =>
-                        updateField("outOfTownMove", e.target.checked)
-                      }
-                    />
-                    <span>
-                      <strong>
-                        Cross-state / long-distance pickup (+$100)
-                      </strong>
-                      <br />
-                      <span className="muted-inline">
-                        Check this if your new pickup city is more than 50 miles
-                        from your delivery city.
-                      </span>
-                    </span>
-                  </label>
+                  {values.outOfTownMove && (
+                    <p>Long-distance pickup · $100 included</p>
+                  )}
                 </div>
-
                 <div className="stripe-promo-hint">
                   <svg
                     viewBox="0 0 24 24"

@@ -2,9 +2,12 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 
 import { BinsShowcase } from "../components/BinsShowcase";
 import { FamilyAppShowcase } from "../components/family-app-showcase";
-import { MoveEstimator } from "../components/MoveEstimator";
+import { MoveEstimator } from "../components/move-estimator";
 import { PackagesAndSizing } from "../components/PackagesAndSizing";
-import { HowItWorksBand, StatewideAndFaq } from "../components/StatewideAndFaq";
+import {
+  HowItWorksBand,
+  StatewideAndFaq,
+} from "../components/statewide-and-faq";
 
 const HomePage = () => (
   <>

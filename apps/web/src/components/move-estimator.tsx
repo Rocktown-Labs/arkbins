@@ -1,16 +1,17 @@
-import { useState } from 'react'
-import { Link } from '@tanstack/react-router'
+import { Link } from "@tanstack/react-router";
+import { useState } from "react";
+
 import {
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   formatPackagePickerMeta,
   formatPriceCompact,
-  type PackageKey,
-} from '../lib/bundles'
+} from "../lib/bundles";
+import type { PackageKey } from "../lib/bundles";
 
-export function MoveEstimator() {
-  const [selectedPkg, setSelectedPkg] = useState<PackageKey | null>(null)
-  const active = selectedPkg ? MOVE_PACKAGES[selectedPkg] : null
+export const MoveEstimator = () => {
+  const [selectedPkg, setSelectedPkg] = useState<PackageKey | null>(null);
+  const active = selectedPkg ? MOVE_PACKAGES[selectedPkg] : null;
 
   return (
     <div className="estimator-card" aria-label="Quick Package Picker">
@@ -19,30 +20,36 @@ export function MoveEstimator() {
       </div>
 
       <p className="est-shared-note">
-        Every package includes delivery, pickup, a two-week rental, QR bin tracking, and 1 free red-lid donation bin. Extra weeks: $49.99 each.
+        Every package includes priority scheduling, delivery, pickup, a two-week
+        rental, QR bin tracking, and 1 free red-lid donation bin. Extra weeks:
+        $49.99 each.
       </p>
 
-      <div className="pkg-radio-list" role="radiogroup" aria-label="Moving bin packages">
+      <div className="pkg-radio-list">
         {PACKAGE_ORDER.map((key) => {
-          const pkg = MOVE_PACKAGES[key]
-          const isSelected = selectedPkg === key
+          const pkg = MOVE_PACKAGES[key];
+          const isSelected = selectedPkg === key;
           return (
             <button
               key={key}
               type="button"
-              role="radio"
-              aria-checked={isSelected}
-              className={`pkg-radio-row${isSelected ? ' selected' : ''}`}
+
+              aria-pressed={isSelected}
+              className={`pkg-radio-row${isSelected ? " selected" : ""}`}
               onClick={() => setSelectedPkg(key)}
             >
               <span className="pkg-radio-dot" aria-hidden="true" />
               <span className="pkg-radio-copy">
                 <span className="pkg-radio-title">{pkg.name}</span>
-                <span className="pkg-radio-meta">{formatPackagePickerMeta(pkg)}</span>
+                <span className="pkg-radio-meta">
+                  {formatPackagePickerMeta(pkg)}
+                </span>
               </span>
-              <span className="pkg-radio-price">{formatPriceCompact(pkg.basePrice)}</span>
+              <span className="pkg-radio-price">
+                {formatPriceCompact(pkg.basePrice)}
+              </span>
             </button>
-          )
+          );
         })}
       </div>
 
@@ -55,14 +62,15 @@ export function MoveEstimator() {
           aria-hidden="true"
         />
         <span>
-          Room sizes are guides, not guarantees. Pick a size above to check your move dates, or compare all packages below.
+          Room sizes are guides, not guarantees. Pick a size above to check your
+          move dates, or compare all packages below.
         </span>
       </div>
 
       {active ? (
         <Link
           to="/book"
-          search={{ package: active.key, step: 'dates' }}
+          search={{ package: active.key, step: "dates" }}
           className="btn btn-primary btn-block btn-lg"
         >
           Check my move dates · {formatPriceCompact(active.basePrice)}
@@ -73,5 +81,5 @@ export function MoveEstimator() {
         </Link>
       )}
     </div>
-  )
-}
+  );
+};

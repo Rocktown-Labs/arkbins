@@ -16,12 +16,6 @@ const BookPage = () => {
       <div className="container">
         <div className="book-head">
           <h1>Choose your bins and move dates</h1>
-          <p>
-            Delivered and picked up anywhere in Arkansas, subject to route
-            availability. Every package includes two full weeks, rolling
-            dollies, QR bin tracking in ArkBins, and 1 free red-lid donation
-            bin.
-          </p>
         </div>
         <BookingWizard
           initialPackage={search.package}
