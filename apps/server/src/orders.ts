@@ -65,7 +65,7 @@ export type Order = Omit<Quote, "city"> & {
   id: string;
   userId: string;
   email: string;
-  city: (typeof cities)[number];
+  city: string;
   startDate: string;
   endDate: string;
   deliveryWindow: (typeof windows)[number];

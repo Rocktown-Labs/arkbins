@@ -207,12 +207,49 @@ describe("orders", () => {
       { weeks: 4 },
       { extra: 1 },
       { deliveryWindow: "07-09" },
-      { city: "Memphis" },
+      { city: "" },
+      { city: "x".repeat(81) },
+      { city: "<script>" },
+      { city: "Searcy, Arkansas, USA" },
+      { city: 42 },
     ];
     for (const over of bad) {
       // oxlint-disable-next-line no-await-in-loop
       expect(await bookStatus(alex, over)).toBe(400);
     }
+  });
+});
+
+describe("free-text cities", () => {
+  test("any US city books; only verified cities get a tax rate", async () => {
+    const memphis = await bookOrder(alex, { city: "  Memphis  " });
+    expect(memphis).toMatchObject({
+      city: "Memphis",
+      taxCents: null,
+      taxRateBps: null,
+      totalCents: null,
+    });
+    const quirky = await bookOrder(sam, { city: "Coeur d'Alene" });
+    expect(quirky.city).toBe("Coeur d'Alene");
+    const proto = await bookOrder(customer("u-proto"), {
+      city: "constructor",
+    });
+    expect(proto.taxRateBps).toBeNull();
+  });
+
+  test("service cities in any case keep their canonical name and rate", async () => {
+    const order = await bookOrder(alex, { city: "  little   ROCK " });
+    expect(order.city).toBe("Little Rock");
+    const searcy = await bookOrder(sam, { city: "searcy" });
+    expect(searcy).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    const suffixed = await bookOrder(customer("u-suffix"), {
+      city: "Searcy, AR",
+    });
+    expect(suffixed).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    const spaced = await bookOrder(customer("u-spaced"), { city: "Searcy AR" });
+    expect(spaced).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    const memphis = await bookOrder(customer("u-tn"), { city: "Memphis, TN" });
+    expect(memphis).toMatchObject({ city: "Memphis", taxRateBps: null });
   });
 });
 
