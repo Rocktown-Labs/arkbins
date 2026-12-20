@@ -341,6 +341,12 @@ describe("checkout.session.completed webhook", () => {
     if (!created.ok) {
       return;
     }
+    if (tag === "delayed") {
+      await db
+        .prepare("UPDATE pending_orders SET status='expired' WHERE id=?")
+        .bind(created.body.orderId)
+        .run();
+    }
     const payload = JSON.stringify({
       id: `evt_test_${tag}`,
       object: "event",

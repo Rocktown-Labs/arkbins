@@ -28,6 +28,7 @@ interface AddressAutocompleteInputProps {
 
 export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
   const [items, setItems] = useState<Choice[]>([]);
+  const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
   const { street, verified, prefix } = p;
   useEffect(() => {
@@ -65,14 +66,17 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
         }
       }
     };
-    const timer = setTimeout(() => {
-      void search();
-    }, 300);
+    const timer = setTimeout(
+      () => {
+        void search();
+      },
+      retry ? 200 : 300
+    );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [street, verified]);
+  }, [street, verified, retry]);
   return (
     <div className="route-fields">
       <div className="field-group">
@@ -80,7 +84,7 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
         <input
           autoComplete="off"
           id={`${prefix}-street`}
-          placeholder="Street and city or ZIP"
+          placeholder={p.streetPlaceholder}
           value={street}
           onChange={(e) => {
             setItems([]);
@@ -115,13 +119,21 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
             <button
               type="button"
               key={a.street + a.city + a.zip}
-              onClick={() => p.onChange({ ...a, verified: true })}
+              onClick={() => {
+                setNotice("");
+                p.onChange({ ...a, verified: true });
+              }}
             >
               {a.street}, {a.city.includes(",") ? a.city : `${a.city}, AR`}{" "}
               {a.zip}
             </button>
           ))}
-        {notice || p.streetError || p.cityError || p.zipError}
+        <output>{notice || p.streetError || p.cityError || p.zipError}</output>
+        {notice.includes("unavailable") && (
+          <button type="button" onClick={() => setRetry((x) => x + 1)}>
+            Retry search
+          </button>
+        )}
       </div>
     </div>
   );

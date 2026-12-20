@@ -106,3 +106,20 @@ export const routeQuote = async (
     .parse(data).routes.car.distance.value;
   return { city, miles: meters / 1609.344, travel: routeFee(meters) };
 };
+
+// Bound both provider calls and memory per worker isolate.
+const windows = new Map<string, number>();
+let bucket = 0;
+export const allowRadar = (ip: string, cost: number) => {
+  const minute = Math.floor(Date.now() / 60_000);
+  if (minute !== bucket) {
+    windows.clear();
+    bucket = minute;
+  }
+  if (windows.size >= 5000 && !windows.has(ip)) {
+    return false;
+  }
+  const next = (windows.get(ip) ?? 0) + cost;
+  windows.set(ip, next);
+  return next <= 90;
+};

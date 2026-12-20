@@ -1,6 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
+import { z } from "zod";
 
 import { formatFullAddressLine } from "../lib/address-lookup";
 import {
@@ -157,6 +158,7 @@ export const BookingWizard = ({
     miles: number;
     city: string;
   }>();
+  const [retry, setRetry] = useState(0);
   const [routeError, setRouteError] = useState("");
   const ready =
     !routeError &&
@@ -186,7 +188,13 @@ export const BookingWizard = ({
           setRouteError("Check the street number and ZIP or try again.");
           return;
         }
-        const data = await r.json();
+        const data = z
+          .object({
+            travel: z.boolean(),
+            miles: z.number().nonnegative(),
+            city: z.string().min(1),
+          })
+          .parse(await r.json());
         if (!controller.signal.aborted) {
           setRoute({ ...data, request });
           setValues((v) => ({ ...v, outOfTownMove: data.travel }));
@@ -199,14 +207,17 @@ export const BookingWizard = ({
         }
       }
     };
-    const timer = setTimeout(() => {
-      void check();
-    }, 250);
+    const timer = setTimeout(
+      () => {
+        void check();
+      },
+      retry ? 150 : 250
+    );
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [request]);
+  }, [request, retry]);
   const validateCheckoutStep = (
     current: BookingStep,
     draft: BookingFormValues
@@ -216,7 +227,7 @@ export const BookingWizard = ({
         valid: false,
         errors: {
           deliveryStreet:
-            routeError ||
+            (request && routeError) ||
             "Select a matching address and wait for the route check.",
         },
       };
@@ -702,7 +713,7 @@ export const BookingWizard = ({
                 <AddressAutocompleteInput
                   prefix="delivery"
                   streetLabel="Delivery address"
-                  streetPlaceholder="Start typing an Arkansas address (e.g. 412 W Markham)..."
+                  streetPlaceholder="Street and city or ZIP"
                   street={values.deliveryStreet}
                   unit={values.deliveryUnit}
                   city={values.deliveryCity}
@@ -758,7 +769,7 @@ export const BookingWizard = ({
                     <AddressAutocompleteInput
                       prefix="pickup"
                       streetLabel="Pickup address"
-                      streetPlaceholder="Start typing your new Arkansas address..."
+                      streetPlaceholder="Street and city or ZIP"
                       street={values.pickupStreet}
                       unit={values.pickupUnit}
                       city={values.pickupCity}
@@ -797,11 +808,20 @@ export const BookingWizard = ({
                       (route.travel
                         ? "$100 pickup fee included for routes over 50 miles."
                         : "No long-distance fee.")
-                    : routeError ||
+                    : (request && routeError) ||
                       (request
                         ? "Checking driving distance…"
                         : "Select an address from the suggestions.")}
                 </p>
+                {routeError && request && (
+                  <button
+                    type="button"
+                    className="btn btn-outline"
+                    onClick={() => setRetry((x) => x + 1)}
+                  >
+                    Retry address check
+                  </button>
+                )}
                 <div className="field-group" style={{ marginTop: 14 }}>
                   <label htmlFor="delivery-notes">
                     Gate code or porch instructions{" "}

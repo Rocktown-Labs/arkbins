@@ -28,6 +28,7 @@ import {
   capacitySql,
 } from "./order-ops";
 import {
+  canonicalCity,
   idempotencyKey,
   availabilityQuery,
   cities,
@@ -41,6 +42,7 @@ import {
   routeInput,
   searchInput,
   suggestions,
+  allowRadar,
   routeQuote,
 } from "./radar-route";
 import { stripeConfigured } from "./stripe-client";
@@ -244,6 +246,25 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       200
     );
   })
+  .use("/api/*", async (c, proceed) => {
+    const cost = new Map([
+      ["/api/address-search", 1],
+      ["/api/move-route", 3],
+      ["/api/checkout", 3],
+    ]).get(c.req.path);
+    if (
+      cost &&
+      c.req.method === "POST" &&
+      !allowRadar(c.req.header("cf-connecting-ip") ?? "local", cost)
+    ) {
+      c.header("Retry-After", "60");
+      return c.json(
+        { error: "Too many address checks. Try again in one minute." },
+        429
+      );
+    }
+    await proceed();
+  })
   .post("/api/address-search", async (c) => {
     const input = searchInput.safeParse(await c.req.json().catch(() => null));
     if (!input.success) {
@@ -328,10 +349,16 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       const route = await routeQuote(radarSecret, {
         delivery: deliveryAddress,
         pickup: pickupAddress,
-      }).catch(() => null);
+      }).catch(() => "unavailable" as const);
+      if (route === "unavailable") {
+        return c.json(
+          { error: "Address verification unavailable. Please retry." },
+          503
+        );
+      }
       if (
         !route ||
-        city !== route.city ||
+        city !== canonicalCity(route.city) ||
         route.travel !== Boolean(extras?.travel)
       ) {
         return c.json(

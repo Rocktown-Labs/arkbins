@@ -33,7 +33,6 @@ export const MoveEstimator = () => {
             <button
               key={key}
               type="button"
-
               aria-pressed={isSelected}
               className={`pkg-radio-row${isSelected ? " selected" : ""}`}
               onClick={() => setSelectedPkg(key)}

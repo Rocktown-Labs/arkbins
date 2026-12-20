@@ -10,7 +10,6 @@ export interface MovePackage {
   dollies: number;
   basePrice: number;
   includesBlankets: boolean;
-  priorityScheduling: boolean;
   featured?: boolean;
   tierNote?: string;
   description: string;
@@ -27,7 +26,6 @@ export const MOVE_PACKAGES: Record<PackageKey, MovePackage> = {
     dollies: 1,
     basePrice: 129.99,
     includesBlankets: false,
-    priorityScheduling: true,
     description:
       "For a dorm room, small load, or partial move. Room sizes are a guide; add extra stacks of 10 bins at checkout if needed.",
     highlights: [
@@ -45,7 +43,6 @@ export const MOVE_PACKAGES: Record<PackageKey, MovePackage> = {
     dollies: 2,
     basePrice: 199,
     includesBlankets: true,
-    priorityScheduling: true,
     description:
       "For a studio or one-bedroom. Includes moving blankets and two rolling dollies so you can wheel stacked bins straight to the door.",
     highlights: [
@@ -63,7 +60,6 @@ export const MOVE_PACKAGES: Record<PackageKey, MovePackage> = {
     dollies: 4,
     basePrice: 349,
     includesBlankets: true,
-    priorityScheduling: true,
     description:
       "For a house or multi-bedroom move. Four dollies let you keep separate stacks rolling from bedrooms, closets, and the kitchen.",
     highlights: [
@@ -81,7 +77,6 @@ export const MOVE_PACKAGES: Record<PackageKey, MovePackage> = {
     dollies: 8,
     basePrice: 499,
     includesBlankets: true,
-    priorityScheduling: true,
     description:
       "For a full household move. Pairs 80 bins and eight dollies with moving blankets.",
     highlights: [
