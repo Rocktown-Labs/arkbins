@@ -10,6 +10,7 @@ import {
 
 import { today } from "../src/order-policy";
 import type { AuditEvent, Issue, Order } from "../src/orders";
+import orderWorker from "./fixtures/worker";
 import { admin, customer, future, startWorker } from "./harness";
 
 const alex = customer("u-alex");
@@ -93,6 +94,37 @@ describe("orders", () => {
   test("rejects calls without a user", async () => {
     expect(await statusOf(undefined, "GET", "/api/orders")).toBe(401);
   });
+
+  test.each(["production", undefined])(
+    "rejects direct unpaid rentals for customers and admins on stage %s",
+    async (stage) => {
+      const results = await Promise.all(
+        [alex, admin].map((user) =>
+          orderWorker.fetch(
+            new Request("http://localhost/api/orders", {
+              body: JSON.stringify(booking()),
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": newKey(),
+                "x-test-user": JSON.stringify(user),
+              },
+              method: "POST",
+            }),
+            {
+              ARKBINS_STAGE: stage,
+              DB: worker.db,
+              ORIGIN: "http://localhost",
+            }
+          )
+        )
+      );
+      expect(results.map(({ status }) => status)).toEqual([403, 403]);
+      const orders = await worker.db
+        .prepare("SELECT COUNT(*) AS count FROM rental_orders")
+        .first("count");
+      expect(orders).toBe(0);
+    }
+  );
 
   test("quotes Searcy with tax and other cities without", async () => {
     expect(

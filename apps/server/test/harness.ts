@@ -53,7 +53,7 @@ export const startWorker = async ({ photos = true } = {}) => {
   }
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      bindings: { ORIGIN: "http://localhost:3001" },
+      bindings: { ARKBINS_STAGE: "local", ORIGIN: "http://localhost:3001" },
       compatibilityDate: "2026-12-01",
       d1Databases: { DB: `arkbins-${crypto.randomUUID()}` },
       modules: true,

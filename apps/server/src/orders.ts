@@ -6,6 +6,7 @@ import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
+import { isTestAccountStage } from "./auth";
 import { moves } from "./moves";
 import {
   capacitySql,
@@ -56,7 +57,12 @@ export { reconcile } from "./order-ops";
 
 export interface OrdersEnv {
   // PHOTOS (R2) holds bin photos; optional so a server without it still runs (photos answer 503).
-  Bindings: { DB: D1Database; ORIGIN: string; PHOTOS?: R2Bucket };
+  Bindings: {
+    ARKBINS_STAGE?: string;
+    DB: D1Database;
+    ORIGIN: string;
+    PHOTOS?: R2Bucket;
+  };
   Variables: {
     user: { id: string; email: string; name: string; role: Role };
     requestId: string;
@@ -568,6 +574,12 @@ export const orders = new Hono<OrdersEnv>()
   })
   .post(
     "/orders",
+    (c, next) => {
+      if (!isTestAccountStage(c.env.ARKBINS_STAGE)) {
+        return c.json({ error: "Use checkout to book your rental." }, 403);
+      }
+      return next();
+    },
     validator("json", parse(orderInput, "Invalid order")),
     async (c) => {
       const started = Date.now();
