@@ -7,6 +7,7 @@ import { sendMagicLinkEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { createStripeClient, stripeWebhookSecret } from "./stripe-client";
 import type { StripeEnv } from "./stripe-client";
+import { isPreviewStage } from "./turnstile";
 import type { TurnstileEnv } from "./turnstile";
 
 export interface AuthBindings extends EmailEnv, StripeEnv, TurnstileEnv {
@@ -47,18 +48,22 @@ export const googleProvider = (env: AuthBindings) =>
       }
     : {};
 
-export const canCreateUser = (user: {
-  email: string;
-  emailVerified?: boolean | null;
-}) =>
-  user.email.toLowerCase().endsWith("@example.invalid") ||
-  Boolean(user.emailVerified);
+export const canCreateUser = (
+  user: { email: string; emailVerified?: boolean | null },
+  testAccountSignIn = false
+) => {
+  if (user.email.toLowerCase().endsWith("@example.invalid")) {
+    return testAccountSignIn;
+  }
+  return Boolean(user.emailVerified);
+};
 
 export const createAuth = (env: AuthBindings) => {
   if (!env.BETTER_AUTH_SECRET) {
     throw new Error("Missing auth configuration");
   }
   const stripeClient = createStripeClient(env);
+  const testAccountSignIn = isPreviewStage(env.ARKBINS_STAGE);
   return betterAuth({
     database: env.DB,
     baseURL: env.AUTH_URL,
@@ -75,7 +80,7 @@ export const createAuth = (env: AuthBindings) => {
         httpOnly: true,
       },
     },
-    emailAndPassword: { enabled: true, minPasswordLength: 12 },
+    emailAndPassword: { enabled: testAccountSignIn, minPasswordLength: 12 },
     session: {
       cookieCache: { enabled: true, maxAge: 5 * 60, strategy: "jwe" },
     },
@@ -90,7 +95,9 @@ export const createAuth = (env: AuthBindings) => {
       user: {
         create: {
           before: (user) =>
-            Promise.resolve(canCreateUser(user) ? { data: user } : false),
+            Promise.resolve(
+              canCreateUser(user, testAccountSignIn) ? { data: user } : false
+            ),
         },
       },
     },

@@ -479,6 +479,32 @@ describe("auth allowlist, origin exemption, and Google linking", () => {
     expect(webhook.status).not.toBe(403);
   });
 
+  test("test password endpoints are available only on explicit preview stages", async () => {
+    const bindings = { ...env, DB: db, ARKBINS_STAGE: "production" };
+    const root = await app.request("/", {}, bindings);
+    expect(await root.json()).toMatchObject({ testAccountSignIn: false });
+    const req = {
+      method: "POST",
+      headers: { origin: ORIGIN, "content-type": "application/json" },
+      body: "{}",
+    };
+    const [prodSignup, prodSignin, previewSignup, previewSignin] =
+      await Promise.all([
+        app.request("/api/auth/sign-up/email", req, bindings),
+        app.request("/api/auth/sign-in/email", req, bindings),
+        request("/api/auth/sign-up/email", req),
+        request("/api/auth/sign-in/email", req),
+      ]);
+    expect(prodSignup.status).toBe(404);
+    expect(prodSignin.status).toBe(404);
+    expect(previewSignup.status).not.toBe(404);
+    expect(previewSignin.status).not.toBe(404);
+    expect(createAuth(bindings).options.emailAndPassword?.enabled).toBe(false);
+    expect(
+      canCreateUser({ email: "preview@example.invalid", emailVerified: true })
+    ).toBe(false);
+  });
+
   test("enables Google account linking for verified checkout users", () => {
     const auth = createAuth({
       DB: db,

@@ -91,7 +91,10 @@ const nextPathFrom = (search: string) => {
 
 const Login = () => {
   const [register, setRegister] = useState(false);
-  const [google, setGoogle] = useState(false);
+  const [signInOptions, setSignInOptions] = useState({
+    google: false,
+    testAccountSignIn: false,
+  });
   const [magicSent, setMagicSent] = useState("");
   const [error, setError] = useState(locationError);
   const [passwordError, setPasswordError] = useState("");
@@ -105,7 +108,12 @@ const Login = () => {
     client.index
       .$get()
       .then((r) => r.json())
-      .then((r) => setGoogle(r.google))
+      .then((r) =>
+        setSignInOptions({
+          google: r.google,
+          testAccountSignIn: r.testAccountSignIn === true,
+        })
+      )
       .catch(() => setError("Cannot reach sign-in."));
   }, []);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -143,7 +151,7 @@ const Login = () => {
       <h1>Sign in</h1>
       <p>Enter your email and we’ll send you a link to sign in.</p>
       {error && <p role="alert">{error}</p>}
-      {google && (
+      {signInOptions.google && (
         <button
           type="button"
           onClick={async () => {
@@ -226,53 +234,55 @@ const Login = () => {
           {magicSent}.
         </p>
       )}
-      <details className="test-sign-in">
-        <summary>Test account sign-in (password)</summary>
-        <form onSubmit={submit}>
-          {register && (
+      {signInOptions.testAccountSignIn && (
+        <details className="test-sign-in">
+          <summary>Test account sign-in (password)</summary>
+          <form onSubmit={submit}>
+            {register && (
+              <label>
+                Name
+                <input required name="name" maxLength={80} />
+              </label>
+            )}
             <label>
-              Name
-              <input required name="name" maxLength={80} />
+              Email
+              <input
+                required
+                type="email"
+                name="email"
+                pattern=".+@example[.]invalid"
+                placeholder="name@example.invalid"
+                autoComplete="email"
+              />
             </label>
-          )}
-          <label>
-            Email
-            <input
-              required
-              type="email"
-              name="email"
-              pattern=".+@example[.]invalid"
-              placeholder="name@example.invalid"
-              autoComplete="email"
-            />
-          </label>
-          <label>
-            Password · 12 or more characters
-            <input
-              required
-              type="password"
-              name="password"
-              minLength={12}
-              autoComplete={register ? "new-password" : "current-password"}
-            />
-          </label>
-          <button disabled={busy} type="submit">
-            {register ? "Create account" : "Sign in"}
+            <label>
+              Password · 12 or more characters
+              <input
+                required
+                type="password"
+                name="password"
+                minLength={12}
+                autoComplete={register ? "new-password" : "current-password"}
+              />
+            </label>
+            <button disabled={busy} type="submit">
+              {register ? "Create account" : "Sign in"}
+            </button>
+          </form>
+          {passwordError && <p role="alert">{passwordError}</p>}
+          <button
+            className="btn-secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setRegister(!register);
+              setPasswordError("");
+            }}
+          >
+            {register ? "Back to sign in" : "Create an account"}
           </button>
-        </form>
-        {passwordError && <p role="alert">{passwordError}</p>}
-        <button
-          className="btn-secondary"
-          type="button"
-          disabled={busy}
-          onClick={() => {
-            setRegister(!register);
-            setPasswordError("");
-          }}
-        >
-          {register ? "Back to sign in" : "Create an account"}
-        </button>
-      </details>
+        </details>
+      )}
     </>
   );
 };

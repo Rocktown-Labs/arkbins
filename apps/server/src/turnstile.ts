@@ -48,6 +48,9 @@ export const readTurnstileToken = (
   return typeof fromBody === "string" ? fromBody.trim() : "";
 };
 
+export const isPreviewStage = (stage?: string) =>
+  /^(?:auth|local|pr-[1-9]\d*)$/u.test(stage ?? "");
+
 export const verifyTurnstile = async (options: {
   env: TurnstileEnv;
   token: string;
@@ -55,9 +58,7 @@ export const verifyTurnstile = async (options: {
   fetchImpl?: typeof fetch;
 }): Promise<TurnstileResult> => {
   const secret = options.env.TURNSTILE_SECRET_KEY?.trim();
-  const preview = /^(?:auth|local|pr-[1-9]\d*)$/u.test(
-    options.env.ARKBINS_STAGE ?? ""
-  );
+  const preview = isPreviewStage(options.env.ARKBINS_STAGE);
   if (!preview && (!secret || !options.env.TURNSTILE_SITE_KEY?.trim())) {
     return {
       ok: false,

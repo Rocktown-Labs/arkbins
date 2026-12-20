@@ -49,6 +49,7 @@ import {
 } from "./radar-route";
 import { stripeConfigured } from "./stripe-client";
 import {
+  isPreviewStage,
   readTurnstileToken,
   turnstileSiteKey,
   verifyTurnstile,
@@ -159,6 +160,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       google: Boolean(googleProvider(c.env).google),
       payments: stripeConfigured(c.env),
       turnstileSiteKey: turnstileSiteKey(c.env),
+      testAccountSignIn: isPreviewStage(c.env.ARKBINS_STAGE),
       dispatch: false,
     })
   )
@@ -191,7 +193,11 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   })
   .on(["POST", "GET"], "/api/auth/*", async (c) => {
     const path = c.req.path.slice("/api/auth/".length);
-    if (!AUTH_ALLOWLIST.includes(path as (typeof AUTH_ALLOWLIST)[number])) {
+    const passwordPath = path === "sign-up/email" || path === "sign-in/email";
+    if (
+      !AUTH_ALLOWLIST.includes(path as (typeof AUTH_ALLOWLIST)[number]) ||
+      (passwordPath && !isPreviewStage(c.env.ARKBINS_STAGE))
+    ) {
       return c.json({ error: "Not available" }, 404);
     }
     if (c.req.method === "POST" && path === "sign-in/magic-link") {
