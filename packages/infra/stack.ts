@@ -151,6 +151,10 @@ export const arkbinsStack = (production = false) =>
             GOOGLE_CLIENT_SECRET: googleClientSecret.value,
           }
         : {};
+      // Checkout, address search, and move routing return 503 without Radar.
+      if (production && !bindingValue(radarKey)) {
+        throw new Error("Production requires valid bindings: RADAR_SECRET_KEY");
+      }
       // The Google OAuth client only lists preview redirect URIs, so
       // production uses email-link sign-in. Fail instead of silently
       // dropping credentials that were supplied for production.

@@ -11,6 +11,7 @@ import {
   AUTH_ALLOWLIST,
   createAuth,
   googleProvider,
+  isTestAccountStage,
   PASSWORD_AUTH_ROUTES,
 } from "./auth";
 import type { AuthBindings } from "./auth";
@@ -54,7 +55,6 @@ import {
 } from "./radar-route";
 import { stripeConfigured } from "./stripe-client";
 import {
-  isPreviewStage,
   readTurnstileToken,
   turnstileSiteKey,
   verifyTurnstile,
@@ -165,7 +165,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       google: Boolean(googleProvider(c.env).google),
       payments: stripeConfigured(c.env),
       turnstileSiteKey: turnstileSiteKey(c.env),
-      testAccountSignIn: isPreviewStage(c.env.ARKBINS_STAGE),
+      testAccountSignIn: isTestAccountStage(c.env.ARKBINS_STAGE),
       dispatch: false,
     })
   )
@@ -203,7 +203,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     );
     if (
       !AUTH_ALLOWLIST.includes(path as (typeof AUTH_ALLOWLIST)[number]) ||
-      (passwordPath && !isPreviewStage(c.env.ARKBINS_STAGE))
+      (passwordPath && !isTestAccountStage(c.env.ARKBINS_STAGE))
     ) {
       return c.json({ error: "Not available" }, 404);
     }

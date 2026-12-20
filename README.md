@@ -100,7 +100,7 @@ Previews use the `auth`, `local`, or `pr-<number>` stages through `alchemy.run.t
 cd packages/infra && ARKBINS_PRODUCTION_READY=yes bun run deploy:production
 ```
 
-The production deploy refuses to run unless the readiness flag is set and live `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, and `TURNSTILE_SECRET_KEY` are supplied. Set the flag only after live payments, the Stripe webhook, and every launch check are verified.
+The production deploy refuses to run unless the readiness flag is set and live `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, and `RADAR_SECRET_KEY` are supplied. Set the flag only after live payments, the Stripe webhook, and every launch check are verified.
 
 ### Production sign-in
 

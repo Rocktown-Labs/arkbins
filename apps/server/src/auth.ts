@@ -7,7 +7,6 @@ import { sendMagicLinkEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { createStripeClient, stripeWebhookSecret } from "./stripe-client";
 import type { StripeEnv } from "./stripe-client";
-import { isPreviewStage } from "./turnstile";
 import type { TurnstileEnv } from "./turnstile";
 
 export interface AuthBindings extends EmailEnv, StripeEnv, TurnstileEnv {
@@ -18,6 +17,11 @@ export interface AuthBindings extends EmailEnv, StripeEnv, TurnstileEnv {
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
 }
+
+// Password test sign-in and @example.invalid accounts. Kept separate from the
+// Turnstile preview bypass so widening one cannot widen the other.
+export const isTestAccountStage = (stage?: string) =>
+  /^(?:auth|local|pr-[1-9]\d*)$/u.test(stage ?? "");
 
 export const PASSWORD_AUTH_ROUTES = ["sign-up/email", "sign-in/email"] as const;
 
@@ -64,7 +68,7 @@ export const createAuth = (env: AuthBindings) => {
     throw new Error("Missing auth configuration");
   }
   const stripeClient = createStripeClient(env);
-  const testAccountSignIn = isPreviewStage(env.ARKBINS_STAGE);
+  const testAccountSignIn = isTestAccountStage(env.ARKBINS_STAGE);
   return betterAuth({
     database: env.DB,
     baseURL: env.AUTH_URL,
