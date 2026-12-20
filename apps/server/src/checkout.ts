@@ -87,9 +87,6 @@ const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 const expiresAtFromNow = () =>
   new Date(Date.now() + PENDING_TTL_MINUTES * 60_000).toISOString();
 
-const chargeCents = (quoted: ReturnType<typeof quote>) =>
-  quoted.totalCents ?? quoted.subtotalCents;
-
 const capacity = (db: D1Database, start: string, days: number) =>
   db.prepare(capacitySql).bind(start, days).first<Capacity>();
 
@@ -187,6 +184,7 @@ const paymentsUnavailable = (preview: boolean) => ({
 const replayCheckout = (row: PendingOrder) => {
   if (
     row.status === "pending" &&
+    row.taxRateBps !== null &&
     row.checkoutUrl &&
     row.stripeCheckoutSessionId
   ) {
@@ -279,6 +277,18 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
   if (!(stripeConfigured(options.env) || options.stripe)) {
     return paymentsUnavailable(Boolean(options.preview));
   }
+  const quoted = quote(options.input);
+  const { taxRateBps } = quoted;
+  if (taxRateBps === null) {
+    return {
+      ok: false as const,
+      status: 422 as const,
+      body: {
+        error:
+          "We can't calculate tax for this delivery address. Check the address or contact ArkBins to book.",
+      },
+    };
+  }
   await expireStalePendingOrders(options.db);
   if (options.idempotencyKey) {
     const existing = await options.db
@@ -303,7 +313,6 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       body: { error: "Start date must be today or later" },
     };
   }
-  const quoted = quote(options.input);
   const { extras, agreement } = options.input;
   if (extras) {
     quoted.totes += extras.stacks * 10;
@@ -314,15 +323,10 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       (extras.dollies + extras.blankets) * 1500 +
       (extras.donations - 1) * 1000 +
       (extras.travel ? 10_000 : 0);
-    if (quoted.taxRateBps !== null) {
-      quoted.taxCents = Math.round(
-        (quoted.subtotalCents * quoted.taxRateBps) / 10_000
-      );
-      quoted.totalCents = quoted.subtotalCents + quoted.taxCents;
-    }
   }
   const id = crypto.randomUUID();
-  const amountCents = chargeCents(quoted);
+  const taxCents = Math.round((quoted.subtotalCents * taxRateBps) / 10_000);
+  const amountCents = quoted.subtotalCents + taxCents;
   const reserved = await options.db
     .prepare(
       `INSERT INTO pending_orders(id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
@@ -356,9 +360,9 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
         ? JSON.stringify({ agreement, extras, notes: options.input.notes })
         : (options.input.notes ?? null),
       quoted.subtotalCents,
-      quoted.taxRateBps,
-      quoted.taxCents,
-      quoted.totalCents,
+      taxRateBps,
+      taxCents,
+      amountCents,
       amountCents,
       options.idempotencyKey ?? null,
       expiresAtFromNow()

@@ -61,7 +61,7 @@ const booking = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let mf: Miniflare;
+let mf: Miniflare | undefined;
 let db: D1Database;
 
 const applyMigrations = async (database: D1Database) => {
@@ -177,6 +177,35 @@ describe("preview boot without optional secrets", () => {
 });
 
 describe("unauthenticated guest checkout", () => {
+  test("rejects unknown delivery tax before reserving stock or opening Stripe", async () => {
+    const input = booking({
+      city: "Little Rock",
+      deliveryAddress: "200 Demo Lane, Little Rock",
+      email: "unknown-tax@example.invalid",
+    });
+    const capacity = () =>
+      db.prepare(capacitySql).bind(input.startDate, 14).first("freeTotes");
+    const before = await capacity();
+    const response = await request("/api/checkout", {
+      method: "POST",
+      headers: { "Idempotency-Key": "unknown-tax-key" },
+      body: JSON.stringify(input),
+    });
+    expect(response.status).toBe(422);
+    expect(await response.json()).toMatchObject({
+      error: expect.stringContaining(
+        "can't calculate tax for this delivery address"
+      ),
+    });
+    expect(await capacity()).toBe(before);
+    expect(
+      await db
+        .prepare("SELECT COUNT(*) AS n FROM pending_orders WHERE email=?")
+        .bind(input.email)
+        .first("n")
+    ).toBe(0);
+  });
+
   test("public catalog and quote work without a session", async () => {
     const catalog = await request("/api/catalog", { method: "GET" });
     expect(catalog.status).toBe(200);
@@ -218,6 +247,11 @@ describe("unauthenticated guest checkout", () => {
           sessions: {
             create: (params: Stripe.Checkout.SessionCreateParams) => {
               expect(params.mode).toBe("payment");
+              expect(params.line_items).toEqual([
+                expect.objectContaining({
+                  price_data: expect.objectContaining({ unit_amount: 22_139 }),
+                }),
+              ]);
               expect(params.customer_email).toBe("guest.renter@gmail.com");
               expect(params.customer_creation).toBe("always");
               expect(params.client_reference_id).toBeTruthy();

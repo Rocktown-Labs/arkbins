@@ -52,7 +52,7 @@ const booking = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 
-let mf: Miniflare;
+let mf: Miniflare | undefined;
 let db: D1Database;
 const originalFetch = globalThis.fetch;
 
@@ -114,11 +114,11 @@ beforeAll(async () => {
   const started = await startDb();
   mf = started.runtime;
   db = started.database;
-});
+}, 30_000);
 afterAll(async () => {
   globalThis.fetch = originalFetch;
-  await mf.dispose();
-});
+  await mf?.dispose();
+}, 30_000);
 
 describe("Turnstile server verification", () => {
   test("reads the token from the header or JSON body", () => {
