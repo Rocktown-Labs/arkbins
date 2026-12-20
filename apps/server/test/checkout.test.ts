@@ -16,6 +16,7 @@ import {
   verifyStripeEvent,
 } from "../src/checkout";
 import { app } from "../src/index";
+import { capacitySql } from "../src/order-ops";
 import { stripeConfigured } from "../src/stripe-client";
 import { statements } from "./harness";
 
@@ -602,7 +603,7 @@ const mockStripe = (id: string) =>
   }) as unknown as Stripe;
 
 describe("checkout expiry, payment guards, and retries", () => {
-  test("expired and stale pending checkouts do not block rebooking", async () => {
+  test("a confirmed expiry or an abandoned session setup allows rebooking", async () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
@@ -637,6 +638,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
         email: "stale@example.com",
+        startDate: future(120),
         deliveryAddress: "700 Stale Ave, Searcy",
       }),
       stripe: mockStripe("cs_test_stale"),
@@ -647,7 +649,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     }
     await db
       .prepare(
-        "UPDATE pending_orders SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?"
+        "UPDATE pending_orders SET expires_at='2000-01-01T00:00:00.000Z', stripe_checkout_session_id=NULL, checkout_url=NULL WHERE id=?"
       )
       .bind(stale.body.orderId)
       .run();
@@ -656,11 +658,59 @@ describe("checkout expiry, payment guards, and retries", () => {
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
         email: "stale@example.com",
+        startDate: future(120),
         deliveryAddress: "700 Stale Ave, Searcy",
       }),
       stripe: mockStripe("cs_test_stale_retry"),
     });
     expect(restale.ok).toBe(true);
+  });
+
+  test("simultaneous checkouts can open only one session for scarce stock", async () => {
+    const startDate = future(180);
+    const free = () =>
+      db.prepare(capacitySql).bind(startDate, 7).first<number>("freeTotes");
+    const startingStock = await free();
+    const create = (label: string) =>
+      createPendingCheckout({
+        db,
+        env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+        input: booking({
+          email: `${label}@example.com`,
+          startDate,
+          kit: "4br",
+          weeks: 1,
+        }),
+        stripe: mockStripe(`cs_test_${label}`),
+      });
+
+    const results = await Promise.all([create("race-a"), create("race-b")]);
+    expect(results.map((result) => result.status).toSorted()).toEqual([
+      201, 409,
+    ]);
+    const winner = results.find((result) => result.ok);
+    if (!winner?.ok) {
+      throw new Error("Expected one checkout to win");
+    }
+    const heldStock = (startingStock ?? 0) - 80;
+    expect(await free()).toBe(heldStock);
+    await db
+      .prepare(
+        "UPDATE pending_orders SET expires_at='2000-01-01T00:00:00.000Z' WHERE id=?"
+      )
+      .bind(winner.body.orderId)
+      .run();
+    const status = await checkoutStatus(db, winner.body.sessionId);
+    expect(status.status).toBe("pending");
+    expect(await free()).toBe(heldStock);
+
+    await expireCheckoutSession(db, {
+      id: winner.body.sessionId,
+      client_reference_id: winner.body.orderId,
+    } as Stripe.Checkout.Session);
+    expect(await free()).toBe(startingStock);
+    const replacement = await create("race-replacement");
+    expect(replacement.status).toBe(201);
   });
 
   test("unpaid checkout.session.completed is not fulfilled", async () => {
@@ -669,6 +719,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
         email: "unpaid@example.com",
+        startDate: future(140),
         deliveryAddress: "800 Unpaid Ave, Searcy",
       }),
       stripe: mockStripe("cs_test_unpaid"),
@@ -694,6 +745,7 @@ describe("checkout expiry, payment guards, and retries", () => {
         client_reference_id: created.body.orderId,
         metadata: { orderId: created.body.orderId },
         customer_email: "unpaid@example.com",
+        startDate: future(140),
       } as unknown as Stripe.Checkout.Session,
     });
     expect(result.handled).toBe(false);
@@ -720,15 +772,17 @@ describe("checkout expiry, payment guards, and retries", () => {
     if (!created.ok) {
       return;
     }
-    const cancelled = await cancelPendingCheckout(db, created.body.orderId);
-    expect(cancelled.ok).toBe(true);
+    await db
+      .prepare("UPDATE pending_orders SET status='cancelled' WHERE id=?")
+      .bind(created.body.orderId)
+      .run();
     const auth = createAuth({
       DB: db,
       ORIGIN,
       AUTH_URL,
       BETTER_AUTH_SECRET: SECRET,
     });
-    // The Stripe page stays open after an ArkBins cancel, so a customer can
+    // A legacy cancelled row may still have a payable Stripe session, so a customer can
     // still pay. Money taken must always produce a visible paid order.
     const result = await fulfillCheckoutSession({
       db,
@@ -835,6 +889,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
         email: "race@example.com",
+        startDate: future(200),
         deliveryAddress: "900 Race Ave, Searcy",
       }),
       stripe: mockStripe("cs_test_race"),
@@ -857,7 +912,12 @@ describe("checkout expiry, payment guards, and retries", () => {
       metadata: { orderId: created.body.orderId },
       customer: "cus_race",
       customer_email: "race@example.com",
-      customer_details: { email: "race@example.com", name: "Race" },
+      startDate: future(200),
+      customer_details: {
+        email: "race@example.com",
+        startDate: future(200),
+        name: "Race",
+      },
     } as unknown as Stripe.Checkout.Session;
     await Promise.all([
       fulfillCheckoutSession({ db, auth, origin: ORIGIN, session }),
@@ -878,6 +938,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       input: booking({
         email: "retrymail@example.com",
+        startDate: future(220),
         deliveryAddress: "910 Mail Ave, Searcy",
       }),
       stripe: mockStripe("cs_test_mail"),
@@ -914,7 +975,12 @@ describe("checkout expiry, payment guards, and retries", () => {
       metadata: { orderId: created.body.orderId },
       customer: "cus_mail",
       customer_email: "retrymail@example.com",
-      customer_details: { email: "retrymail@example.com", name: "Mail" },
+      startDate: future(220),
+      customer_details: {
+        email: "retrymail@example.com",
+        startDate: future(220),
+        name: "Mail",
+      },
     } as unknown as Stripe.Checkout.Session;
     try {
       await fulfillCheckoutSession({ db, auth, origin: ORIGIN, session });
@@ -953,6 +1019,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       body: JSON.stringify(
         booking({
           email: "idem@example.com",
+          startDate: future(240),
           deliveryAddress: "920 Idem Ave, Searcy",
         })
       ),

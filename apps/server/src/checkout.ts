@@ -84,12 +84,6 @@ expires_at AS expiresAt,magic_link_sent_at AS magicLinkSentAt`;
 
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
-const addDays = (start: string, days: number) => {
-  const date = new Date(`${start}T12:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + days);
-  return date.toISOString().slice(0, 10);
-};
-
 const expiresAtFromNow = () =>
   new Date(Date.now() + PENDING_TTL_MINUTES * 60_000).toISOString();
 
@@ -112,42 +106,27 @@ const shortage = (
   return "Insufficient donation totes";
 };
 
-export const expireStalePendingOrders = (db: D1Database) =>
+// Once a Stripe session exists, only a confirmed terminal event can release its hold.
+const expireStalePendingOrders = (db: D1Database) =>
   db
     .prepare(
       `UPDATE pending_orders SET status='expired',updated_at=${now}
- WHERE status='pending' AND expires_at<=${now}`
+ WHERE status='pending' AND stripe_checkout_session_id IS NULL AND expires_at<=${now}`
     )
     .run();
 
-const duplicatePending = (
-  db: D1Database,
+const pendingDuplicate = (
   email: string,
-  startDate: string,
   address: string
-) =>
-  db
-    .prepare(
-      `SELECT id FROM pending_orders WHERE lower(email)=?1 AND start_date=?2
- AND lower(trim(delivery_address))=lower(trim(?3))
- AND (status='paid' OR (status='pending' AND expires_at>${now}))`
-    )
-    .bind(email, startDate, address)
-    .first<string>("id");
+) => `SELECT id FROM pending_orders WHERE lower(email)=${email} AND start_date=?1
+ AND lower(trim(delivery_address))=lower(trim(${address}))
+ AND (status='paid' OR (status='pending' AND (stripe_checkout_session_id IS NOT NULL OR expires_at>${now})))`;
 
-const duplicateBooked = (
-  db: D1Database,
+const bookedDuplicate = (
   email: string,
-  startDate: string,
   address: string
-) =>
-  db
-    .prepare(
-      `SELECT id FROM rental_orders WHERE lower(email)=?1 AND start_date=?2
- AND status IN ('booked','delivered') AND lower(trim(delivery_address))=lower(trim(?3))`
-    )
-    .bind(email, startDate, address)
-    .first<string>("id");
+) => `SELECT id FROM rental_orders WHERE lower(email)=${email} AND start_date=?1
+ AND status IN ('booked','delivered') AND lower(trim(delivery_address))=lower(trim(${address}))`;
 
 const bookingConflict = async (
   db: D1Database,
@@ -155,14 +134,12 @@ const bookingConflict = async (
   input: CheckoutInput,
   quoted: ReturnType<typeof quote>
 ) => {
-  const duplicate =
-    (await duplicatePending(
-      db,
-      email,
-      input.startDate,
-      input.deliveryAddress
-    )) ??
-    (await duplicateBooked(db, email, input.startDate, input.deliveryAddress));
+  const duplicate = await db
+    .prepare(
+      `SELECT id FROM (${pendingDuplicate("?2", "?3")} UNION ALL ${bookedDuplicate("?2", "?3")}) LIMIT 1`
+    )
+    .bind(input.startDate, email, input.deliveryAddress)
+    .first<string>("id");
   if (duplicate) {
     return {
       ok: false as const,
@@ -227,14 +204,78 @@ const replayCheckout = (row: PendingOrder) => {
   return null;
 };
 
-export const createPendingCheckout = async (options: {
+interface CheckoutOptions {
   db: D1Database;
   env: StripeEnv & { ORIGIN: string };
   input: CheckoutInput;
   stripe?: Stripe;
   idempotencyKey?: string;
   preview?: boolean;
-}) => {
+}
+
+const openStripeCheckout = async (
+  options: CheckoutOptions,
+  id: string,
+  email: string,
+  amountCents: number
+) => {
+  const stripe = options.stripe ?? createStripeClient(options.env);
+  const kit = kits[options.input.kit];
+  try {
+    const session = await stripe.checkout.sessions.create({
+      mode: "payment",
+      customer_email: email,
+      customer_creation: "always",
+      client_reference_id: id,
+      metadata: { orderId: id, kit: options.input.kit },
+      success_url: `${options.env.ORIGIN}/book/success?session_id={CHECKOUT_SESSION_ID}`,
+      cancel_url: `${options.env.ORIGIN}/book/cancel?order_id=${id}`,
+      expires_at: Math.floor(Date.now() / 1000) + PENDING_TTL_MINUTES * 60,
+      line_items: [
+        {
+          quantity: 1,
+          price_data: {
+            currency: "usd",
+            unit_amount: amountCents,
+            product_data: {
+              name: `${kit.name} · ${options.input.weeks} week${options.input.weeks === 1 ? "" : "s"}`,
+            },
+          },
+        },
+      ],
+    });
+    const attached = await options.db
+      .prepare(
+        `UPDATE pending_orders SET stripe_checkout_session_id=?1,checkout_url=?2,updated_at=${now}
+ WHERE id=?3 AND status='pending' AND expires_at>${now}`
+      )
+      .bind(session.id, session.url, id)
+      .run();
+    if (!attached.meta.changes) {
+      return paymentsUnavailable(Boolean(options.preview));
+    }
+    return {
+      ok: true as const,
+      status: 201 as const,
+      body: {
+        orderId: id,
+        checkoutUrl: session.url,
+        sessionId: session.id,
+        amountCents,
+      },
+    };
+  } catch {
+    await options.db
+      .prepare(
+        `UPDATE pending_orders SET status='cancelled',updated_at=${now} WHERE id=?1 AND status='pending' AND stripe_checkout_session_id IS NULL`
+      )
+      .bind(id)
+      .run();
+    return paymentsUnavailable(Boolean(options.preview));
+  }
+};
+
+export const createPendingCheckout = async (options: CheckoutOptions) => {
   if (!(stripeConfigured(options.env) || options.stripe)) {
     return paymentsUnavailable(Boolean(options.preview));
   }
@@ -280,34 +321,33 @@ export const createPendingCheckout = async (options: {
       quoted.totalCents = quoted.subtotalCents + quoted.taxCents;
     }
   }
-  const blocked = await bookingConflict(
-    options.db,
-    email,
-    options.input,
-    quoted
-  );
-  if (blocked) {
-    return blocked;
-  }
   const id = crypto.randomUUID();
   const amountCents = chargeCents(quoted);
-  await options.db
+  const reserved = await options.db
     .prepare(
       `INSERT INTO pending_orders(id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
  delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,
  total_cents,amount_cents,status,idempotency_key,expires_at)
- VALUES (?1,?2,?3,?4,?5,?6,?22,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,'pending',?20,?21)`
+ SELECT ?4,?3,?5,?6,?7,?8,?9,?10,?1,date(?1,'+'||?2||' days'),
+ ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'pending',?21,?22
+ FROM (${capacitySql}) cap
+ WHERE ?7<=cap.freeTotes AND ?8<=cap.freeDollies
+ AND (cap.freeDonationTotes IS NULL OR ?9<=cap.freeDonationTotes)
+ AND NOT EXISTS (${pendingDuplicate("?3", "?12")})
+ AND NOT EXISTS (${bookedDuplicate("?3", "?12")})
+ ON CONFLICT(idempotency_key) DO NOTHING`
     )
     .bind(
-      id,
+      options.input.startDate,
+      options.input.weeks * 7,
       email,
+      id,
       options.input.kit,
       options.input.weeks,
       quoted.totes,
       quoted.dollies,
+      quoted.donationTotes,
       options.input.city,
-      options.input.startDate,
-      addDays(options.input.startDate, options.input.weeks * 7),
       options.input.deliveryWindow,
       options.input.deliveryAddress,
       options.input.pickupAddress ?? null,
@@ -321,61 +361,21 @@ export const createPendingCheckout = async (options: {
       quoted.totalCents,
       amountCents,
       options.idempotencyKey ?? null,
-      expiresAtFromNow(),
-      quoted.donationTotes
+      expiresAtFromNow()
     )
     .run();
 
-  const stripe = options.stripe ?? createStripeClient(options.env);
-  const kit = kits[options.input.kit];
-  try {
-    const session = await stripe.checkout.sessions.create({
-      mode: "payment",
-      customer_email: email,
-      customer_creation: "always",
-      client_reference_id: id,
-      metadata: { orderId: id, kit: options.input.kit },
-      success_url: `${options.env.ORIGIN}/book/success?session_id={CHECKOUT_SESSION_ID}`,
-      cancel_url: `${options.env.ORIGIN}/book/cancel?order_id=${id}`,
-      expires_at: Math.floor(Date.now() / 1000) + PENDING_TTL_MINUTES * 60,
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: "usd",
-            unit_amount: amountCents,
-            product_data: {
-              name: `${kit.name} · ${options.input.weeks} week${options.input.weeks === 1 ? "" : "s"}`,
-            },
-          },
-        },
-      ],
-    });
-    await options.db
-      .prepare(
-        `UPDATE pending_orders SET stripe_checkout_session_id=?1,checkout_url=?2,updated_at=${now} WHERE id=?3`
-      )
-      .bind(session.id, session.url, id)
-      .run();
-    return {
-      ok: true as const,
-      status: 201 as const,
-      body: {
-        orderId: id,
-        checkoutUrl: session.url,
-        sessionId: session.id,
-        amountCents,
-      },
-    };
-  } catch {
-    await options.db
-      .prepare(
-        `UPDATE pending_orders SET status='cancelled',updated_at=${now} WHERE id=?1 AND status='pending'`
-      )
-      .bind(id)
-      .run();
-    return paymentsUnavailable(Boolean(options.preview));
+  if (!reserved.meta.changes) {
+    return (
+      (await bookingConflict(options.db, email, options.input, quoted)) ?? {
+        ok: false as const,
+        status: 409 as const,
+        body: { error: "Checkout could not be reserved. Please retry." },
+      }
+    );
   }
+
+  return openStripeCheckout(options, id, email, amountCents);
 };
 
 const findUserByEmail = (db: D1Database, email: string) =>
@@ -665,9 +665,9 @@ export const expireCheckoutSession = async (
   await db
     .prepare(
       `UPDATE pending_orders SET status='expired',updated_at=${now}
- WHERE id=?1 AND status='pending'`
+ WHERE id=?1 AND status='pending' AND stripe_checkout_session_id=?2`
     )
-    .bind(orderId)
+    .bind(orderId, session.id)
     .run();
   return { handled: true as const, orderId };
 };
@@ -705,11 +705,10 @@ export const cancelPendingCheckout = async (
   if (pending.status === "paid") {
     return { ok: false as const, status: 409 as const, pending };
   }
-  if (
-    pending.status === "pending" &&
-    stripe &&
-    pending.stripeCheckoutSessionId
-  ) {
+  if (pending.status === "pending") {
+    if (!(stripe && pending.stripeCheckoutSessionId)) {
+      return { ok: false as const, status: 503 as const, pending };
+    }
     const closed = await closeStripeSession(
       stripe,
       pending.stripeCheckoutSessionId
@@ -720,8 +719,6 @@ export const cancelPendingCheckout = async (
     if (closed === "paid") {
       return { ok: false as const, status: 409 as const, pending };
     }
-  }
-  if (pending.status === "pending") {
     await db
       .prepare(
         `UPDATE pending_orders SET status='cancelled',updated_at=${now} WHERE id=?1 AND status='pending'`

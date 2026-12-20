@@ -25,6 +25,11 @@ const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
  WHERE o.status='picked_up' AND (o.returned_totes<o.totes OR o.returned_dollies<o.dollies)
  AND EXISTS (SELECT 1 FROM rental_order_issues i WHERE i.order_id=o.id AND i.reporter_id='${SHORTFALL_REPORTER}'
  AND i.idempotency_key='${SHORTFALL_KEY}'||o.id AND i.status='open')
+ UNION ALL
+ SELECT p.start_date,p.end_date,p.status,p.totes,p.dollies,p.donation_totes FROM pending_orders p
+ WHERE p.status='pending' AND p.start_date<date(?1,'+'||?2||' days') AND p.end_date>?1
+ AND (p.stripe_checkout_session_id IS NOT NULL OR p.expires_at>strftime('%Y-%m-%dT%H:%M:%fZ','now'))
+ AND NOT EXISTS (SELECT 1 FROM rental_orders o WHERE o.pending_order_id=p.id)
 ), used AS (
  SELECT day,SUM(totes) t,SUM(dollies) d,SUM(donation_totes) n FROM days JOIN live
  ON start_date<=day AND (end_date>day OR status IN ('delivered','picked_up')) GROUP BY day

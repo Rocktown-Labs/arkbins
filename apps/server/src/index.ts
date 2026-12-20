@@ -191,7 +191,10 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         emailEnv: c.env,
       });
     }
-    if (verified.event.type === "checkout.session.expired") {
+    if (
+      verified.event.type === "checkout.session.expired" ||
+      verified.event.type === "checkout.session.async_payment_failed"
+    ) {
       await expireCheckoutSession(c.env.DB, verified.event.data.object);
     }
     return c.json({ received: true }, 200);
