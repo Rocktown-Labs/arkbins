@@ -26,6 +26,8 @@ const windows: readonly Order["deliveryWindow"][] = [
   "14-16",
   "16-18",
 ];
+// The API's default page size; it allows up to 100.
+const ORDER_PAGE = 50;
 const weekOptions: readonly Order["weeks"][] = [1, 2, 3];
 
 const kitKeys = (catalog: Catalog): Order["kit"][] =>
@@ -300,7 +302,7 @@ const MyOrders = ({ catalog }: { catalog: Catalog | undefined }) => {
     const loadOrders = async () => {
       try {
         const response = await api.orders.$get(
-          { query: { limit: "50" } },
+          { query: { limit: String(ORDER_PAGE) } },
           { init: { cache: "no-store" } }
         );
         if (response.status !== 200) {
