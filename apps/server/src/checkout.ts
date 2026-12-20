@@ -622,7 +622,7 @@ export const fulfillCheckoutSession = async (options: {
     .prepare(
       `UPDATE pending_orders SET status='paid',user_id=?1,rental_order_id=?2,stripe_customer_id=?3,
  stripe_checkout_session_id=COALESCE(stripe_checkout_session_id,?4),updated_at=${now}
- WHERE id=?5 AND status IN ('pending','expired')`
+ WHERE id=?5 AND status IN ('pending','expired','cancelled')`
     )
     .bind(
       userId,

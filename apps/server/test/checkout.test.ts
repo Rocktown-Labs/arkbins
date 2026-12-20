@@ -8,6 +8,8 @@ import { Stripe } from "stripe";
 
 import { AUTH_ALLOWLIST, canCreateUser, createAuth } from "../src/auth";
 import {
+  cancelPendingCheckout,
+  checkoutStatus,
   createPendingCheckout,
   expireCheckoutSession,
   fulfillCheckoutSession,
@@ -700,6 +702,52 @@ describe("checkout expiry, payment guards, and retries", () => {
       .bind(created.body.orderId)
       .first<string>("status");
     expect(pending).toBe("pending");
+  });
+
+  test("payment on a cancelled checkout still records the paid order", async () => {
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email: "cancelpay@example.com",
+        deliveryAddress: "950 Cancel Pay Ave, Searcy",
+        // Own week so this paid order does not use stock other tests expect.
+        startDate: future(90),
+      }),
+      stripe: mockStripe("cs_test_cancelpay"),
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    const cancelled = await cancelPendingCheckout(db, created.body.orderId);
+    expect(cancelled.ok).toBe(true);
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+    });
+    // The Stripe page stays open after an ArkBins cancel, so a customer can
+    // still pay. Money taken must always produce a visible paid order.
+    const result = await fulfillCheckoutSession({
+      db,
+      auth,
+      origin: ORIGIN,
+      session: {
+        id: "cs_test_cancelpay",
+        mode: "payment",
+        payment_status: "paid",
+        client_reference_id: created.body.orderId,
+        metadata: { orderId: created.body.orderId },
+        customer_email: "cancelpay@example.com",
+        customer_details: { email: "cancelpay@example.com", name: "Pay" },
+      } as unknown as Stripe.Checkout.Session,
+    });
+    expect(result.handled).toBe(true);
+    const status = await checkoutStatus(db, "cs_test_cancelpay");
+    expect(status.status).toBe("paid");
+    expect(status.orderId).toBe(result.handled ? result.orderId : "");
   });
 
   test("concurrent paid webhooks insert one rental order", async () => {
