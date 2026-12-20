@@ -141,6 +141,25 @@ export const formatPackageSummary = (pkg: MovePackage): string => {
   return parts.join(", ");
 };
 
+/** One-line order recap, e.g. "Apartment · 40 bins, 2 dollies, 1 red donation bin". */
+export const formatOrderLabel = (
+  pkg: MovePackage,
+  bins: number,
+  dollies: number,
+  donationBins: number
+): string => {
+  const parts = [
+    `${bins} bins`,
+    `${dollies} ${dollies === 1 ? "dolly" : "dollies"}`,
+  ];
+  if (donationBins > 0) {
+    parts.push(
+      `${donationBins} red donation ${donationBins === 1 ? "bin" : "bins"}`
+    );
+  }
+  return `${pkg.name} · ${parts.join(", ")}`;
+};
+
 export const formatPackagePickerMeta = (pkg: MovePackage): string => {
   const dollyWord = pkg.dollies === 1 ? "dolly" : "dollies";
   const parts = [`${pkg.bins} bins + ${pkg.dollies} ${dollyWord}`];

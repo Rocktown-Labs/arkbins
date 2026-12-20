@@ -34,7 +34,7 @@ const renderStep = (deposit: number, errors = {}) => {
     <BookingReviewStep
       values={values}
       orderLabel="Small Home · 40 bins, 2 dollies"
-      due="$199.00"
+      dueLabel="Due today $199.00"
       pickupDate="2027-01-15"
       deposit={deposit}
       errors={errors}
@@ -55,7 +55,7 @@ describe("BookingReviewStep", () => {
     expect(text).toContain("confirmed bookings are non-refundable");
     expect(text).toContain("48 hours’ notice");
     expect(text).toContain("$25 each");
-    expect(text).toContain("Total $199.00");
+    expect(text).toContain("Due today $199.00");
     expect(text).toContain("Extra weeks are $49.99 each.");
   });
 
