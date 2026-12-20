@@ -1322,10 +1322,10 @@ const AccountGate = ({
   error: string;
   profile: Profile | null | undefined;
 }) => {
-  const path = location.pathname;
   if (profile === undefined) {
     return error ? null : "Checking account…";
   }
+  const path = typeof window === "undefined" ? "" : location.pathname;
   if (path === "/book/success") {
     return <CheckoutSuccess />;
   }

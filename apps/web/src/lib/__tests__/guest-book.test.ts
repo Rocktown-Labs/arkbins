@@ -15,5 +15,8 @@ describe("unauthenticated /book guest checkout", () => {
     expect(rentals).toContain("/book/success");
     expect(rentals).toContain("/book/cancel");
     expect(rentals).toContain("magicLinkClient");
+    expect(rentals).toContain(
+      'typeof window === "undefined" ? "" : location.pathname'
+    );
   });
 });
