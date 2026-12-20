@@ -130,9 +130,11 @@ const sendBooking = async (
 
 const BookRental = ({
   catalog,
+  catalogError,
   onBooked,
 }: {
   catalog: Catalog | undefined;
+  catalogError: string;
   onBooked: () => void;
 }) => {
   const [draft, setDraft] = useState<BookingDraft>({
@@ -281,7 +283,13 @@ const BookRental = ({
           </Pressable>
         </>
       ) : (
-        <Text className="text-muted text-sm">Loading kits…</Text>
+        <Text
+          className={
+            catalogError ? "text-danger text-sm" : "text-muted text-sm"
+          }
+        >
+          {catalogError || "Loading kits…"}
+        </Text>
       )}
     </View>
   );
@@ -356,12 +364,16 @@ export const CustomerHome = () => {
       try {
         const response = await api.catalog.$get();
         if (response.status !== 200) {
-          setCatalogError("Cannot load kits.");
+          setCatalogError(
+            "Cannot load kits. Check your connection and reopen the app."
+          );
           return;
         }
         setCatalog(await response.json());
       } catch {
-        setCatalogError("Cannot load kits.");
+        setCatalogError(
+          "Cannot load kits. Check your connection and reopen the app."
+        );
       }
     };
     loadCatalog();
@@ -369,11 +381,9 @@ export const CustomerHome = () => {
 
   return (
     <View className="gap-8">
-      {catalogError ? (
-        <Text className="text-danger text-sm">{catalogError}</Text>
-      ) : null}
       <BookRental
         catalog={catalog}
+        catalogError={catalogError}
         onBooked={() => setVersion((current) => current + 1)}
       />
       <MyOrders key={version} catalog={catalog} />

@@ -13,12 +13,15 @@ const isWeb = Platform.OS === "web";
 const scheme = Constants.expoConfig?.scheme;
 const nativeOrigin = typeof scheme === "string" ? `${scheme}://` : null;
 
-const nativeHeaders = async (): Promise<Record<string, string>> => {
-  if (!nativeOrigin) {
-    throw new Error("apps/native/app.json needs a single app scheme");
-  }
-  return { cookie: await authClient.getCookie(), "expo-origin": nativeOrigin };
-};
+// Fail at startup: a missing scheme would otherwise surface as generic 403s on every write.
+if (!(isWeb || nativeOrigin)) {
+  throw new Error("apps/native/app.json needs a single app scheme");
+}
+
+const nativeHeaders = async (): Promise<Record<string, string>> => ({
+  cookie: await authClient.getCookie(),
+  "expo-origin": nativeOrigin ?? "",
+});
 
 const client = hc<AppType>(ENV.EXPO_PUBLIC_SERVER_URL, {
   headers: async () => (isWeb ? {} : await nativeHeaders()),
