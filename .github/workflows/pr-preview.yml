@@ -35,7 +35,12 @@ jobs:
         working-directory: apps/server
         run: |
           bun run check-types
-          bun test test/orders.test.ts test/order-ops.test.ts test/telemetry.test.ts
+          # Keep independent workerd control pipes in separate Bun processes.
+          bun test test/orders.test.ts
+          bun test test/checkout.test.ts
+          bun test test/turnstile.test.ts
+          bun test test/tote-plan.test.ts
+          bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts test/booking-time.test.ts
           bun run build
       - name: Preview stage tests
         working-directory: packages/infra
@@ -44,12 +49,7 @@ jobs:
   preview:
     needs: verify
     if: >-
-      always() &&
-      github.event.action != 'closed' &&
-      needs.verify.result == 'success' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.actor != 'dependabot[bot]'
+      always() && github.event.action != 'closed' && needs.verify.result == 'success' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -96,6 +96,8 @@ jobs:
         working-directory: packages/infra
         run: bunx alchemy provider check-env --provider Cloudflare --no-input
       - name: Deploy preview
+        env:
+          RADAR_SECRET_KEY: ${{ secrets.RADAR_SECRET_KEY }}
         working-directory: packages/infra
         run: bunx alchemy deploy --stage "$STAGE" --yes --no-input
       - name: Verify preview URLs
@@ -125,10 +127,7 @@ jobs:
 
   destroy:
     if: >-
-      github.event.action == 'closed' &&
-      github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]' &&
-      github.actor != 'dependabot[bot]'
+      github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:

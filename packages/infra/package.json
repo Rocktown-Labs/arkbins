@@ -6,6 +6,7 @@
     "check-types": "tsc --noEmit",
     "dev": "alchemy dev --stage local",
     "deploy": "alchemy deploy",
+    "deploy:production": "alchemy deploy --stage production production.run.ts",
     "destroy": "alchemy destroy"
   },
   "dependencies": {

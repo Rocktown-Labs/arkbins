@@ -1,11 +1,12 @@
 // Order, inventory and issue API (Hono RPC). Mounted by index.ts under /api after the session middleware.
-import type { D1Database } from "@cloudflare/workers-types";
+import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
+import { moves } from "./moves";
 import {
   capacitySql,
   fingerprint,
@@ -17,6 +18,7 @@ import {
   logEvent,
   reconcile,
   shortfallIssueSql,
+  toteFlow,
   withRetry,
 } from "./order-ops";
 import type { Capacity } from "./order-ops";
@@ -28,10 +30,13 @@ import {
   cities,
   idempotencyKey,
   inventoryInput,
+  totePlanInput,
+  toteReceiptInput,
   issueAction,
   issueInput,
   issueListQuery,
   kits,
+  bookingTimeError,
   lateDays,
   lateFee,
   orderAction,
@@ -49,11 +54,22 @@ import type {
   OrderStatus,
   Role,
 } from "./order-policy";
+import { parse } from "./validation";
 
 export { reconcile } from "./order-ops";
 
+// Direct unpaid reservations are limited to known development and preview stages.
+const allowsDirectBooking = (stage?: string) =>
+  /^(?:auth|local|pr-[1-9]\d*)$/u.test(stage ?? "");
+
 export interface OrdersEnv {
-  Bindings: { DB: D1Database; ORIGIN: string };
+  // PHOTOS (R2) holds bin photos; optional so a server without it still runs (photos answer 503).
+  Bindings: {
+    ARKBINS_STAGE?: string;
+    DB: D1Database;
+    ORIGIN: string;
+    PHOTOS?: R2Bucket;
+  };
   Variables: {
     user: { id: string; email: string; name: string; role: Role };
     requestId: string;
@@ -65,7 +81,7 @@ export type Order = Omit<Quote, "city"> & {
   id: string;
   userId: string;
   email: string;
-  city: (typeof cities)[number];
+  city: string;
   startDate: string;
   endDate: string;
   deliveryWindow: (typeof windows)[number];
@@ -81,6 +97,8 @@ export type Order = Omit<Quote, "city"> & {
   lateDays: number | null;
   lateReason: LateReason | null;
   lateFeeCents: number;
+  // "paid" when the order came from a completed Stripe checkout.
+  payment: "paid" | "unpaid";
   createdAt: string;
   updatedAt: string;
 };
@@ -124,20 +142,12 @@ start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,de
 pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,returned_totes AS returnedTotes,
 returned_dollies AS returnedDollies,cancelled_at AS cancelledAt,cancel_reason AS cancelReason,
-late_days AS lateDays,late_reason AS lateReason,late_fee_cents AS lateFeeCents,created_at AS createdAt,updated_at AS updatedAt`;
+late_days AS lateDays,late_reason AS lateReason,late_fee_cents AS lateFeeCents,
+CASE WHEN pending_order_id IS NULL THEN 'unpaid' ELSE 'paid' END AS payment,created_at AS createdAt,updated_at AS updatedAt`;
 const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,bin_code AS binCode,description,status,
 resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 const REPLAYED = "Idempotent-Replayed";
-
-const parse =
-  <T extends z.ZodType>(schema: T, message: string) =>
-  (value: unknown, c: { json: (b: object, s: 400) => Response }) => {
-    const result = schema.safeParse(value);
-    return result.success
-      ? (result.data as z.infer<T>)
-      : c.json({ error: message, issues: z.flattenError(result.error) }, 400);
-  };
 
 const keyError = {
   error: "Idempotency-Key header must be 8-100 letters, digits, - or _",
@@ -446,6 +456,56 @@ export const orders = new Hono<OrdersEnv>()
     }
     await proceed();
   })
+  .get("/orders/:id/setup", async (c) => {
+    const row = await c.env.DB.prepare(
+      "SELECT s.setup FROM rental_orders r LEFT JOIN move_setups s ON s.order_id=r.id WHERE r.id=? AND r.user_id=?"
+    )
+      .bind(c.req.param("id"), c.var.user.id)
+      .first<{ setup: string | null }>();
+    if (!row) {
+      return c.json({ error: "Order not found" }, 404);
+    }
+    return c.json({ setup: row.setup ? JSON.parse(row.setup) : null });
+  })
+  .put(
+    "/orders/:id/setup",
+    validator(
+      "json",
+      parse(
+        z.object({
+          rooms: z.array(z.string().trim().min(1).max(100)).max(100),
+          members: z
+            .array(
+              z.object({
+                id: z.string().max(100),
+                name: z.string().max(100),
+                initials: z.string().max(12),
+                accent: z.string().regex(/^#[a-f0-9]{3,8}$/iu),
+                contact: z.string().max(254).optional(),
+              })
+            )
+            .min(1)
+            .max(60),
+        }),
+        "Invalid rooms or helpers"
+      )
+    ),
+    async (c) => {
+      const result = await c.env.DB.prepare(
+        "INSERT INTO move_setups(order_id,setup) SELECT id,? FROM rental_orders WHERE id=? AND user_id=? AND status IN ('booked','delivered') ON CONFLICT(order_id) DO UPDATE SET setup=excluded.setup"
+      )
+        .bind(
+          JSON.stringify(c.req.valid("json")),
+          c.req.param("id"),
+          c.var.user.id
+        )
+        .run();
+      if (!result.meta.changes) {
+        return c.json({ error: "Active order not found" }, 404);
+      }
+      return c.json({ saved: true });
+    }
+  )
   .get("/catalog", async (c) => {
     const tote = await withRetry(() =>
       c.env.DB.prepare("SELECT total FROM inventory WHERE sku='tote'").first<
@@ -521,6 +581,12 @@ export const orders = new Hono<OrdersEnv>()
   })
   .post(
     "/orders",
+    (c, next) => {
+      if (!allowsDirectBooking(c.env.ARKBINS_STAGE)) {
+        return c.json({ error: "Use checkout to book your rental." }, 403);
+      }
+      return next();
+    },
     validator("json", parse(orderInput, "Invalid order")),
     async (c) => {
       const started = Date.now();
@@ -534,8 +600,20 @@ export const orders = new Hono<OrdersEnv>()
         return c.json(keyError, 400);
       }
       const b = c.req.valid("json");
-      if (b.startDate < today() || b.startDate > "9999-12-01") {
-        return c.json({ error: "Start date must be today or later" }, 400);
+      const timeError = bookingTimeError(b.startDate, b.deliveryWindow);
+      // A retry of an order that already exists must replay it, even after
+      // its delivery window started, so only new orders get the time check.
+      if (
+        timeError &&
+        !(await withRetry(() =>
+          c.env.DB.prepare(
+            "SELECT 1 FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2"
+          )
+            .bind(user.id, key)
+            .first()
+        ))
+      ) {
+        return c.json({ error: timeError }, 400);
       }
       const q = quote(b);
       const hash = await fingerprint(b);
@@ -870,8 +948,71 @@ export const orders = new Hono<OrdersEnv>()
       ).all<InventoryItem>()
     );
     const free = await withRetry(() => capacity(c.env.DB, today(), 1));
-    return c.json({ items: rows.results, today: free }, 200);
+    const totes = await withRetry(() => toteFlow(c.env.DB, today()));
+    return c.json({ items: rows.results, today: free, totes }, 200);
   })
+  .patch(
+    "/admin/totes/plan",
+    validator("json", parse(totePlanInput, "Invalid tote plan")),
+    async (c) => {
+      const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { inventory: ["adjust"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const { outstanding } = c.req.valid("json");
+      const saved = await withRetry(() =>
+        c.env.DB.prepare(
+          `UPDATE tote_plan SET outstanding=?1,updated_by=?2,request_id=?3,updated_at=${now} WHERE id=1 RETURNING outstanding`
+        )
+          .bind(outstanding, user.id, requestId ?? null)
+          .first<{ outstanding: number }>()
+      );
+      if (!saved) {
+        return c.json({ error: "Tote plan is missing" }, 500);
+      }
+      const totes = await withRetry(() => toteFlow(c.env.DB, today()));
+      logEvent("inventory.planned", requestId, {
+        outstanding,
+        uncovered: totes.uncovered,
+      });
+      return c.json({ totes }, 200);
+    }
+  )
+  .post(
+    "/admin/totes/receipts",
+    validator("json", parse(toteReceiptInput, "Invalid tote receipt")),
+    async (c) => {
+      const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { inventory: ["adjust"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const body = c.req.valid("json");
+      // The client's receipt id makes a retry or double submit a no-op: only the first insert
+      // fires the trigger that moves the totes from planned to physical.
+      const inserted = await withRetry(() =>
+        c.env.DB.prepare(
+          `INSERT INTO tote_receipts(id,totes,actor_id,request_id) VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING`
+        )
+          .bind(body.id, body.totes, user.id, requestId ?? null)
+          .run()
+      );
+      const totes = await withRetry(() => toteFlow(c.env.DB, today()));
+      if (!inserted.meta.changes) {
+        c.header(REPLAYED, "true");
+        return c.json({ receipt: { id: body.id }, totes }, 200);
+      }
+      logEvent("inventory.received", requestId, {
+        totes: body.totes,
+        uncovered: totes.uncovered,
+      });
+      return c.json(
+        { receipt: { id: body.id, totes: body.totes }, totes },
+        201
+      );
+    }
+  )
   .patch(
     "/admin/inventory/:sku",
     validator(
@@ -967,4 +1108,5 @@ export const orders = new Hono<OrdersEnv>()
       await reconcile(c.env.DB, c.var.user.id, c.get("requestId")),
       200
     );
-  });
+  })
+  .route("/", moves);

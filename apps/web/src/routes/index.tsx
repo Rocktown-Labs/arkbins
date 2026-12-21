@@ -1,20 +1,18 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 
 import { BinsShowcase } from "../components/BinsShowcase";
-import { FamilyAppShowcase } from "../components/FamilyAppShowcase";
-import { MoveEstimator } from "../components/MoveEstimator";
+import { FamilyAppShowcase } from "../components/family-app-showcase";
+import { MoveEstimator } from "../components/move-estimator";
 import { PackagesAndSizing } from "../components/PackagesAndSizing";
-import { HowItWorksBand, StatewideAndFaq } from "../components/StatewideAndFaq";
+import {
+  HowItWorksBand,
+  StatewideAndFaq,
+} from "../components/statewide-and-faq";
 
 const HomePage = () => (
   <>
     <section className="hero" aria-label="ArkBins Overview">
-      <img
-        src="/assets/b1-ozark-hills-backdrop.svg"
-        alt=""
-        className="b1-hills-backdrop"
-        aria-hidden="true"
-      />
+      <div className="hero-photo" aria-hidden="true" />
 
       <div className="hero-grid container">
         <div className="hero-copy">

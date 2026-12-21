@@ -8,8 +8,10 @@ import {
   test,
 } from "bun:test";
 
-import { today } from "../src/order-policy";
+import { fingerprint } from "../src/order-ops";
+import { orderInput, today } from "../src/order-policy";
 import type { AuditEvent, Issue, Order } from "../src/orders";
+import orderWorker from "./fixtures/worker";
 import { admin, customer, future, startWorker } from "./harness";
 
 const alex = customer("u-alex");
@@ -81,18 +83,49 @@ const totesFree = async (start: string, weeks = 1) => {
 
 beforeAll(async () => {
   worker = await startWorker();
-});
+}, 30_000);
 beforeEach(async () => {
   await worker.reset();
 });
 afterAll(async () => {
-  await worker.dispose();
-});
+  await worker?.dispose();
+}, 30_000);
 
 describe("orders", () => {
   test("rejects calls without a user", async () => {
     expect(await statusOf(undefined, "GET", "/api/orders")).toBe(401);
   });
+
+  test.each(["production", "staging", undefined])(
+    "rejects direct unpaid rentals for customers and admins on stage %s",
+    async (stage) => {
+      const results = await Promise.all(
+        [alex, admin].map((user) =>
+          orderWorker.fetch(
+            new Request("http://localhost/api/orders", {
+              body: JSON.stringify(booking()),
+              headers: {
+                "Content-Type": "application/json",
+                "Idempotency-Key": newKey(),
+                "x-test-user": JSON.stringify(user),
+              },
+              method: "POST",
+            }),
+            {
+              ARKBINS_STAGE: stage,
+              DB: worker.db,
+              ORIGIN: "http://localhost",
+            }
+          )
+        )
+      );
+      expect(results.map(({ status }) => status)).toEqual([403, 403]);
+      const orders = await worker.db
+        .prepare("SELECT COUNT(*) AS count FROM rental_orders")
+        .first("count");
+      expect(orders).toBe(0);
+    }
+  );
 
   test("quotes Searcy with tax and other cities without", async () => {
     expect(
@@ -138,6 +171,21 @@ describe("orders", () => {
     });
   });
 
+  test("only the owner can save and reload rooms and helpers", async () => {
+    const response = await book();
+    const order = response.body as Order;
+    const path = `/api/orders/${order.id}/setup`;
+    const setup = {
+      rooms: ["Kitchen"],
+      members: [
+        { name: "Alex", id: "owner", initials: "A", accent: "#103F36" },
+      ],
+    };
+    expect(await statusOf(sam, "PUT", path, setup)).toBe(404);
+    expect(await statusOf(alex, "PUT", path, setup)).toBe(200);
+    expect(await bodyOf(alex, "GET", path)).toEqual({ setup });
+    expect(await statusOf(sam, "GET", path)).toBe(404);
+  });
   test("books, scopes by owner, and enforces shared tote capacity", async () => {
     const created = await book();
     expect(created.status).toBe(201);
@@ -192,12 +240,49 @@ describe("orders", () => {
       { weeks: 4 },
       { extra: 1 },
       { deliveryWindow: "07-09" },
-      { city: "Memphis" },
+      { city: "" },
+      { city: "x".repeat(81) },
+      { city: "<script>" },
+      { city: "Searcy, Arkansas, USA" },
+      { city: 42 },
     ];
     for (const over of bad) {
       // oxlint-disable-next-line no-await-in-loop
       expect(await bookStatus(alex, over)).toBe(400);
     }
+  });
+});
+
+describe("free-text cities", () => {
+  test("any US city books; only verified cities get a tax rate", async () => {
+    const memphis = await bookOrder(alex, { city: "  Memphis  " });
+    expect(memphis).toMatchObject({
+      city: "Memphis",
+      taxCents: null,
+      taxRateBps: null,
+      totalCents: null,
+    });
+    const quirky = await bookOrder(sam, { city: "Coeur d'Alene" });
+    expect(quirky.city).toBe("Coeur d'Alene");
+    const proto = await bookOrder(customer("u-proto"), {
+      city: "constructor",
+    });
+    expect(proto.taxRateBps).toBeNull();
+  });
+
+  test("service cities in any case keep their canonical name and rate", async () => {
+    const order = await bookOrder(alex, { city: "  little   ROCK " });
+    expect(order.city).toBe("Little Rock");
+    const searcy = await bookOrder(sam, { city: "searcy" });
+    expect(searcy).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    const suffixed = await bookOrder(customer("u-suffix"), {
+      city: "Searcy, AR",
+    });
+    expect(suffixed).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    const spaced = await bookOrder(customer("u-spaced"), { city: "Searcy AR" });
+    expect(spaced).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    const memphis = await bookOrder(customer("u-tn"), { city: "Memphis, TN" });
+    expect(memphis).toMatchObject({ city: "Memphis", taxRateBps: null });
   });
 });
 
@@ -219,6 +304,34 @@ describe("idempotent retries", () => {
     expect(await bookStatus(alex, { kit: "1br" }, key)).toBe(422);
     // Keys are per customer: Sam may reuse the same string.
     expect(await bookStatus(sam, {}, key)).toBe(201);
+  });
+
+  test("a retry replays an order whose delivery date has since passed", async () => {
+    const key = newKey();
+    const first = await book(alex, {}, key);
+    expect(first.status).toBe(201);
+    // Simulate the clock moving on: the order and its stored request now name yesterday.
+    const stale = booking({ startDate: chicagoDay(-1) });
+    await worker.db
+      .prepare(
+        "UPDATE rental_orders SET start_date=?2,request_hash=?3 WHERE id=?1"
+      )
+      .bind(
+        (first.body as Order).id,
+        chicagoDay(-1),
+        await fingerprint(orderInput.parse(stale))
+      )
+      .run();
+    const retry = await call(alex, "POST", "/api/orders", stale, {
+      "Idempotency-Key": key,
+    });
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("Idempotent-Replayed")).toBe("true");
+    expect((retry.body as Order).id).toBe((first.body as Order).id);
+    // A new order for the same elapsed date is still refused.
+    const fresh = await book(alex, { startDate: chicagoDay(-1) });
+    expect(fresh.status).toBe(400);
+    expect(fresh.body).toEqual({ error: "Start date must be today or later" });
   });
 
   test("parallel duplicates of one request create one order", async () => {
@@ -243,6 +356,22 @@ describe("idempotent retries", () => {
     expect(statuses.filter((s) => s === 201)).toHaveLength(1);
     expect(statuses.filter((s) => s === 200)).toHaveLength(9);
     expect(await bookStatus(alex, { kit: "1br" })).toBe(409);
+  });
+
+  test("orders report whether Stripe checkout paid for them", async () => {
+    const { id } = await bookOrder(alex);
+    expect(
+      await bodyOf<Order>(admin, "GET", `/api/orders/${id}`)
+    ).toMatchObject({ payment: "unpaid" });
+    await worker.db
+      .prepare("UPDATE rental_orders SET pending_order_id=?2 WHERE id=?1")
+      .bind(id, `po_${id}`)
+      .run();
+    expect(
+      await bodyOf<Order>(admin, "GET", `/api/orders/${id}`)
+    ).toMatchObject({ payment: "paid" });
+    const mine = await bodyOf<Order[]>(alex, "GET", "/api/orders");
+    expect(mine.find((o) => o.id === id)?.payment).toBe("paid");
   });
 
   test("the database refuses impossible stock values", async () => {

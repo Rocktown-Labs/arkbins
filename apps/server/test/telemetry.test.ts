@@ -18,6 +18,7 @@ const env = {
   DB: brokenDb,
   ORIGIN: "http://localhost:3001",
   AUTH_URL: "http://localhost:3000",
+  ARKBINS_STAGE: "local",
   BETTER_AUTH_SECRET: "telemetry-test-secret-value-that-is-long-enough",
 };
 
@@ -129,5 +130,27 @@ describe("request telemetry", () => {
     expect(everything).not.toContain(PASSWORD);
     expect(everything).not.toContain(EMAIL);
     expect(everything).not.toContain("simulated outage");
+  });
+});
+
+describe("cors", () => {
+  test("the web app may send DELETE for bin and helper removal", async () => {
+    const res = await app.request(
+      "/api/orders/o-1/helpers/h-1",
+      {
+        method: "OPTIONS",
+        headers: {
+          Origin: "http://localhost:3001",
+          "Access-Control-Request-Method": "DELETE",
+        },
+      },
+      env
+    );
+    expect(res.headers.get("Access-Control-Allow-Methods") ?? "").toContain(
+      "DELETE"
+    );
+    expect(res.headers.get("Access-Control-Allow-Origin")).toBe(
+      "http://localhost:3001"
+    );
   });
 });

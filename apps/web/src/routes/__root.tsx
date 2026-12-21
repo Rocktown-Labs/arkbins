@@ -113,7 +113,15 @@ const MobileBottomNav = () => {
 
 const RootDocument = () => {
   const pathname = useRouterState({ select: (s) => s.location.pathname });
-  const interactive = !["/", "/terms", "/privacy"].includes(pathname);
+  const interactive = ![
+    "/",
+    "/terms",
+    "/privacy",
+    "/book",
+    "/book/success",
+    "/book/cancel",
+    "/stickers",
+  ].includes(pathname);
   return (
     <html lang="en">
       <head>
@@ -128,7 +136,7 @@ const RootDocument = () => {
           {interactive ? <Rentals key={pathname} /> : <Outlet />}
         </main>
         {!interactive && <Footer />}
-        {!interactive && <MobileBottomNav />}
+        {!interactive && pathname !== "/book" && <MobileBottomNav />}
         <Scripts />
       </body>
     </html>

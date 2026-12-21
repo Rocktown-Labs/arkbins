@@ -1,15 +1,41 @@
+import { stripeClient } from "@better-auth/stripe/client";
+import { magicLinkClient } from "better-auth/client/plugins";
 import { createAuthClient } from "better-auth/react";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
+import {
+  formatReadableDate,
+  getAvailableDeliveryWindowCodes,
+  getDefaultDeliveryDate,
+  getMaxDeliveryDate,
+  getMinDeliveryDate,
+} from "../lib/booking-validation";
+import {
+  binCodeFromPath,
+  browserStorage,
+  JOIN_PATH,
+  safeStorage,
+  stashInviteToken,
+} from "../lib/move-api";
+import { createFreshOrderWorkspace } from "../lib/move-store";
+import type { OrderMoveWorkspace } from "../lib/move-store";
+import { useNow } from "../lib/use-now";
+import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
+import { MoveSetupWizard } from "./move-setup-wizard";
+import { AdminToteLedger } from "./tote-ledger";
+import { TurnstileWidget } from "./turnstile-widget";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
-export const authClient = createAuthClient({ baseURL });
+export const authClient = createAuthClient({
+  baseURL,
+  plugins: [magicLinkClient(), stripeClient({ subscription: true })],
+});
 const client = hc<AppType>(baseURL, { init: { credentials: "include" } });
 const { api } = client;
 type Catalog = InferResponseType<typeof api.catalog.$get, 200>;
@@ -30,8 +56,32 @@ const locationError = () =>
   new URLSearchParams(window.location.search).has("error")
     ? "Sign-in failed. Try again."
     : "";
+const errorFromBody = (body: unknown, fallback: string) => {
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    typeof body.error === "string"
+  ) {
+    return body.error;
+  }
+  return fallback;
+};
+const checkoutHeaders = (token: string) => {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token) {
+    headers["cf-turnstile-response"] = token;
+  }
+  return headers;
+};
 
 const isProtectedPath = (path: string) =>
+  path.startsWith("/q/") ||
+  path === JOIN_PATH ||
+  path === "/my-move" ||
+  path.startsWith("/bin/") ||
   path === "/dashboard" ||
   path.startsWith("/dashboard/") ||
   path === "/admin" ||
@@ -50,14 +100,29 @@ const nextPathFrom = (search: string) => {
 
 const Login = () => {
   const [register, setRegister] = useState(false);
-  const [google, setGoogle] = useState(false);
+  const [signInOptions, setSignInOptions] = useState({
+    google: false,
+    testAccountSignIn: false,
+  });
+  const [magicSent, setMagicSent] = useState("");
   const [error, setError] = useState(locationError);
+  const [passwordError, setPasswordError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const onTurnstileToken = useCallback((token: string) => {
+    setTurnstileToken(token);
+  }, []);
   useEffect(() => {
     client.index
       .$get()
       .then((r) => r.json())
-      .then((r) => setGoogle(r.google))
+      .then((r) =>
+        setSignInOptions({
+          google: r.google,
+          testAccountSignIn: r.testAccountSignIn === true,
+        })
+      )
       .catch(() => setError("Cannot reach sign-in."));
   }, []);
   const submit = async (event: FormEvent<HTMLFormElement>) => {
@@ -76,7 +141,7 @@ const Login = () => {
           })
         : await authClient.signIn.email(input);
       if (result.error) {
-        setError(
+        setPasswordError(
           result.error.status === 429
             ? message(429)
             : "Check your email and password, then try again."
@@ -86,57 +151,16 @@ const Login = () => {
       }
       location.reload();
     } catch {
-      setError("Connection failed. Try again.");
+      setPasswordError("Connection failed. Try again.");
     }
     setBusy(false);
   };
   return (
     <>
-      <h1>{register ? "Create an account" : "Sign in"}</h1>
-      <form onSubmit={submit}>
-        {register && (
-          <label>
-            Name
-            <input required name="name" maxLength={80} />
-          </label>
-        )}
-        <label>
-          Email
-          <input
-            required
-            type="email"
-            name="email"
-            pattern=".+@example[.]invalid"
-            placeholder="name@example.invalid"
-            autoComplete="email"
-          />
-        </label>
-        <label>
-          Password · 12 or more characters
-          <input
-            required
-            type="password"
-            name="password"
-            minLength={12}
-            autoComplete={register ? "new-password" : "current-password"}
-          />
-        </label>
-        <button disabled={busy} type="submit">
-          {register ? "Create account" : "Sign in"}
-        </button>
-      </form>
+      <h1>Sign in</h1>
+      <p>Enter your email and we’ll send you a link to sign in.</p>
       {error && <p role="alert">{error}</p>}
-      <button
-        type="button"
-        disabled={busy}
-        onClick={() => {
-          setRegister(!register);
-          setError("");
-        }}
-      >
-        {register ? "Back to sign in" : "Create an account"}
-      </button>
-      {google && (
+      {signInOptions.google && (
         <button
           type="button"
           onClick={async () => {
@@ -157,20 +181,327 @@ const Login = () => {
           Continue with Google
         </button>
       )}
+      <form
+        onSubmit={async (event) => {
+          event.preventDefault();
+          const email = String(
+            new FormData(event.currentTarget).get("magic-email")
+          ).trim();
+          setBusy(true);
+          try {
+            const response = await fetch(
+              `${baseURL}/api/auth/sign-in/magic-link`,
+              {
+                method: "POST",
+                credentials: "include",
+                headers: checkoutHeaders(turnstileToken),
+                body: JSON.stringify({
+                  email,
+                  callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
+                  ...(turnstileToken
+                    ? { "cf-turnstile-response": turnstileToken }
+                    : {}),
+                }),
+              }
+            );
+            if (response.ok) {
+              setMagicSent(email);
+              setError("");
+            } else {
+              setError("Could not send a sign-in link. Try again.");
+              setTurnstileReset((value) => value + 1);
+            }
+          } catch {
+            setError("Could not send a sign-in link. Try again.");
+            setTurnstileReset((value) => value + 1);
+          }
+          setBusy(false);
+        }}
+      >
+        <label>
+          Email for a sign-in link
+          <input
+            required
+            type="email"
+            name="magic-email"
+            autoComplete="email"
+          />
+        </label>
+        <TurnstileWidget
+          action="magic-link"
+          serverUrl={baseURL}
+          resetKey={turnstileReset}
+          onToken={onTurnstileToken}
+        />
+        <button disabled={busy} type="submit">
+          Email me a sign-in link
+        </button>
+      </form>
+      {magicSent && (
+        <p>
+          If that inbox can receive mail, a sign-in link is on the way to{" "}
+          {magicSent}.
+        </p>
+      )}
+      {signInOptions.testAccountSignIn && (
+        <details className="test-sign-in">
+          <summary>Test account sign-in (password)</summary>
+          <form onSubmit={submit}>
+            {register && (
+              <label>
+                Name
+                <input required name="name" maxLength={80} />
+              </label>
+            )}
+            <label>
+              Email
+              <input
+                required
+                type="email"
+                name="email"
+                pattern=".+@example[.]invalid"
+                placeholder="name@example.invalid"
+                autoComplete="email"
+              />
+            </label>
+            <label>
+              Password · 12 or more characters
+              <input
+                required
+                type="password"
+                name="password"
+                minLength={12}
+                autoComplete={register ? "new-password" : "current-password"}
+              />
+            </label>
+            <button disabled={busy} type="submit">
+              {register ? "Create account" : "Sign in"}
+            </button>
+          </form>
+          {passwordError && <p role="alert">{passwordError}</p>}
+          <button
+            className="btn-secondary"
+            type="button"
+            disabled={busy}
+            onClick={() => {
+              setRegister(!register);
+              setPasswordError("");
+            }}
+          >
+            {register ? "Back to sign in" : "Create an account"}
+          </button>
+        </details>
+      )}
     </>
   );
 };
-const Booking = () => {
+const windowLabel = (value: string) =>
+  ({
+    "08-10": "8–10 AM",
+    "10-12": "10 AM–12 PM",
+    "12-14": "12–2 PM",
+    "14-16": "2–4 PM",
+    "16-18": "4–6 PM",
+  })[value] ?? value;
+
+export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
+  const [state, setState] = useState<
+    "loading" | "paid" | "pending" | "cancelled" | "expired" | "not_found"
+  >(sessionId ? "loading" : "not_found");
+  useEffect(() => {
+    if (!sessionId) {
+      return;
+    }
+    const load = async () => {
+      try {
+        const response = await fetch(
+          `${baseURL}/api/checkout/status?session_id=${encodeURIComponent(sessionId)}`
+        );
+        const body = (await response.json()) as { status?: string };
+        if (body.status === "paid") {
+          setState("paid");
+          return;
+        }
+        if (body.status === "pending") {
+          setState("pending");
+          return;
+        }
+        if (body.status === "cancelled" || body.status === "expired") {
+          setState(body.status);
+          return;
+        }
+        setState("not_found");
+      } catch {
+        setState("not_found");
+      }
+    };
+    void load();
+  }, [sessionId]);
+  if (state === "loading") {
+    return <p>Checking your payment…</p>;
+  }
+  if (state === "paid") {
+    return (
+      <>
+        <h1>Payment received</h1>
+        <p>
+          Your rental is confirmed. Check your email for a sign-in link to open
+          your dashboard.
+        </p>
+        <p>
+          <a href="/dashboard">Go to dashboard</a> ·{" "}
+          <a href="/book">Book another rental</a>
+        </p>
+      </>
+    );
+  }
+  if (state === "pending") {
+    return (
+      <>
+        <h1>Payment is still processing</h1>
+        <p>
+          Stripe has not confirmed this checkout yet. Refresh this page in a
+          moment, or return to booking if you cancelled payment.
+        </p>
+        <p>
+          <a href="/book">Back to booking</a>
+        </p>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>Checkout not found</h1>
+      <p>
+        We could not match this return link to a paid ArkBins rental. Start a
+        new booking if you still need bins.
+      </p>
+      <p>
+        <a href="/book">Back to booking</a>
+      </p>
+    </>
+  );
+};
+export const CheckoutCancel = ({ orderId }: { orderId?: string }) => {
+  useEffect(() => {
+    if (!orderId) {
+      return;
+    }
+    void fetch(`${baseURL}/api/checkout/cancel`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ orderId }),
+    });
+  }, [orderId]);
+  return (
+    <>
+      <h1>Checkout cancelled</h1>
+      <p>No payment was taken. You can return to booking and try again.</p>
+      <p>
+        <a href="/book">Back to booking</a>
+      </p>
+    </>
+  );
+};
+export const checkoutErrorText = (status: number, body: unknown) => {
+  if (
+    typeof body === "object" &&
+    body !== null &&
+    "error" in body &&
+    typeof body.error === "string"
+  ) {
+    return body.error;
+  }
+  if (status === 503) {
+    return "Online checkout is temporarily unavailable. Please check back shortly.";
+  }
+  return message(status);
+};
+
+const WINDOW_NOTE_ID = "book-window-note";
+
+// Delivery date and window for the booking form, kept in step with the
+// Arkansas clock: it ticks every minute so the date range and open windows
+// move together, and any automatic move is explained to the customer.
+const useDeliveryTiming = (windows: readonly string[]) => {
+  const now = useNow();
+  const minDate = getMinDeliveryDate(now);
+  const maxDate = getMaxDeliveryDate(now);
+  const [storedDate, setStoredDate] = useState(() =>
+    getDefaultDeliveryDate(now)
+  );
+  const date = storedDate;
+  const [chosenWindow, setChosenWindow] = useState("");
+  const [timingNotice, setTimingNotice] = useState("");
+  // Adjust during render, like the wizard: a date that fell out of range moves on.
+  if (date && (date < minDate || date > maxDate)) {
+    const next = getDefaultDeliveryDate(now);
+    setStoredDate(next);
+    setTimingNotice(
+      `Your delivery date is no longer available, so we moved it to ${formatReadableDate(next)}.`
+    );
+  }
+  const setDate = (value: string) => {
+    setTimingNotice("");
+    setStoredDate(value);
+  };
+  const openCodes = new Set<string>(getAvailableDeliveryWindowCodes(date, now));
+  const openWindows = windows.filter((w) => openCodes.has(w));
+  // Keep the customer's pick while it is open; otherwise use the first open
+  // window and say so, so nobody books a window they did not choose.
+  const windowValue =
+    openWindows.find((w) => w === chosenWindow) ?? openWindows[0] ?? "";
+  const windowMoved = Boolean(chosenWindow) && windowValue !== chosenWindow;
+  const windowNote =
+    openWindows.length === 0
+      ? "No delivery windows are left on this date. Choose a later date."
+      : [
+          timingNotice,
+          windowMoved
+            ? `Your ${windowLabel(chosenWindow)} window has started, so we picked ${windowLabel(windowValue)}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+  // Only an empty date is an error; automatic moves look like hints. Both stay
+  // alerts, since a region mounted with its text is announced only as an alert.
+  const windowNoteClass =
+    openWindows.length === 0 ? "field-error" : "field-hint";
+  const windowNoteId = windowNote ? WINDOW_NOTE_ID : undefined;
+  return {
+    date,
+    setDate,
+    minDate,
+    maxDate,
+    openWindows,
+    windowValue,
+    setChosenWindow,
+    windowNote,
+    windowNoteClass,
+    windowNoteId,
+  };
+};
+
+export const Booking = () => {
   const [catalog, setCatalog] = useState<Catalog>();
   const [kit, setKit] = useState<Order["kit"]>(() =>
-    kitFromBookingSearch(location.search)
+    kitFromBookingSearch(typeof window === "undefined" ? "" : location.search)
   );
+  const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
-  const [date, setDate] = useState(() =>
-    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-  );
-  const [today, setToday] = useState("");
+  const {
+    date,
+    setDate,
+    minDate,
+    maxDate,
+    openWindows,
+    windowValue,
+    setChosenWindow,
+    windowNote,
+    windowNoteClass,
+    windowNoteId,
+  } = useDeliveryTiming(catalog?.windows ?? []);
   const [quotedDate, setQuotedDate] = useState("");
   const [quoted, setQuoted] = useState<Quote>();
   const price =
@@ -183,15 +514,16 @@ const Booking = () => {
   const [free, setFree] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
+  const [turnstileToken, setTurnstileToken] = useState("");
+  const [turnstileReset, setTurnstileReset] = useState(0);
+  const onTurnstileToken = useCallback((token: string) => {
+    setTurnstileToken(token);
+  }, []);
   useEffect(() => {
     api.catalog
       .$get()
       .then((r) => r.json())
-      .then((data) => {
-        setToday(new Date().toISOString().slice(0, 10));
-        return setCatalog(data);
-      })
+      .then((data) => setCatalog(data))
       .catch(() => setError("Cannot load kits."));
   }, []);
   useEffect(() => {
@@ -228,13 +560,14 @@ const Booking = () => {
   }, [kit, weeks, city, date]);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || !price || price.totes > free) {
+    if (busy || !price || price.totes > free || !windowValue) {
       return;
     }
     setBusy(true);
     const data = new FormData(e.currentTarget);
     const field = (key: string) => String(data.get(key)).trim();
     const json = {
+      email: field("email"),
       kit,
       weeks,
       city,
@@ -253,39 +586,42 @@ const Booking = () => {
         : { fingerprint, key: crypto.randomUUID() };
     bookingKey.current = attempt;
     try {
-      const response = await api.orders.$post(
-        { json },
-        { headers: { "Idempotency-Key": attempt.key } }
-      );
-      if (response.status === 201 || response.status === 200) {
-        bookingKey.current = null;
-        location.assign("/dashboard");
+      const response = await fetch(`${baseURL}/api/checkout`, {
+        method: "POST",
+        credentials: "include",
+        headers: {
+          ...checkoutHeaders(turnstileToken),
+          "Content-Type": "application/json",
+          "Idempotency-Key": attempt.key,
+        },
+        body: JSON.stringify(json),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (
+        response.status === 201 &&
+        typeof body === "object" &&
+        body !== null &&
+        "checkoutUrl" in body &&
+        typeof body.checkoutUrl === "string"
+      ) {
+        location.assign(body.checkoutUrl);
         return;
       }
-      if (response.status === 422) {
-        bookingKey.current = null;
-        setError(
-          "This booking was already sent with other details. Refresh and try again."
-        );
+      setTurnstileReset((value) => value + 1);
+      if (response.status === 409 || response.status === 503) {
+        setError(checkoutErrorText(response.status, body));
         setBusy(false);
         return;
       }
-      if (response.status === 409) {
-        const body: unknown = await response.json().catch(() => null);
-        const reason =
-          typeof body === "object" &&
-          body !== null &&
-          "error" in body &&
-          typeof body.error === "string"
-            ? body.error
-            : message(409);
-        setError(reason);
+      if (response.status === 400 || response.status === 403) {
+        setError(errorFromBody(body, message(response.status)));
         setBusy(false);
         return;
       }
       setError(message(response.status));
     } catch {
       setError(message(500));
+      setTurnstileReset((value) => value + 1);
     }
     setBusy(false);
   };
@@ -336,29 +672,64 @@ const Booking = () => {
             <input
               type="date"
               required
-              min={today}
+              min={minDate}
+              max={maxDate}
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
           </label>
           <label>
             Delivery window · Central time
-            <select name="window">
-              {catalog.windows.map((w) => (
-                <option key={w}>{w}</option>
+            <select
+              name="window"
+              value={windowValue}
+              aria-invalid={openWindows.length === 0}
+              aria-describedby={windowNoteId}
+              onChange={(e) => setChosenWindow(e.target.value)}
+            >
+              {openWindows.map((w) => (
+                <option key={w} value={w}>
+                  {windowLabel(w)}
+                </option>
               ))}
             </select>
           </label>
-          {price && (
-            <p>
-              {free} totes available ·{" "}
-              {price.totalCents === null
-                ? `${money(price.subtotalCents)} + tax at confirmation`
-                : `${money(price.totalCents)} including tax`}
-              {price.totes > free &&
-                " · Choose a smaller kit or different dates."}
+          {windowNote && (
+            <p id={WINDOW_NOTE_ID} className={windowNoteClass} role="alert">
+              {windowNote}
             </p>
           )}
+          {price && (
+            <div className="book-price-breakdown">
+              <p>{free} totes available</p>
+              <p>Kit subtotal · {money(price.subtotalCents)}</p>
+              <p>
+                Tax ·{" "}
+                {price.taxCents === null
+                  ? "calculated at confirmation"
+                  : money(price.taxCents)}
+              </p>
+              <p>
+                Total ·{" "}
+                {price.totalCents === null
+                  ? `${money(price.subtotalCents)} + tax`
+                  : money(price.totalCents)}
+              </p>
+              {price.totes > free && (
+                <p>Choose a smaller kit or different dates.</p>
+              )}
+            </div>
+          )}
+          <label>
+            Email
+            <input
+              name="email"
+              required
+              type="email"
+              autoComplete="email"
+              placeholder="you@example.com"
+            />
+          </label>
           <label>
             Delivery address
             <input name="address" required minLength={5} maxLength={200} />
@@ -381,8 +752,17 @@ const Booking = () => {
             Notes (optional)
             <input name="notes" maxLength={500} />
           </label>
-          <button type="submit" disabled={busy || !price || price.totes > free}>
-            Reserve bins
+          <TurnstileWidget
+            action="checkout"
+            serverUrl={baseURL}
+            resetKey={turnstileReset}
+            onToken={onTurnstileToken}
+          />
+          <button
+            type="submit"
+            disabled={busy || !price || price.totes > free || !windowValue}
+          >
+            Continue to payment
           </button>
         </form>
       )}
@@ -776,6 +1156,31 @@ const OrderIssues = ({
   );
 };
 
+const OverdueNote = ({
+  admin,
+  endDate,
+}: {
+  admin: boolean;
+  endDate: string;
+}) => (
+  <p role="note">
+    {admin
+      ? `Overdue: return date ${endDate} has passed and the totes are not picked up yet.`
+      : `Your return date, ${endDate}, has passed and pickup is still open. We’ll reach out to schedule it. A late fee applies only if the totes aren’t ready when we arrive.`}
+  </p>
+);
+
+const OrderPrice = ({ order: o }: { order: Order }) => (
+  <p>
+    <strong>
+      {o.totalCents === null
+        ? `${money(o.subtotalCents)} + tax at confirmation`
+        : money(o.totalCents)}
+    </strong>{" "}
+    · {o.payment === "paid" ? "Paid" : "Unpaid"}
+  </p>
+);
+
 const OrderCard = ({
   order: o,
   admin,
@@ -803,12 +1208,7 @@ const OrderCard = ({
         {o.totes} totes · {humanize(o.status)}
         {overdue && <span> · Overdue</span>}
       </h2>
-      {overdue && (
-        <p role="note">
-          Overdue: return date {o.endDate} has passed and the totes are not
-          picked up yet.
-        </p>
-      )}
+      {overdue && <OverdueNote admin={admin} endDate={o.endDate} />}
       <p>
         <small>Order {o.id}</small>
       </p>
@@ -825,14 +1225,7 @@ const OrderCard = ({
           {o.notes ? ` · ${o.notes}` : ""}
         </p>
       )}
-      <p>
-        <strong>
-          {o.totalCents === null
-            ? `${money(o.subtotalCents)} + tax at confirmation`
-            : money(o.totalCents)}
-        </strong>{" "}
-        · Unpaid
-      </p>
+      <OrderPrice order={o} />
       {o.lateDays !== null && (
         <p role="note">
           Picked up {o.lateDays} day(s) late ·{" "}
@@ -861,10 +1254,9 @@ const OrderCard = ({
           {step.label}
         </button>
       )}
-      {opensOn && (
+      {step && opensOn && (
         <p role="note">
-          {step?.label} is locked until the start date, {opensOn} (Chicago
-          time).
+          {step.label} is locked until the start date, {opensOn} (Chicago time).
         </p>
       )}
       {o.status === "booked" && (
@@ -961,6 +1353,125 @@ const OrderSearch = ({
   </form>
 );
 
+const MovePanel = ({ order, name }: { order: Order; name: string }) => {
+  const [workspace, setWorkspace] = useState<OrderMoveWorkspace>();
+  const [editing, setEditing] = useState(false);
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const url = `${baseURL}/api/orders/${encodeURIComponent(order.id)}/setup`;
+  const display = {
+    reference: order.id,
+    binsRequested: order.totes,
+    packageName: order.kit,
+    includeDonationBin: order.donationTotes > 0,
+  };
+  const open = async () => {
+    setSaving(true);
+    setError("");
+    try {
+      const r = await fetch(url, { credentials: "include" });
+      if (!r.ok) {
+        setError("Unable to access this move.");
+        setSaving(false);
+        return;
+      }
+      const { setup } = await r.json();
+      setWorkspace(
+        createFreshOrderWorkspace({
+          ...display,
+          orderRef: order.id,
+          customerName: name,
+          rooms: setup?.rooms,
+          members: setup?.members,
+          onboardingComplete: Boolean(setup),
+        })
+      );
+      setEditing(!setup);
+    } catch {
+      setError("Could not load your rooms. Try again.");
+    }
+    setSaving(false);
+  };
+  const save = async (next: OrderMoveWorkspace) => {
+    setSaving(true);
+    setError("");
+    try {
+      const r = await fetch(url, {
+        method: "PUT",
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ rooms: next.rooms, members: next.members }),
+      });
+      if (!r.ok) {
+        setError("Unable to access this move.");
+        setSaving(false);
+        return;
+      }
+      setWorkspace(next);
+      setEditing(false);
+    } catch {
+      setError("Could not save your move. Please try again.");
+    }
+    setSaving(false);
+  };
+  return (
+    <section>
+      {error && <p role="alert">{error}</p>}
+      {!workspace && (
+        <button
+          className="btn btn-primary"
+          type="button"
+          disabled={saving}
+          onClick={open}
+        >
+          Set up or view my move
+        </button>
+      )}
+      {workspace && editing && (
+        <dialog
+          aria-label="Set up your move"
+          className="move-dialog"
+          ref={(el) => {
+            if (el && !el.open) {
+              el.showModal();
+            }
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            if (!saving) {
+              setWorkspace(undefined);
+              setError("");
+            }
+          }}
+        >
+          <fieldset className="move-setup-viewport" disabled={saving}>
+            {error && <p role="alert">{error}</p>}
+            <MoveSetupWizard
+              order={display}
+              workspace={workspace}
+              onComplete={save}
+              onSkip={() => {
+                setWorkspace(undefined);
+                setError("");
+              }}
+            />
+          </fieldset>
+        </dialog>
+      )}
+      {workspace && !editing && (
+        <div>
+          <h3>My move</h3>
+          <p>{workspace.rooms.join(" · ")}</p>
+          <p>{workspace.members.map((m) => m.name).join(", ")}</p>
+          <button type="button" onClick={() => setEditing(true)}>
+            Edit rooms and helpers
+          </button>
+          <MoveBoard orderId={order.id} />
+        </div>
+      )}
+    </section>
+  );
+};
 const Workspace = ({ profile }: { profile: Profile }) => {
   const admin = profile.role === "admin";
   const issuesView = admin && location.pathname === "/admin/issues";
@@ -1086,13 +1597,44 @@ const Workspace = ({ profile }: { profile: Profile }) => {
   }
   return (
     <>
-      <h1>{admin ? "Manage orders" : "My rentals"}</h1>
+      <h1>{admin ? "Manage orders" : "My Move"}</h1>
       <p>
         {profile.name} · {profile.role}
       </p>
+      <AdminToteLedger admin={admin} />
       <nav>
         {admin ? <a href="/admin">Orders</a> : <a href="/dashboard">Orders</a>}{" "}
         · <a href="/book">New booking</a>
+        {!admin && (
+          <>
+            {" "}
+            ·{" "}
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  const result = await authClient.subscription.billingPortal({
+                    returnUrl: `${location.origin}/dashboard`,
+                    disableRedirect: true,
+                  });
+                  if (result.data?.url) {
+                    location.assign(result.data.url);
+                    return;
+                  }
+                  setError(
+                    "Billing portal is unavailable until Stripe is connected."
+                  );
+                } catch {
+                  setError(
+                    "Billing portal is unavailable until Stripe is connected."
+                  );
+                }
+              }}
+            >
+              Manage billing
+            </button>
+          </>
+        )}
         {admin && (
           <>
             {" "}
@@ -1121,22 +1663,30 @@ const Workspace = ({ profile }: { profile: Profile }) => {
       )}
       {ready &&
         orders.map((o) => (
-          <OrderCard
-            admin={admin}
-            busy={busy}
-            cancel={cancel}
-            change={change}
-            issues={issues}
-            key={o.id}
-            order={o}
-            setCancel={setCancel}
-          />
+          <div key={o.id}>
+            <OrderCard
+              admin={admin}
+              busy={busy}
+              cancel={cancel}
+              change={change}
+              issues={issues}
+              key={o.id}
+              order={o}
+              setCancel={setCancel}
+            />
+            {!admin &&
+              profile.id === o.userId &&
+              (o.status === "booked" || o.status === "delivered") && (
+                <MovePanel order={o} name={profile.name} />
+              )}
+          </div>
         ))}
       {ready && hasMore && (
         <button disabled={busy} type="button" onClick={loadMore}>
           Load more orders
         </button>
       )}
+      <HelpingList enabled={!admin} />
     </>
   );
 };
@@ -1144,6 +1694,10 @@ export const Rentals = () => {
   const [profile, setProfile] = useState<Profile | null>();
   const [error, setError] = useState("");
   useEffect(() => {
+    // Runs before the account check so the invite token survives a sign-in redirect.
+    if (location.pathname === JOIN_PATH) {
+      stashInviteToken(location.hash, safeStorage(browserStorage()));
+    }
     api.me
       .$get()
       .then(async (r) => {
@@ -1174,9 +1728,12 @@ export const Rentals = () => {
     }
   }, [profile]);
   return (
-    <section className="demo-orders rentals">
+    <section className="account-shell rentals">
       <header>
-        <a href="/">← ArkBins</a>
+        <a href="/" className="brand-word">
+          ARKBINS
+        </a>
+        {profile?.role === "admin" && <a href="/admin">Admin</a>}
         {profile && (
           <button
             type="button"
@@ -1197,9 +1754,49 @@ export const Rentals = () => {
         )}
       </header>
       {error && <p role="alert">{error}</p>}
-      {profile === undefined && !error && "Checking account…"}
-      {profile === null && <Login />}
-      {profile && <Workspace profile={profile} />}
+      <AccountGate error={error} profile={profile} />
     </section>
+  );
+};
+
+const guestPath = (path: string) =>
+  path === "/book" || path === "/book/success" || path === "/book/cancel";
+
+const AccountGate = ({
+  error,
+  profile,
+}: {
+  error: string;
+  profile: Profile | null | undefined;
+}) => {
+  if (profile === undefined) {
+    return error ? null : "Checking account…";
+  }
+  const path = typeof window === "undefined" ? "" : location.pathname;
+  if (path === "/book/success") {
+    return <CheckoutSuccess />;
+  }
+  if (path === "/book/cancel") {
+    return <CheckoutCancel />;
+  }
+  if (profile === null) {
+    return path === "/book" ? <Booking /> : <Login />;
+  }
+  if (guestPath(path) && path !== "/book") {
+    return null;
+  }
+  return <MovePage path={path} profile={profile} />;
+};
+
+// Signed-in pages reached from a QR sticker or a helper invite link.
+const MovePage = ({ path, profile }: { path: string; profile: Profile }) => {
+  if (path === JOIN_PATH) {
+    return <JoinInvite />;
+  }
+  const binCode = binCodeFromPath(path);
+  return binCode ? (
+    <BinLookup code={binCode} />
+  ) : (
+    <Workspace profile={profile} />
   );
 };

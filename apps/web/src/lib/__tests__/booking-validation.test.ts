@@ -1,4 +1,5 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it } from "vitest";
+
 import {
   DELIVERY_WINDOWS,
   formatUsPhone,
@@ -14,190 +15,395 @@ import {
   sanitizeZip,
   validateFullBooking,
   validateStep,
-  type BookingFormValues,
-} from '../booking-validation'
+  getAvailableDeliveryWindows,
+  getDefaultDeliveryDate,
+  getMinDeliveryDate,
+  getTodayIsoDate,
+  deliveryWindowCode,
+  reconcileDeliveryTiming,
+} from "../booking-validation";
+import type { BookingFormValues } from "../booking-validation";
 
-const FIXED_NOW = new Date('2026-12-16T12:00:00Z')
+// Noon in Arkansas (CST, UTC-6) on Dec 16, independent of the machine's time zone.
+const FIXED_NOW = new Date("2026-12-16T18:00:00Z");
 
-function makeValidValues(overrides: Partial<BookingFormValues> = {}): BookingFormValues {
-  return {
-    pkg: 'small-home',
-    weeks: 2,
-    deliveryDate: '2026-12-18',
-    deliveryWindow: DELIVERY_WINDOWS[1],
-    pickupWindow: DELIVERY_WINDOWS[2],
-    fullName: 'Alex Carter',
-    email: 'alex@example.com',
-    phone: '(501) 555-0148',
-    deliveryStreet: '412 W Markham St',
-    deliveryUnit: 'Apt 4B',
-    deliveryCity: 'Little Rock',
-    deliveryZip: '72201',
-    deliveryAddressVerified: true,
-    samePickupAddress: true,
-    pickupStreet: '',
-    pickupUnit: '',
-    pickupCity: '',
-    pickupZip: '',
-    pickupAddressVerified: false,
-    notes: 'Gate code 4421',
-    discountCode: '',
-    includeDonationTote: true,
-    donationBins: 1,
-    extraTenBins: 0,
-    extraDollies: 0,
-    blanketPacks: 0,
-    outOfTownMove: false,
-    acceptedPolicy: true,
-    eSignature: 'Alex Carter',
-    ...overrides,
-  }
-}
+const makeValidValues = (
+  overrides: Partial<BookingFormValues> = {}
+): BookingFormValues => ({
+  pkg: "small-home",
+  weeks: 2,
+  deliveryDate: "2026-12-18",
+  deliveryWindow: DELIVERY_WINDOWS[1],
+  pickupWindow: DELIVERY_WINDOWS[2],
+  fullName: "Alex Carter",
+  email: "alex@example.com",
+  phone: "(501) 555-0148",
+  deliveryStreet: "412 W Markham St",
+  deliveryUnit: "Apt 4B",
+  deliveryCity: "Little Rock",
+  deliveryZip: "72201",
+  deliveryAddressVerified: true,
+  samePickupAddress: true,
+  pickupStreet: "",
+  pickupUnit: "",
+  pickupCity: "",
+  pickupZip: "",
+  pickupAddressVerified: false,
+  notes: "Gate code 4421",
+  discountCode: "",
+  includeDonationTote: true,
+  donationBins: 1,
+  extraTenBins: 0,
+  extraDollies: 0,
+  blanketPacks: 0,
+  outOfTownMove: false,
+  acceptedPolicy: true,
+  eSignature: "Alex Carter",
+  ...overrides,
+});
 
-describe('booking input sanitization', () => {
-  it('strips control characters, HTML angle brackets, and collapses whitespace', () => {
-    expect(sanitizeName('  <b>Alex</b>\t  Carter\n ')).toBe('bAlex/b Carter')
-    expect(sanitizeAddress(' 412  <script>W Markham St\x00 ')).toBe('412 scriptW Markham St')
-    expect(sanitizeUnit('  Apt  4B \n ')).toBe('Apt 4B')
-    expect(sanitizeCity('  Bentonville \n ')).toBe('Bentonville')
-    expect(sanitizeEmail('  ALEX.Carter@Example.COM \n')).toBe('alex.carter@example.com')
-    expect(sanitizeZip('72712-9999abc')).toBe('72712')
-    expect(sanitizeDiscountCode(' ark-move! ')).toBe('ARK-MOVE')
-  })
+describe("booking input sanitization", () => {
+  it("strips control characters, HTML angle brackets, and collapses whitespace", () => {
+    expect(sanitizeName("  <b>Alex</b>\t  Carter\n ")).toBe("bAlex/b Carter");
+    expect(sanitizeAddress(" 412  <script>W Markham St\u0000 ")).toBe(
+      "412 scriptW Markham St"
+    );
+    expect(sanitizeUnit("  Apt  4B \n ")).toBe("Apt 4B");
+    expect(sanitizeCity("  Bentonville \n ")).toBe("Bentonville");
+    expect(sanitizeEmail("  ALEX.Carter@Example.COM \n")).toBe(
+      "alex.carter@example.com"
+    );
+    expect(sanitizeZip("72712-9999abc")).toBe("72712");
+    expect(sanitizeDiscountCode(" ark-move! ")).toBe("ARK-MOVE");
+  });
 
-  it('formats 10-digit and 11-digit US phone numbers cleanly', () => {
-    expect(formatUsPhone('5015550148')).toBe('(501) 555-0148')
-    expect(formatUsPhone('1-479-555-0148')).toBe('(479) 555-0148')
-    expect(formatUsPhone('501555')).toBe('(501) 555')
-    expect(formatUsPhone('')).toBe('')
-  })
+  it("formats 10-digit and 11-digit US phone numbers cleanly", () => {
+    expect(formatUsPhone("5015550148")).toBe("(501) 555-0148");
+    expect(formatUsPhone("1-479-555-0148")).toBe("(479) 555-0148");
+    expect(formatUsPhone("501555")).toBe("(501) 555");
+    expect(formatUsPhone("")).toBe("");
+  });
 
-  it('validates statewide Arkansas ZIP code bounds (71601-72959)', () => {
-    expect(isValidArkansasZip('72201')).toBe(true) // Little Rock
-    expect(isValidArkansasZip('72701')).toBe(true) // Fayetteville
-    expect(isValidArkansasZip('72401')).toBe(true) // Jonesboro
-    expect(isValidArkansasZip('71854')).toBe(true) // Texarkana
-    expect(isValidArkansasZip('90210')).toBe(false)
-    expect(isValidArkansasZip('7214')).toBe(false)
-  })
-})
+  it("validates statewide Arkansas ZIP code bounds (71601-72959)", () => {
+    expect(isValidArkansasZip("72201")).toBe(true);
+    expect(isValidArkansasZip("72701")).toBe(true);
+    expect(isValidArkansasZip("72401")).toBe(true);
+    expect(isValidArkansasZip("71854")).toBe(true);
+    expect(isValidArkansasZip("90210")).toBe(false);
+    expect(isValidArkansasZip("7214")).toBe(false);
+  });
+});
 
-describe('multi-step booking validation', () => {
-  it('rejects past or same-day delivery dates on Step 2', () => {
-    const past = validateStep(2, makeValidValues({ deliveryDate: '2026-12-15' }), FIXED_NOW)
-    expect(past.valid).toBe(false)
-    expect(past.errors.deliveryDate).toBeDefined()
+describe("multi-step booking validation", () => {
+  it("rejects past dates and started same-day windows on Step 2", () => {
+    const past = validateStep(
+      2,
+      makeValidValues({ deliveryDate: "2026-12-15" }),
+      FIXED_NOW
+    );
+    expect(past.valid).toBe(false);
+    expect(past.errors.deliveryDate).toBeDefined();
 
-    const sameDay = validateStep(2, makeValidValues({ deliveryDate: '2026-12-16' }), FIXED_NOW)
-    expect(sameDay.valid).toBe(false)
+    const sameDay = validateStep(
+      2,
+      makeValidValues({ deliveryDate: "2026-12-16" }),
+      FIXED_NOW
+    );
+    expect(sameDay.valid).toBe(false);
 
-    const tomorrow = validateStep(2, makeValidValues({ deliveryDate: '2026-12-17' }), FIXED_NOW)
-    expect(tomorrow.valid).toBe(true)
-  })
+    const tomorrow = validateStep(
+      2,
+      makeValidValues({ deliveryDate: "2026-12-17" }),
+      FIXED_NOW
+    );
+    expect(tomorrow.valid).toBe(true);
+  });
 
-  it('validates contact, street, statewide city, phone, and Arkansas ZIP on Step 3', () => {
+  it("uses Arkansas time for today, not the machine's time zone", () => {
+    // 11:59 PM Dec 20 in Arkansas is already Dec 21 in UTC.
+    expect(getTodayIsoDate(new Date("2026-12-21T05:59:00Z"))).toBe(
+      "2026-12-20"
+    );
+    // One minute later the day rolls over.
+    expect(getTodayIsoDate(new Date("2026-12-21T06:00:00Z"))).toBe(
+      "2026-12-21"
+    );
+    // Summer (CDT, UTC-5): 11:30 PM Jul 1 in Arkansas.
+    expect(getTodayIsoDate(new Date("2026-07-02T04:30:00Z"))).toBe(
+      "2026-07-01"
+    );
+  });
+
+  it("offers today only for windows that have not started yet", () => {
+    // 7:59 AM, 8:00 AM, 1:01 PM and 4:00 PM CST on Dec 20.
+    const at759 = new Date("2026-12-20T13:59:00Z");
+    const at800 = new Date("2026-12-20T14:00:00Z");
+    const at1301 = new Date("2026-12-20T19:01:00Z");
+    const at1600 = new Date("2026-12-20T22:00:00Z");
+
+    expect(getAvailableDeliveryWindows("2026-12-20", at759)).toEqual(
+      DELIVERY_WINDOWS
+    );
+    expect(getAvailableDeliveryWindows("2026-12-20", at800)).toEqual(
+      DELIVERY_WINDOWS.slice(1)
+    );
+    expect(getAvailableDeliveryWindows("2026-12-20", at1301)).toEqual([
+      "2:00 PM – 4:00 PM",
+      "4:00 PM – 6:00 PM",
+    ]);
+    expect(getAvailableDeliveryWindows("2026-12-20", at1600)).toEqual([]);
+    expect(getAvailableDeliveryWindows("2026-12-19", at759)).toEqual([]);
+    expect(getAvailableDeliveryWindows("2026-12-21", at1600)).toEqual(
+      DELIVERY_WINDOWS
+    );
+
+    // Same day stays bookable until the last window starts.
+    expect(getMinDeliveryDate(at759)).toBe("2026-12-20");
+    expect(getMinDeliveryDate(new Date("2026-12-20T21:59:00Z"))).toBe(
+      "2026-12-20"
+    );
+    expect(getMinDeliveryDate(at1600)).toBe("2026-12-21");
+
+    // Summer: 7:59 AM CDT is 12:59 UTC.
+    expect(
+      getAvailableDeliveryWindows(
+        "2026-07-01",
+        new Date("2026-07-01T12:59:00Z")
+      )
+    ).toEqual(DELIVERY_WINDOWS);
+    expect(
+      getAvailableDeliveryWindows(
+        "2026-07-01",
+        new Date("2026-07-01T13:00:00Z")
+      )
+    ).toEqual(DELIVERY_WINDOWS.slice(1));
+  });
+
+  it("defaults to tomorrow in Arkansas time even when today is open", () => {
+    expect(getDefaultDeliveryDate(new Date("2026-12-20T13:59:00Z"))).toBe(
+      "2026-12-21"
+    );
+    expect(getDefaultDeliveryDate(new Date("2026-12-21T05:59:00Z"))).toBe(
+      "2026-12-21"
+    );
+  });
+
+  it("maps every delivery label to the server window it describes", () => {
+    expect(DELIVERY_WINDOWS.map(deliveryWindowCode)).toEqual([
+      "08-10",
+      "10-12",
+      "12-14",
+      "14-16",
+      "16-18",
+    ]);
+  });
+
+  it("rejects a same-day window that has already started", () => {
+    const at1201 = new Date("2026-12-20T18:01:00Z");
+    const started = validateStep(
+      2,
+      makeValidValues({
+        deliveryDate: "2026-12-20",
+        deliveryWindow: "12:00 PM – 2:00 PM",
+      }),
+      at1201
+    );
+    expect(started.valid).toBe(false);
+    expect(started.errors.deliveryWindow).toBeDefined();
+
+    const later = validateStep(
+      2,
+      makeValidValues({
+        deliveryDate: "2026-12-20",
+        deliveryWindow: "2:00 PM – 4:00 PM",
+      }),
+      at1201
+    );
+    expect(later.valid).toBe(true);
+  });
+
+  it("moves stale drafts and elapsed windows forward", () => {
+    const at1201 = new Date("2026-12-20T18:01:00Z");
+    // A draft saved last week jumps to the default date, keeping its window.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-12", deliveryWindow: DELIVERY_WINDOWS[0] },
+        at1201
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-21",
+      deliveryWindow: DELIVERY_WINDOWS[0],
+    });
+    // Today, but the chosen window started: pick the first open one.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[0] },
+        at1201
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-20",
+      deliveryWindow: "2:00 PM – 4:00 PM",
+    });
+    // Beyond the 180-day booking horizon: back to the default date.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2027-12-01", deliveryWindow: DELIVERY_WINDOWS[0] },
+        at1201
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-21",
+      deliveryWindow: DELIVERY_WINDOWS[0],
+    });
+    // Still valid: nothing to change.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[4] },
+        at1201
+      )
+    ).toBeNull();
+    // Today after the last window started: roll to tomorrow.
+    expect(
+      reconcileDeliveryTiming(
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[4] },
+        new Date("2026-12-20T22:00:00Z")
+      )
+    ).toEqual({
+      deliveryDate: "2026-12-21",
+      deliveryWindow: DELIVERY_WINDOWS[4],
+    });
+  });
+
+  it("validates contact, street, statewide city, phone, and Arkansas ZIP on Step 3", () => {
     const invalid = validateStep(
       3,
       makeValidValues({
-        fullName: 'Alex',
-        email: 'not-an-email',
-        phone: '501-555',
-        deliveryStreet: 'Markham Street',
-        deliveryCity: '',
-        deliveryZip: '10001',
+        fullName: "Alex",
+        email: "not-an-email",
+        phone: "501-555",
+        deliveryStreet: "Markham Street",
+        deliveryCity: "",
+        deliveryZip: "10001",
       }),
-      FIXED_NOW,
-    )
-    expect(invalid.valid).toBe(false)
-    expect(invalid.errors.fullName).toBeDefined()
-    expect(invalid.errors.email).toBeDefined()
-    expect(invalid.errors.phone).toBeDefined()
-    expect(invalid.errors.deliveryStreet).toBeDefined()
-    expect(invalid.errors.deliveryCity).toBeDefined()
-    expect(invalid.errors.deliveryZip).toBeDefined()
-  })
+      FIXED_NOW
+    );
+    expect(invalid.valid).toBe(false);
+    expect(invalid.errors.fullName).toBeDefined();
+    expect(invalid.errors.email).toBeDefined();
+    expect(invalid.errors.phone).toBeDefined();
+    expect(invalid.errors.deliveryStreet).toBeDefined();
+    expect(invalid.errors.deliveryCity).toBeDefined();
+    expect(invalid.errors.deliveryZip).toBeDefined();
+  });
 
-  it('locks future steps when Step 3 details are incomplete', () => {
+  it("accepts verified delivery and pickup across state lines on Step 3", () => {
+    const values = makeValidValues({
+      deliveryCity: "Memphis, TN",
+      deliveryZip: "38103",
+      deliveryStreet: "125 N Main St",
+      deliveryAddressVerified: true,
+      samePickupAddress: false,
+      pickupCity: "Dallas, TX",
+      pickupZip: "75201",
+      pickupStreet: "1500 Marilla St",
+      pickupAddressVerified: true,
+    });
+    expect(validateStep(3, values, FIXED_NOW).valid).toBe(true);
+  });
+
+  it("locks future steps when Step 3 details are incomplete", () => {
     const blocked = getFurthestValidStep(
-      makeValidValues({ fullName: '', email: '', deliveryStreet: '' }),
-      FIXED_NOW,
-    )
-    expect(blocked).toBe(3)
+      makeValidValues({ fullName: "", email: "", deliveryStreet: "" }),
+      FIXED_NOW
+    );
+    expect(blocked).toBe(3);
 
-    const unlocked = getFurthestValidStep(makeValidValues(), FIXED_NOW)
-    expect(unlocked).toBe(5)
-  })
+    const unlocked = getFurthestValidStep(makeValidValues(), FIXED_NOW);
+    expect(unlocked).toBe(5);
+  });
 
-  it('requires pickup street, city, and Arkansas ZIP when pickup differs from delivery', () => {
+  it("requires pickup street, city, and Arkansas ZIP when pickup differs from delivery", () => {
     const res = validateStep(
       3,
       makeValidValues({
         samePickupAddress: false,
-        pickupStreet: '',
-        pickupCity: '',
-        pickupZip: '30301',
+        pickupStreet: "",
+        pickupCity: "",
+        pickupZip: "30301",
       }),
-      FIXED_NOW,
-    )
-    expect(res.valid).toBe(false)
-    expect(res.errors.pickupStreet).toBeDefined()
-    expect(res.errors.pickupCity).toBeDefined()
-    expect(res.errors.pickupZip).toBeDefined()
-  })
+      FIXED_NOW
+    );
+    expect(res.valid).toBe(false);
+    expect(res.errors.pickupStreet).toBeDefined();
+    expect(res.errors.pickupCity).toBeDefined();
+    expect(res.errors.pickupZip).toBeDefined();
+  });
 
-  it('enforces 1 free red-lid donation bin minimum on Step 4 (1 to 4)', () => {
-    expect(validateStep(4, makeValidValues({ donationBins: 0 }), FIXED_NOW).valid).toBe(false)
-    expect(validateStep(4, makeValidValues({ donationBins: 1 }), FIXED_NOW).valid).toBe(true)
-    expect(validateStep(4, makeValidValues({ donationBins: 2 }), FIXED_NOW).valid).toBe(true)
-    expect(validateStep(4, makeValidValues({ donationBins: 5 }), FIXED_NOW).valid).toBe(false)
-  })
+  it("enforces 1 free red-lid donation bin minimum on Step 4 (1 to 4)", () => {
+    expect(
+      validateStep(4, makeValidValues({ donationBins: 0 }), FIXED_NOW).valid
+    ).toBe(false);
+    expect(
+      validateStep(4, makeValidValues({ donationBins: 1 }), FIXED_NOW).valid
+    ).toBe(true);
+    expect(
+      validateStep(4, makeValidValues({ donationBins: 2 }), FIXED_NOW).valid
+    ).toBe(true);
+    expect(
+      validateStep(4, makeValidValues({ donationBins: 5 }), FIXED_NOW).valid
+    ).toBe(false);
+  });
 
-  it('requires typed e-signature to match the renter full name on Step 5', () => {
+  it("requires typed e-signature to match the renter full name on Step 5", () => {
     const mismatch = validateStep(
       5,
-      makeValidValues({ fullName: 'Alex Carter', eSignature: 'Jordan Miller' }),
-      FIXED_NOW,
-    )
-    expect(mismatch.valid).toBe(false)
-    expect(mismatch.errors.eSignature).toContain('Alex Carter')
+      makeValidValues({ fullName: "Alex Carter", eSignature: "Jordan Miller" }),
+      FIXED_NOW
+    );
+    expect(mismatch.valid).toBe(false);
+    expect(mismatch.errors.eSignature).toContain("Alex Carter");
 
     const matchCaseInsensitive = validateStep(
       5,
-      makeValidValues({ fullName: 'Alex Carter', eSignature: '  alex   carter ' }),
-      FIXED_NOW,
-    )
-    expect(matchCaseInsensitive.valid).toBe(true)
-  })
+      makeValidValues({
+        fullName: "Alex Carter",
+        eSignature: "  alex   carter ",
+      }),
+      FIXED_NOW
+    );
+    expect(matchCaseInsensitive.valid).toBe(true);
+  });
 
-  it('returns sanitized payload with unit, donation bin count, and automatic pickup date', () => {
+  it("returns sanitized payload with unit, donation bin count, and automatic pickup date", () => {
     const result = validateFullBooking(
       makeValidValues({
-        fullName: '  Alex   Carter  ',
-        email: '  Alex@Example.COM ',
-        phone: '14795550148',
-        deliveryStreet: '  412  W Markham St ',
-        deliveryUnit: '  Apt 4B ',
-        deliveryCity: '  Fayetteville ',
-        deliveryZip: '72701',
+        fullName: "  Alex   Carter  ",
+        email: "  Alex@Example.COM ",
+        phone: "14795550148",
+        deliveryStreet: "  412  W Markham St ",
+        deliveryUnit: "  Apt 4B ",
+        deliveryCity: "  Fayetteville ",
+        deliveryZip: "72701",
         donationBins: 2,
-        eSignature: ' alex carter ',
+        eSignature: " alex carter ",
       }),
-      FIXED_NOW,
-    )
-    expect(result.valid).toBe(true)
-    expect(result.firstInvalidStep).toBeNull()
-    expect(result.sanitized?.fullName).toBe('Alex Carter')
-    expect(result.sanitized?.email).toBe('alex@example.com')
-    expect(result.sanitized?.phone).toBe('(479) 555-0148')
-    expect(result.sanitized?.deliveryUnit).toBe('Apt 4B')
-    expect(result.sanitized?.deliveryCity).toBe('Fayetteville')
-    expect(result.sanitized?.donationBins).toBe(2)
-    expect(result.sanitized?.includeDonationTote).toBe(true)
-    expect(result.sanitized?.pickupDate).toBe('2027-01-01')
+      FIXED_NOW
+    );
+    expect(result.valid).toBe(true);
+    expect(result.firstInvalidStep).toBeNull();
+    expect(result.sanitized?.fullName).toBe("Alex Carter");
+    expect(result.sanitized?.email).toBe("alex@example.com");
+    expect(result.sanitized?.phone).toBe("(479) 555-0148");
+    expect(result.sanitized?.deliveryUnit).toBe("Apt 4B");
+    expect(result.sanitized?.deliveryCity).toBe("Fayetteville");
+    expect(result.sanitized?.donationBins).toBe(2);
+    expect(result.sanitized?.includeDonationTote).toBe(true);
+    expect(result.sanitized?.pickupDate).toBe("2027-01-01");
 
-    const direct = sanitizeBookingPayload(makeValidValues({ extraTenBins: 99, donationBins: 0 }))
-    expect(direct.extraTenBins).toBe(6)
-    expect(direct.donationBins).toBe(1)
-    expect(direct.includeDonationTote).toBe(true)
-  })
-})
+    const direct = sanitizeBookingPayload(
+      makeValidValues({ extraTenBins: 99, donationBins: 0 })
+    );
+    expect(direct.extraTenBins).toBe(6);
+    expect(direct.donationBins).toBe(1);
+    expect(direct.includeDonationTote).toBe(true);
+  });
+});

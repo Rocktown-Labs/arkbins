@@ -42,7 +42,7 @@ export const statements = (sql: string) => {
   return out;
 };
 
-export const startWorker = async () => {
+export const startWorker = async ({ photos = true } = {}) => {
   const built = await Bun.build({
     entrypoints: [new URL("fixtures/worker.ts", import.meta.url).pathname],
     format: "esm",
@@ -53,10 +53,13 @@ export const startWorker = async () => {
   }
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      bindings: { ORIGIN: "http://localhost:3001" },
+      bindings: { ARKBINS_STAGE: "local", ORIGIN: "http://localhost:3001" },
       compatibilityDate: "2026-12-01",
       d1Databases: { DB: `arkbins-${crypto.randomUUID()}` },
       modules: true,
+      ...(photos
+        ? { r2Buckets: { PHOTOS: `photos-${crypto.randomUUID()}` } }
+        : {}),
       script: await built.outputs[0].text(),
     })
   );
@@ -93,6 +96,19 @@ export const startWorker = async () => {
       status: res.status,
     };
   };
+  // Sends bytes as-is (photo uploads) and returns the raw Response.
+  const upload = (
+    user: User,
+    method: string,
+    path: string,
+    body?: Uint8Array,
+    headers: Record<string, string> = {}
+  ) =>
+    fetch(new URL(path, base), {
+      body,
+      headers: { "x-test-user": JSON.stringify(user), ...headers },
+      method,
+    });
   // Empties every table and restores the seeded inventory, so tests share one runtime.
   const reset = async () => {
     await db.batch(
@@ -100,11 +116,21 @@ export const startWorker = async () => {
         "DELETE FROM rental_order_issues",
         "DELETE FROM rental_orders",
         "UPDATE inventory SET total=CASE sku WHEN 'tote' THEN 100 WHEN 'dolly' THEN 12 END",
+        "DELETE FROM tote_receipts",
+        "UPDATE tote_plan SET outstanding=0,received_total=0,updated_by=NULL,request_id=NULL",
         "DELETE FROM audit_events",
       ].map((sql) => db.prepare(sql))
     );
+    // Photo rows cascade away with their orders; their stored files have to be emptied too.
+    if (photos) {
+      const bucket = await mf.getR2Bucket("PHOTOS");
+      const { objects } = await bucket.list();
+      if (objects.length) {
+        await bucket.delete(objects.map((object) => object.key));
+      }
+    }
   };
-  return { db, dispose: () => mf.dispose(), mf, request, reset };
+  return { base, db, dispose: () => mf.dispose(), mf, request, reset, upload };
 };
 
 export const future = (days: number) => {

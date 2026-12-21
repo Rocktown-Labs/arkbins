@@ -1,0 +1,38 @@
+import { createFileRoute } from "@tanstack/react-router";
+
+import { BookingWizard } from "../components/booking-wizard";
+import { isPackageKey } from "../lib/bundles";
+import type { PackageKey } from "../lib/bundles";
+
+interface BookSearchParams {
+  package?: PackageKey;
+  step?: "dates";
+}
+
+const BookPage = () => {
+  const search = Route.useSearch();
+  return (
+    <section className="book-shell">
+      <div className="container">
+        <div className="book-head">
+          <h1>Choose your bins and move dates</h1>
+        </div>
+        <BookingWizard
+          initialPackage={search.package}
+          initialStep={search.package && search.step ? 2 : 1}
+        />
+      </div>
+    </section>
+  );
+};
+
+export const Route = createFileRoute("/book/")({
+  validateSearch: (search: Record<string, unknown>): BookSearchParams => ({
+    package: isPackageKey(search.package) ? search.package : undefined,
+    step: search.step === "dates" ? "dates" : undefined,
+  }),
+  head: () => ({
+    meta: [{ title: "Reserve Moving Bins — ArkBins Arkansas" }],
+  }),
+  component: BookPage,
+});

@@ -42,9 +42,7 @@ Then, run the development server:
 bun run dev
 ```
 
-Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application.
-From `apps/native`, run the `ios` script for iOS or the `android` script for Android to build and launch the app. See [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) for device setup.
-The API is running at [http://localhost:3000](http://localhost:3000).
+Open [http://localhost:3001](http://localhost:3001) in your browser to see the web application. From `apps/native`, run the `ios` script for iOS or the `android` script for Android to build and launch the app. See [Expo development builds](https://docs.expo.dev/develop/development-builds/introduction/) for device setup. The API is running at [http://localhost:3000](http://localhost:3000).
 
 ## UI Customization
 
@@ -96,15 +94,19 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 `alchemy profile edit` stores the selected Axiom, Cloudflare, Neon, PlanetScale, and/or Prisma provider profiles under `~/.alchemy`; no provider-specific setup command is required by this scaffold.
 
-Development defaults to `dev_<username>`. Deploy and destroy default to `live_<username>`. Set `ALCHEMY_STAGE` to override the default. For production, run the deploy with an explicit stage from `packages/infra`:
+Previews use the `auth`, `local`, or `pr-<number>` stages through `alchemy.run.ts`. Production has its own entry point, `production.run.ts`, with separate D1, R2, and Workers on `arkbins.com` and `api.arkbins.com`:
 
 ```bash
-cd packages/infra && bunx alchemy deploy --stage production
+cd packages/infra && ARKBINS_PRODUCTION_READY=yes bun run deploy:production
 ```
 
-### Production origins
+The production deploy refuses to run unless the readiness flag is set and live `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, and `RADAR_SECRET_KEY` are supplied. Set the flag only after live payments, the Stripe webhook, and every launch check are verified.
 
-- Required after the first deploy: set `CORS_ORIGIN` in `apps/server/.env` to the exact deployed web origin, such as `https://app.example.com`, then deploy the server again.
+### Production sign-in
+
+- Password test sign-in and `@example.invalid` accounts work only on preview stages.
+- Production uses email-link sign-in, sent from `notify.arkbins.com`.
+- Google sign-in is preview-only until a production OAuth client exists; production deploys fail if Google credentials are supplied.
 
 ## Git Hooks and Formatting
 

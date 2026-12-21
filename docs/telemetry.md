@@ -18,7 +18,7 @@ Every request writes one JSON log line through `console`, which Cloudflare Worke
 | `errorKind` | `overloaded` | Fixed label from the error and its causes: `constraint`, `overloaded`, `timeout`, `network`, `busy`, `internal`, `d1` or `other`. Never the message. |
 | `level` | `warn`, `error` | `error` for 5xx, `warn` for 4xx, `info` otherwise. |
 
-Cloudflare invocation logs (status, CPU, duration per request) are enabled on the server Worker in `packages/infra/alchemy.run.ts`.
+Cloudflare invocation logs (status, CPU, duration per request) are enabled on the server Worker in `packages/infra/stack.ts`.
 
 ## What is never recorded
 
@@ -49,7 +49,7 @@ Thresholds are starting points for the preview stage. Tune them after a week of 
 
 - **Bad deploy:** roll back with `wrangler rollback` for the Worker, or redeploy the previous Git commit with `bunx alchemy deploy --stage auth`.
 - **D1 unavailable:** `db.unavailable` lines, with `errorKind` naming the class (for example `overloaded`). Reads, session lookups and keyed writes are retried up to 3 times inside the request; if that is not enough the API answers 503 with `Retry-After: 1` and `retryable: true`, so clients retry with the same `Idempotency-Key`. Nothing is reported as success unless it committed. Check Cloudflare status if this lasts more than a few minutes.
-- **Origin rejected spikes:** usually a web URL change. Check the `ORIGIN` binding in `alchemy.run.ts`.
+- **Origin rejected spikes:** usually a web URL change. Check the `ORIGIN` binding in `packages/infra/stack.ts` (set from `stage.ts`).
 
 ## Verifying telemetry
 

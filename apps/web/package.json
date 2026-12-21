@@ -12,38 +12,39 @@
   },
   "dependencies": {
     "@arkbins/ui": "workspace:*",
+    "@better-auth/stripe": "1.7.30",
     "@tailwindcss/vite": "^4.3.5",
     "@tanstack/react-form": "catalog:",
+    "@tanstack/react-pacer": "^0.24.1",
     "@tanstack/react-query": "^5.108.7",
     "@tanstack/react-router": "^1.171.0",
     "@tanstack/react-start": "^1.170.1",
     "better-auth": "catalog:",
+    "hono": "^5.0.3",
+    "jsqr": "^1.4.0",
     "lucide-react": "catalog:",
     "next-themes": "catalog:",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "sonner": "catalog:",
     "tailwindcss": "catalog:",
-    "varlock": "catalog:",
-    "zod": "catalog:",
-    "hono": "^5.0.3",
-    "jsqr": "^1.4.0",
     "uqr": "^0.1.3",
-    "@tanstack/react-pacer": "^0.24.1"
+    "varlock": "catalog:",
+    "zod": "catalog:"
   },
   "devDependencies": {
     "@arkbins/config": "workspace:*",
     "@tanstack/react-router-devtools": "^1.167.5",
     "@testing-library/dom": "^10.4.2",
     "@testing-library/react": "^16.3.3",
+    "@types/node": "catalog:",
     "@types/react": "^19.3.4",
     "@types/react-dom": "catalog:",
     "@vitejs/plugin-react": "^6.3.1",
     "jsdom": "^31.3.0",
     "typescript": "^6.0.3",
     "vite": "^8.4.4",
-    "web-vitals": "^6.2.3",
     "vitest": "^4.0.0",
-    "@types/node": "catalog:"
+    "web-vitals": "^6.2.3"
   }
 }

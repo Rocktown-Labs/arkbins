@@ -11,8 +11,10 @@
   "dependencies": {
     "@arkbins/auth": "workspace:*",
     "@arkbins/db": "workspace:*",
+    "@better-auth/stripe": "1.7.30",
     "better-auth": "catalog:",
     "hono": "^5.0.3",
+    "stripe": "^23.0.0",
     "varlock": "catalog:",
     "zod": "catalog:"
   },

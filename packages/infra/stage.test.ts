@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 
 import {
   assertAllowedStage,
+  deploymentTarget,
   isAllowedStage,
   stageResourceNames,
 } from "./stage";
@@ -37,6 +38,7 @@ test("preview cleanup cannot select production or a malformed stage", () => {
 test("pr-6 deploys isolated preview workers, never production names", () => {
   expect(stageResourceNames("pr-6")).toEqual({
     database: "arkbins-sandbox-pr-6",
+    photos: "arkbins-bin-photos-pr-6",
     server: "arkbins-server-pr-6",
     web: "arkbins-web-pr-6",
   });
@@ -44,4 +46,19 @@ test("pr-6 deploys isolated preview workers, never production names", () => {
   expect(stageResourceNames("local").server).toBe("arkbins-server-local");
   expect(stageResourceNames("pr-6").web).not.toBe("arkbins-web");
   expect(stageResourceNames("pr-6").server).not.toBe("arkbins-server");
+});
+
+test("production uses its own stack target and cannot be selected by previews", () => {
+  expect(() => deploymentTarget("production", false)).toThrow();
+  expect(() => deploymentTarget("pr-13", true)).toThrow();
+  expect(deploymentTarget("production", true)).toEqual({
+    names: {
+      database: "arkbins-production-db",
+      photos: "arkbins-production-bin-photos",
+      server: "arkbins-production-api",
+      web: "arkbins-production-web",
+    },
+    webOrigin: "https://arkbins.com",
+    authUrl: "https://api.arkbins.com",
+  });
 });

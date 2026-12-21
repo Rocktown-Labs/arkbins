@@ -1,16 +1,53 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { authClient } from "./rentals";
+
+const BrandMark = ({ overHero }: { overHero: boolean }) =>
+  overHero ? (
+    <img
+      src="/assets/arkbins-tote-mark-dark.svg"
+      alt=""
+      width={45}
+      height={32}
+      aria-hidden="true"
+    />
+  ) : (
+    <img
+      src="/assets/arkbins-tote-mark.svg"
+      alt=""
+      width={36}
+      height={32}
+      aria-hidden="true"
+    />
+  );
+
+// The home navbar sits on the hero photo until the page scrolls.
+const useOverHero = (isHome: boolean, menuOpen: boolean) => {
+  const [atTop, setAtTop] = useState(true);
+
+  useEffect(() => {
+    if (!isHome) {
+      return;
+    }
+    const update = () => setAtTop(window.scrollY < 8);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => window.removeEventListener("scroll", update);
+  }, [isHome]);
+
+  return isHome && atTop && !menuOpen;
+};
 
 export const Navbar = () => {
   const [menuOpen, setMenuOpen] = useState(false);
   const signedIn = Boolean(authClient.useSession().data);
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const isHome = pathname === "/";
+  const overHero = useOverHero(isHome, menuOpen);
 
   return (
-    <header className="site-nav">
+    <header className="site-nav" data-over-hero={overHero}>
       <div className="container">
         <div className="nav-inner">
           <Link
@@ -19,13 +56,7 @@ export const Navbar = () => {
             className="brand-lockup"
             aria-label="ArkBins"
           >
-            <img
-              src="/assets/arkbins-tote-mark.svg"
-              alt=""
-              width={36}
-              height={32}
-              aria-hidden="true"
-            />
+            <BrandMark overHero={overHero} />
             <span className="brand-word">ARKBINS</span>
           </Link>
 
@@ -56,7 +87,7 @@ export const Navbar = () => {
               search={{ tab: "overview" }}
               className={`nav-app-link${pathname === "/dashboard" || pathname.startsWith("/bin/") ? " active" : ""}`}
             >
-              {signedIn ? "Dashboard" : "Sign in"}
+              {signedIn ? "My Move" : "Sign in"}
             </Link>
             <Link
               to="/book"
@@ -126,7 +157,7 @@ export const Navbar = () => {
                 search={{ tab: "overview" }}
                 onClick={() => setMenuOpen(false)}
               >
-                {signedIn ? "Customer Dashboard" : "Sign In"}
+                {signedIn ? "My Move" : "Sign In"}
               </Link>
             </li>
             <li>

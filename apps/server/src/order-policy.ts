@@ -49,9 +49,30 @@ export const cities = [
 export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
 // Only Searcy's combined rate is verified (B1 spec §6.3: 10.25% sales + 1% short-term rental).
 // Other cities are destination-sourced and get tax at confirmation, never a guessed rate.
-const taxRateBps: Partial<Record<(typeof cities)[number], number>> = {
-  Searcy: 1125,
+// A Map, not an object: free-text city names like "constructor" must not hit Object.prototype.
+const taxRateBps = new Map<string, number>([["Searcy", 1125]]);
+// Bookings accept any US city name. Free text that names a service city in another case or
+// spacing, or with an Arkansas suffix ("Searcy, AR"), is stored under the canonical name so the
+// Searcy tax rate still applies. quote() runs the same function, so lookup and storage agree.
+const serviceCity = new Map(cities.map((c) => [c.toLowerCase(), c]));
+const stateSuffix = /,\s*[a-z]{2}$/iu;
+const arkansas = /,?\s+(?:ar|ark|arkansas)$/iu;
+export const canonicalCity = (value: string) => {
+  const spaced = value.trim().replaceAll(/\s+/gu, " ");
+  const bare = spaced.replace(arkansas, "");
+  return (
+    serviceCity.get(spaced.toLowerCase()) ??
+    serviceCity.get(bare.toLowerCase()) ??
+    spaced.replace(stateSuffix, "")
+  );
 };
+export const cityName = z
+  .string()
+  .trim()
+  .min(1)
+  .max(80)
+  .regex(/^\p{L}[\p{L}\p{M} .'-]*(?:,\s*\p{L}{2})?$/u)
+  .transform(canonicalCity);
 export const statuses = [
   "booked",
   "delivered",
@@ -100,22 +121,26 @@ export const can = (role: Role, request: Request) =>
   roles[role].authorize(request).success;
 
 // null rate: tax is set at confirmation, never guessed.
-const taxOn = (cents: number, rateBps: number | null) =>
+export const taxOn = (cents: number, rateBps: number | null) =>
   rateBps === null ? null : Math.round((cents * rateBps) / 10_000);
+
+export const taxRateFor = (city: string) =>
+  taxRateBps.get(canonicalCity(city)) ?? null;
 
 export const quote = (input: {
   kit: keyof typeof kits;
   weeks: 1 | 2 | 3;
-  city: (typeof cities)[number];
+  city: string;
 }) => {
   const k = kits[input.kit];
   const subtotalCents = k.priceCents[input.weeks];
-  const rate = taxRateBps[input.city] ?? null;
+  const city = canonicalCity(input.city);
+  const rate = taxRateFor(input.city);
   const taxCents = taxOn(subtotalCents, rate);
   return {
     kit: input.kit,
     weeks: input.weeks,
-    city: input.city,
+    city,
     totes: k.totes,
     dollies: k.dollies,
     donationTotes: 1,
@@ -150,13 +175,70 @@ const next = { booked: "delivered", delivered: "picked_up" } as const;
 export const advanceFrom = (status: OrderStatus) =>
   status in next ? next[status as keyof typeof next] : undefined;
 
+const ARKANSAS_TIME_ZONE = "America/Chicago";
+
 // The fleet runs on Arkansas time; a UTC date would reject same-day bookings after ~6pm.
-export const today = (now = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(now);
+const arkansasDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: ARKANSAS_TIME_ZONE,
+});
+export const today = (now = new Date()) => arkansasDate.format(now);
+
+const arkansasClock = new Intl.DateTimeFormat("en-US", {
+  timeZone: ARKANSAS_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const arkansasMinutes = (now: Date) => {
+  const parts = arkansasClock.formatToParts(now);
+  const part = (type: "hour" | "minute") => {
+    const value = Number(parts.find((p) => p.type === type)?.value);
+    if (!Number.isInteger(value)) {
+      throw new TypeError(
+        `Cannot read the Arkansas ${type} for ${now.toISOString()}`
+      );
+    }
+    return value;
+  };
+  return part("hour") * 60 + part("minute");
+};
+
+// Window codes are "HH-HH" in 24-hour time; anything else must fail loudly, not book.
+const windowStartMinutes = (window: (typeof windows)[number]) => {
+  const match = /^(?<start>[01]\d|2[0-3])-(?:[01]\d|2[0-4])$/u.exec(window);
+  const start = match?.groups?.start;
+  if (start === undefined) {
+    throw new Error(`Unexpected delivery window code: ${window}`);
+  }
+  return Number(start) * 60;
+};
+
+/**
+ * Why a delivery date and window can no longer be booked, in Arkansas time, or
+ * null when they can. Same-day delivery is fine until the window starts.
+ */
+export const bookingTimeError = (
+  startDate: string,
+  window: (typeof windows)[number],
+  now = new Date()
+) => {
+  const current = today(now);
+  if (startDate < current || startDate > "9999-12-01") {
+    return "Start date must be today or later";
+  }
+  if (
+    startDate === current &&
+    windowStartMinutes(window) <= arkansasMinutes(now)
+  ) {
+    return "That delivery window has already started. Choose a later window or day.";
+  }
+  return null;
+};
 
 const kit = z.enum(["1br", "2br", "3br", "4br"]);
 const weeks = z.union([z.literal(1), z.literal(2), z.literal(3)]);
-const city = z.enum(cities);
+const city = cityName;
 export const idempotencyKey = z.string().regex(/^[\w-]{8,100}$/u);
 export const quoteInput = z.strictObject({ kit, weeks, city });
 export const orderInput = z.strictObject({
@@ -223,6 +305,13 @@ export const issueListQuery = z.object({
 });
 export const inventoryInput = z.strictObject({
   total: z.int().min(0).max(100_000),
+});
+export const totePlanInput = z.strictObject({
+  outstanding: z.int().min(0).max(100_000),
+});
+export const toteReceiptInput = z.strictObject({
+  id: z.uuid(),
+  totes: z.int().min(1).max(10_000),
 });
 export const auditQuery = z.object({
   entity: z.enum(["order", "issue", "inventory", "ops"]).optional(),
