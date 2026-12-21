@@ -33,6 +33,7 @@ import {
   issueInput,
   issueListQuery,
   kits,
+  bookingTimeError,
   lateDays,
   lateFee,
   orderAction,
@@ -596,8 +597,20 @@ export const orders = new Hono<OrdersEnv>()
         return c.json(keyError, 400);
       }
       const b = c.req.valid("json");
-      if (b.startDate < today() || b.startDate > "9999-12-01") {
-        return c.json({ error: "Start date must be today or later" }, 400);
+      const timeError = bookingTimeError(b.startDate, b.deliveryWindow);
+      // A retry of an order that already exists must replay it, even after
+      // its delivery window started, so only new orders get the time check.
+      if (
+        timeError &&
+        !(await withRetry(() =>
+          c.env.DB.prepare(
+            "SELECT 1 FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2"
+          )
+            .bind(user.id, key)
+            .first()
+        ))
+      ) {
+        return c.json({ error: timeError }, 400);
       }
       const q = quote(b);
       const hash = await fingerprint(b);

@@ -8,7 +8,8 @@ import {
   test,
 } from "bun:test";
 
-import { today } from "../src/order-policy";
+import { fingerprint } from "../src/order-ops";
+import { orderInput, today } from "../src/order-policy";
 import type { AuditEvent, Issue, Order } from "../src/orders";
 import orderWorker from "./fixtures/worker";
 import { admin, customer, future, startWorker } from "./harness";
@@ -303,6 +304,34 @@ describe("idempotent retries", () => {
     expect(await bookStatus(alex, { kit: "1br" }, key)).toBe(422);
     // Keys are per customer: Sam may reuse the same string.
     expect(await bookStatus(sam, {}, key)).toBe(201);
+  });
+
+  test("a retry replays an order whose delivery date has since passed", async () => {
+    const key = newKey();
+    const first = await book(alex, {}, key);
+    expect(first.status).toBe(201);
+    // Simulate the clock moving on: the order and its stored request now name yesterday.
+    const stale = booking({ startDate: chicagoDay(-1) });
+    await worker.db
+      .prepare(
+        "UPDATE rental_orders SET start_date=?2,request_hash=?3 WHERE id=?1"
+      )
+      .bind(
+        (first.body as Order).id,
+        chicagoDay(-1),
+        await fingerprint(orderInput.parse(stale))
+      )
+      .run();
+    const retry = await call(alex, "POST", "/api/orders", stale, {
+      "Idempotency-Key": key,
+    });
+    expect(retry.status).toBe(200);
+    expect(retry.headers.get("Idempotent-Replayed")).toBe("true");
+    expect((retry.body as Order).id).toBe((first.body as Order).id);
+    // A new order for the same elapsed date is still refused.
+    const fresh = await book(alex, { startDate: chicagoDay(-1) });
+    expect(fresh.status).toBe(400);
+    expect(fresh.body).toEqual({ error: "Start date must be today or later" });
   });
 
   test("parallel duplicates of one request create one order", async () => {

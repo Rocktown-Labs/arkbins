@@ -8,7 +8,7 @@ import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation } from "./order-ops";
 import type { Capacity } from "./order-ops";
 import type { windows } from "./order-policy";
-import { kits, orderInput, quote, today } from "./order-policy";
+import { bookingTimeError, kits, orderInput, quote } from "./order-policy";
 import {
   createStripeClient,
   stripeConfigured,
@@ -293,14 +293,15 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
     }
   }
   const email = options.input.email.trim().toLowerCase();
-  if (
-    options.input.startDate < today() ||
-    options.input.startDate > "9999-12-01"
-  ) {
+  const timeError = bookingTimeError(
+    options.input.startDate,
+    options.input.deliveryWindow
+  );
+  if (timeError) {
     return {
       ok: false as const,
       status: 400 as const,
-      body: { error: "Start date must be today or later" },
+      body: { error: timeError },
     };
   }
   const quoted = quote(options.input);
