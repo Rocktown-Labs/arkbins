@@ -10949,3 +10949,72 @@ body:has(.move-dialog[open]) {
 .test-sign-in[open] > summary {
   margin-bottom: 12px;
 }
+
+/* Admin tote ledger: shelf vs planned totes, with the exact shortfall. */
+.tote-ledger {
+  display: grid;
+  gap: 12px;
+  margin: 16px 0;
+  padding: 16px;
+  border: 1px solid #d9d2c3;
+  border-radius: 12px;
+  background: #fffdf8;
+}
+.tote-ledger h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.tote-ledger-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.tote-ledger-stats > div {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #f5f1e6;
+}
+.tote-ledger-stats dt {
+  font-size: 12px;
+  color: #5b5a50;
+}
+.tote-ledger-stats dd {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 700;
+}
+.tote-ledger .tote-ledger-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+}
+.tote-ledger-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 14px;
+}
+.tote-ledger-form input {
+  width: 160px;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 0 10px;
+  border: 1px solid #bdb7a6;
+  border-radius: 8px;
+}
+.tote-ledger-form button {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: 8px;
+}
+.tote-ledger-note {
+  margin: 0;
+  font-size: 14px;
+}
+.tote-ledger-note[data-tone="warn"] {
+  color: #8a5a00;
+}
+.tote-ledger-note[data-tone="bad"] {
+  color: #9b1c1c;
+}

@@ -35,22 +35,70 @@ const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
  ON start_date<=day AND (end_date>day OR status IN ('delivered','picked_up')) GROUP BY day
 ), stock AS (
  SELECT (SELECT total FROM inventory WHERE sku='tote') tote,(SELECT total FROM inventory WHERE sku='dolly') dolly,
- (SELECT total FROM inventory WHERE sku='donation_tote') donation
+ (SELECT total FROM inventory WHERE sku='donation_tote') donation,
+ COALESCE((SELECT outstanding FROM tote_plan WHERE id=1),0) planned,COALESCE((SELECT received_total FROM tote_plan WHERE id=1),0) received
 ) ${tail}`;
 
 // One row: free units on the busiest day of the range. freeDonationTotes is NULL while untracked.
+// Totes can also come from planned purchases (tote_plan.outstanding), so the tote ceiling is
+// physical + planned. Dollies and donation totes have no planned supply.
 export const capacitySql =
-  usage(`SELECT stock.tote-COALESCE(MAX(t),0) AS freeTotes,stock.dolly-COALESCE(MAX(d),0) AS freeDollies,
+  usage(`SELECT stock.tote+stock.planned-COALESCE(MAX(t),0) AS freeTotes,stock.dolly-COALESCE(MAX(d),0) AS freeDollies,
  stock.donation-COALESCE(MAX(n),0) AS freeDonationTotes FROM stock LEFT JOIN used`);
 const overbookedSql =
   usage(`SELECT COUNT(*) AS days,MIN(day) AS firstDay FROM used,stock
- WHERE t>stock.tote OR d>stock.dolly OR (stock.donation IS NOT NULL AND n>stock.donation)`);
+ WHERE t>stock.tote+stock.planned OR d>stock.dolly OR (stock.donation IS NOT NULL AND n>stock.donation)`);
+// Peak tote demand over the range, split into what is on the shelf and what is only planned.
+const toteFlowSql =
+  usage(`SELECT stock.tote AS physical,stock.planned AS planned,stock.received AS received,COALESCE(MAX(t),0) AS peak
+ FROM stock LEFT JOIN used`);
 
 export interface Capacity {
   freeTotes: number;
   freeDollies: number;
   freeDonationTotes: number | null;
 }
+
+// Tote ledger for admins over the next HEALTH_HORIZON_DAYS. `shortfall` is the exact number of
+// totes peak demand needs beyond what is physically on hand. `coveredByPlanned` is the part
+// planned purchases can supply; `uncovered` is what neither covers, so the booking is overbooked.
+export interface ToteFlow {
+  physical: number;
+  planned: number;
+  received: number;
+  peak: number;
+  shortfall: number;
+  coveredByPlanned: number;
+  uncovered: number;
+}
+export const toteFlow = async (
+  db: D1Database,
+  day: string
+): Promise<ToteFlow> => {
+  const row = await db
+    .prepare(toteFlowSql)
+    .bind(day, HEALTH_HORIZON_DAYS)
+    .first<{
+      physical: number;
+      planned: number;
+      received: number;
+      peak: number;
+    }>();
+  const physical = row?.physical ?? 0;
+  const planned = row?.planned ?? 0;
+  const peak = row?.peak ?? 0;
+  const shortfall = Math.max(0, peak - physical);
+  const coveredByPlanned = Math.min(shortfall, planned);
+  return {
+    physical,
+    planned,
+    received: row?.received ?? 0,
+    peak,
+    shortfall,
+    coveredByPlanned,
+    uncovered: shortfall - coveredByPlanned,
+  };
+};
 
 // D1 failure classes, as fixed labels so a raw message (which can echo SQL values) never
 // reaches logs. Constraint comes first: it is never retried, even inside a wrapper whose own

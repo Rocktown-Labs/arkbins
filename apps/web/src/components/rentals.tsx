@@ -28,6 +28,7 @@ import type { OrderMoveWorkspace } from "../lib/move-store";
 import { useNow } from "../lib/use-now";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
 import { MoveSetupWizard } from "./move-setup-wizard";
+import { AdminToteLedger } from "./tote-ledger";
 import { TurnstileWidget } from "./turnstile-widget";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
@@ -1600,6 +1601,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
       <p>
         {profile.name} · {profile.role}
       </p>
+      <AdminToteLedger admin={admin} />
       <nav>
         {admin ? <a href="/admin">Orders</a> : <a href="/dashboard">Orders</a>}{" "}
         · <a href="/book">New booking</a>
