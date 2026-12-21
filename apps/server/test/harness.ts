@@ -116,6 +116,8 @@ export const startWorker = async ({ photos = true } = {}) => {
         "DELETE FROM rental_order_issues",
         "DELETE FROM rental_orders",
         "UPDATE inventory SET total=CASE sku WHEN 'tote' THEN 100 WHEN 'dolly' THEN 12 END",
+        "DELETE FROM tote_receipts",
+        "UPDATE tote_plan SET outstanding=0,received_total=0,updated_by=NULL,request_id=NULL",
         "DELETE FROM audit_events",
       ].map((sql) => db.prepare(sql))
     );

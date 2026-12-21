@@ -10,6 +10,13 @@ import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { kitFromBookingSearch } from "../lib/booking-kit";
 import {
+  formatReadableDate,
+  getAvailableDeliveryWindowCodes,
+  getDefaultDeliveryDate,
+  getMaxDeliveryDate,
+  getMinDeliveryDate,
+} from "../lib/booking-validation";
+import {
   binCodeFromPath,
   browserStorage,
   JOIN_PATH,
@@ -18,8 +25,10 @@ import {
 } from "../lib/move-api";
 import { createFreshOrderWorkspace } from "../lib/move-store";
 import type { OrderMoveWorkspace } from "../lib/move-store";
+import { useNow } from "../lib/use-now";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
 import { MoveSetupWizard } from "./move-setup-wizard";
+import { AdminToteLedger } from "./tote-ledger";
 import { TurnstileWidget } from "./turnstile-widget";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
@@ -409,6 +418,70 @@ export const checkoutErrorText = (status: number, body: unknown) => {
   return message(status);
 };
 
+const WINDOW_NOTE_ID = "book-window-note";
+
+// Delivery date and window for the booking form, kept in step with the
+// Arkansas clock: it ticks every minute so the date range and open windows
+// move together, and any automatic move is explained to the customer.
+const useDeliveryTiming = (windows: readonly string[]) => {
+  const now = useNow();
+  const minDate = getMinDeliveryDate(now);
+  const maxDate = getMaxDeliveryDate(now);
+  const [storedDate, setStoredDate] = useState(() =>
+    getDefaultDeliveryDate(now)
+  );
+  const date = storedDate;
+  const [chosenWindow, setChosenWindow] = useState("");
+  const [timingNotice, setTimingNotice] = useState("");
+  // Adjust during render, like the wizard: a date that fell out of range moves on.
+  if (date && (date < minDate || date > maxDate)) {
+    const next = getDefaultDeliveryDate(now);
+    setStoredDate(next);
+    setTimingNotice(
+      `Your delivery date is no longer available, so we moved it to ${formatReadableDate(next)}.`
+    );
+  }
+  const setDate = (value: string) => {
+    setTimingNotice("");
+    setStoredDate(value);
+  };
+  const openCodes = new Set<string>(getAvailableDeliveryWindowCodes(date, now));
+  const openWindows = windows.filter((w) => openCodes.has(w));
+  // Keep the customer's pick while it is open; otherwise use the first open
+  // window and say so, so nobody books a window they did not choose.
+  const windowValue =
+    openWindows.find((w) => w === chosenWindow) ?? openWindows[0] ?? "";
+  const windowMoved = Boolean(chosenWindow) && windowValue !== chosenWindow;
+  const windowNote =
+    openWindows.length === 0
+      ? "No delivery windows are left on this date. Choose a later date."
+      : [
+          timingNotice,
+          windowMoved
+            ? `Your ${windowLabel(chosenWindow)} window has started, so we picked ${windowLabel(windowValue)}.`
+            : "",
+        ]
+          .filter(Boolean)
+          .join(" ");
+  // Only an empty date is an error; automatic moves look like hints. Both stay
+  // alerts, since a region mounted with its text is announced only as an alert.
+  const windowNoteClass =
+    openWindows.length === 0 ? "field-error" : "field-hint";
+  const windowNoteId = windowNote ? WINDOW_NOTE_ID : undefined;
+  return {
+    date,
+    setDate,
+    minDate,
+    maxDate,
+    openWindows,
+    windowValue,
+    setChosenWindow,
+    windowNote,
+    windowNoteClass,
+    windowNoteId,
+  };
+};
+
 export const Booking = () => {
   const [catalog, setCatalog] = useState<Catalog>();
   const [kit, setKit] = useState<Order["kit"]>(() =>
@@ -417,10 +490,18 @@ export const Booking = () => {
   const bookingKey = useRef<{ fingerprint: string; key: string } | null>(null);
   const [weeks, setWeeks] = useState<Order["weeks"]>(2);
   const [city, setCity] = useState<Order["city"]>("Searcy");
-  const [date, setDate] = useState(() =>
-    new Date(Date.now() + 86_400_000).toISOString().slice(0, 10)
-  );
-  const [today, setToday] = useState("");
+  const {
+    date,
+    setDate,
+    minDate,
+    maxDate,
+    openWindows,
+    windowValue,
+    setChosenWindow,
+    windowNote,
+    windowNoteClass,
+    windowNoteId,
+  } = useDeliveryTiming(catalog?.windows ?? []);
   const [quotedDate, setQuotedDate] = useState("");
   const [quoted, setQuoted] = useState<Quote>();
   const price =
@@ -442,10 +523,7 @@ export const Booking = () => {
     api.catalog
       .$get()
       .then((r) => r.json())
-      .then((data) => {
-        setToday(new Date().toISOString().slice(0, 10));
-        return setCatalog(data);
-      })
+      .then((data) => setCatalog(data))
       .catch(() => setError("Cannot load kits."));
   }, []);
   useEffect(() => {
@@ -482,7 +560,7 @@ export const Booking = () => {
   }, [kit, weeks, city, date]);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || !price || price.totes > free) {
+    if (busy || !price || price.totes > free || !windowValue) {
       return;
     }
     setBusy(true);
@@ -594,21 +672,33 @@ export const Booking = () => {
             <input
               type="date"
               required
-              min={today}
+              min={minDate}
+              max={maxDate}
               value={date}
               onChange={(e) => setDate(e.target.value)}
             />
           </label>
           <label>
             Delivery window · Central time
-            <select name="window">
-              {catalog.windows.map((w) => (
+            <select
+              name="window"
+              value={windowValue}
+              aria-invalid={openWindows.length === 0}
+              aria-describedby={windowNoteId}
+              onChange={(e) => setChosenWindow(e.target.value)}
+            >
+              {openWindows.map((w) => (
                 <option key={w} value={w}>
                   {windowLabel(w)}
                 </option>
               ))}
             </select>
           </label>
+          {windowNote && (
+            <p id={WINDOW_NOTE_ID} className={windowNoteClass} role="alert">
+              {windowNote}
+            </p>
+          )}
           {price && (
             <div className="book-price-breakdown">
               <p>{free} totes available</p>
@@ -668,7 +758,10 @@ export const Booking = () => {
             resetKey={turnstileReset}
             onToken={onTurnstileToken}
           />
-          <button type="submit" disabled={busy || !price || price.totes > free}>
+          <button
+            type="submit"
+            disabled={busy || !price || price.totes > free || !windowValue}
+          >
             Continue to payment
           </button>
         </form>
@@ -1508,6 +1601,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
       <p>
         {profile.name} · {profile.role}
       </p>
+      <AdminToteLedger admin={admin} />
       <nav>
         {admin ? <a href="/admin">Orders</a> : <a href="/dashboard">Orders</a>}{" "}
         · <a href="/book">New booking</a>

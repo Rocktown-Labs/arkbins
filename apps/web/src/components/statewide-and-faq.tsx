@@ -11,7 +11,7 @@ interface FaqItem {
 const FAQ_ITEMS: FaqItem[] = [
   {
     q: "Can you deliver on my move date?",
-    a: "You can schedule online starting as early as tomorrow and up to 180 days out, choosing a 2-hour delivery window subject to route availability. We recommend booking at least 48 hours ahead for the best selection of time slots. For same-day or rush requests, contact us directly and we will check our route.",
+    a: "You can schedule online for same-day delivery if you book before 8 AM, otherwise starting tomorrow, and up to 180 days out. Choose a 2-hour delivery window subject to route availability.",
   },
   {
     q: "What is included with every rental?",

@@ -7,6 +7,9 @@ import { formatFullAddressLine } from "../lib/address-lookup";
 import {
   DELIVERY_WINDOWS,
   addDaysToIsoDate,
+  deliveryWindowCode,
+  getAvailableDeliveryWindows,
+  reconcileDeliveryTiming,
   createInitialBookingValues,
   formatReadableDate,
   formatUsPhone,
@@ -34,9 +37,10 @@ import {
 import type { PackageKey, RentalWeeks } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
+import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookingReviewStep } from "./booking-review-step";
-import { RentalCalendar } from "./RentalCalendar";
+import { RentalCalendar } from "./rental-calendar";
 import { authClient } from "./rentals";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -110,6 +114,35 @@ export const BookingWizard = ({
     createInitialBookingValues(initialPackage)
   );
   const [errors, setErrors] = useState<FieldErrors>({});
+  // Ticks every minute so same-day windows and the calendar roll over in an open tab.
+  const now = useNow();
+  const [timingNotice, setTimingNotice] = useState("");
+  // Adjusting state during render (not in an effect) is React's pattern for
+  // state that must follow other state: an elapsed date or window moves on.
+  const timingPatch = reconcileDeliveryTiming(
+    {
+      deliveryDate: values.deliveryDate,
+      deliveryWindow: values.deliveryWindow,
+    },
+    now
+  );
+  if (timingPatch) {
+    setValues((prev) => ({ ...prev, ...timingPatch }));
+    setErrors((prev) =>
+      prev.deliveryDate || prev.deliveryWindow
+        ? { ...prev, deliveryDate: undefined, deliveryWindow: undefined }
+        : prev
+    );
+    setTimingNotice(
+      timingPatch.deliveryDate === values.deliveryDate
+        ? `Delivery window moved to ${timingPatch.deliveryWindow}, the next one still open today.`
+        : `Your delivery date is no longer available, so we moved it to ${formatReadableDate(timingPatch.deliveryDate)}.`
+    );
+  }
+  const deliveryWindowOptions = getAvailableDeliveryWindows(
+    values.deliveryDate,
+    now
+  );
   const furthestValidStep = useMemo(
     () => getFurthestValidStep(values),
     [values]
@@ -241,6 +274,10 @@ export const BookingWizard = ({
     field: K,
     value: BookingFormValues[K]
   ) => {
+    // The timing note explains an automatic move; a customer's own pick replaces it.
+    if (field === "deliveryDate" || field === "deliveryWindow") {
+      setTimingNotice("");
+    }
     setValues((prev) => {
       const next = { ...prev, [field]: value };
       if (field === "donationBins") {
@@ -385,20 +422,13 @@ export const BookingWizard = ({
       return;
     }
     const { city } = route;
-    if (v.deliveryWindow.startsWith("1:")) {
-      setStep(2);
-      setFailure("Choose an available time window.");
-      return;
-    }
     const body = JSON.stringify({
       email: v.email,
       kit: kitFromPackage(v.pkg),
       weeks: v.weeks,
       city,
       startDate: v.deliveryDate,
-      deliveryWindow: ["08-10", "10-12", "12-14", "16-18"][
-        DELIVERY_WINDOWS.indexOf(v.deliveryWindow)
-      ],
+      deliveryWindow: deliveryWindowCode(v.deliveryWindow),
       deliveryAddress: delivery,
       pickupAddress: pickup,
       contactPhone: v.phone,
@@ -561,6 +591,7 @@ export const BookingWizard = ({
                 <RentalCalendar
                   deliveryDate={values.deliveryDate}
                   weeks={values.weeks}
+                  now={now}
                   onSelectDeliveryDate={(iso) =>
                     updateField("deliveryDate", iso)
                   }
@@ -569,6 +600,9 @@ export const BookingWizard = ({
                   <p className="field-error" style={{ marginTop: 8 }}>
                     {errors.deliveryDate}
                   </p>
+                )}
+                {timingNotice && (
+                  <output className="field-hint">{timingNotice}</output>
                 )}
 
                 <div className="field-grid-2" style={{ marginTop: 18 }}>
@@ -586,14 +620,15 @@ export const BookingWizard = ({
                         updateField("deliveryWindow", e.target.value)
                       }
                     >
-                      {DELIVERY_WINDOWS.filter((w) => !w.startsWith("1:")).map(
-                        (w) => (
-                          <option key={w} value={w}>
-                            {w}
-                          </option>
-                        )
-                      )}
+                      {deliveryWindowOptions.map((w) => (
+                        <option key={w} value={w}>
+                          {w}
+                        </option>
+                      ))}
                     </select>
+                    {errors.deliveryWindow && (
+                      <p className="field-error">{errors.deliveryWindow}</p>
+                    )}
                   </div>
 
                   <div className="field-group">

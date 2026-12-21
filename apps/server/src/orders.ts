@@ -18,6 +18,7 @@ import {
   logEvent,
   reconcile,
   shortfallIssueSql,
+  toteFlow,
   withRetry,
 } from "./order-ops";
 import type { Capacity } from "./order-ops";
@@ -29,10 +30,13 @@ import {
   cities,
   idempotencyKey,
   inventoryInput,
+  totePlanInput,
+  toteReceiptInput,
   issueAction,
   issueInput,
   issueListQuery,
   kits,
+  bookingTimeError,
   lateDays,
   lateFee,
   orderAction,
@@ -596,8 +600,20 @@ export const orders = new Hono<OrdersEnv>()
         return c.json(keyError, 400);
       }
       const b = c.req.valid("json");
-      if (b.startDate < today() || b.startDate > "9999-12-01") {
-        return c.json({ error: "Start date must be today or later" }, 400);
+      const timeError = bookingTimeError(b.startDate, b.deliveryWindow);
+      // A retry of an order that already exists must replay it, even after
+      // its delivery window started, so only new orders get the time check.
+      if (
+        timeError &&
+        !(await withRetry(() =>
+          c.env.DB.prepare(
+            "SELECT 1 FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2"
+          )
+            .bind(user.id, key)
+            .first()
+        ))
+      ) {
+        return c.json({ error: timeError }, 400);
       }
       const q = quote(b);
       const hash = await fingerprint(b);
@@ -932,8 +948,71 @@ export const orders = new Hono<OrdersEnv>()
       ).all<InventoryItem>()
     );
     const free = await withRetry(() => capacity(c.env.DB, today(), 1));
-    return c.json({ items: rows.results, today: free }, 200);
+    const totes = await withRetry(() => toteFlow(c.env.DB, today()));
+    return c.json({ items: rows.results, today: free, totes }, 200);
   })
+  .patch(
+    "/admin/totes/plan",
+    validator("json", parse(totePlanInput, "Invalid tote plan")),
+    async (c) => {
+      const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { inventory: ["adjust"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const { outstanding } = c.req.valid("json");
+      const saved = await withRetry(() =>
+        c.env.DB.prepare(
+          `UPDATE tote_plan SET outstanding=?1,updated_by=?2,request_id=?3,updated_at=${now} WHERE id=1 RETURNING outstanding`
+        )
+          .bind(outstanding, user.id, requestId ?? null)
+          .first<{ outstanding: number }>()
+      );
+      if (!saved) {
+        return c.json({ error: "Tote plan is missing" }, 500);
+      }
+      const totes = await withRetry(() => toteFlow(c.env.DB, today()));
+      logEvent("inventory.planned", requestId, {
+        outstanding,
+        uncovered: totes.uncovered,
+      });
+      return c.json({ totes }, 200);
+    }
+  )
+  .post(
+    "/admin/totes/receipts",
+    validator("json", parse(toteReceiptInput, "Invalid tote receipt")),
+    async (c) => {
+      const { user } = c.var;
+      const requestId = c.get("requestId");
+      if (!can(user.role, { inventory: ["adjust"] })) {
+        return c.json({ error: "Forbidden" }, 403);
+      }
+      const body = c.req.valid("json");
+      // The client's receipt id makes a retry or double submit a no-op: only the first insert
+      // fires the trigger that moves the totes from planned to physical.
+      const inserted = await withRetry(() =>
+        c.env.DB.prepare(
+          `INSERT INTO tote_receipts(id,totes,actor_id,request_id) VALUES (?1,?2,?3,?4) ON CONFLICT(id) DO NOTHING`
+        )
+          .bind(body.id, body.totes, user.id, requestId ?? null)
+          .run()
+      );
+      const totes = await withRetry(() => toteFlow(c.env.DB, today()));
+      if (!inserted.meta.changes) {
+        c.header(REPLAYED, "true");
+        return c.json({ receipt: { id: body.id }, totes }, 200);
+      }
+      logEvent("inventory.received", requestId, {
+        totes: body.totes,
+        uncovered: totes.uncovered,
+      });
+      return c.json(
+        { receipt: { id: body.id, totes: body.totes }, totes },
+        201
+      );
+    }
+  )
   .patch(
     "/admin/inventory/:sku",
     validator(

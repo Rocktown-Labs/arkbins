@@ -172,9 +172,66 @@ const next = { booked: "delivered", delivered: "picked_up" } as const;
 export const advanceFrom = (status: OrderStatus) =>
   status in next ? next[status as keyof typeof next] : undefined;
 
+const ARKANSAS_TIME_ZONE = "America/Chicago";
+
 // The fleet runs on Arkansas time; a UTC date would reject same-day bookings after ~6pm.
-export const today = (now = new Date()) =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(now);
+const arkansasDate = new Intl.DateTimeFormat("en-CA", {
+  timeZone: ARKANSAS_TIME_ZONE,
+});
+export const today = (now = new Date()) => arkansasDate.format(now);
+
+const arkansasClock = new Intl.DateTimeFormat("en-US", {
+  timeZone: ARKANSAS_TIME_ZONE,
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
+
+const arkansasMinutes = (now: Date) => {
+  const parts = arkansasClock.formatToParts(now);
+  const part = (type: "hour" | "minute") => {
+    const value = Number(parts.find((p) => p.type === type)?.value);
+    if (!Number.isInteger(value)) {
+      throw new TypeError(
+        `Cannot read the Arkansas ${type} for ${now.toISOString()}`
+      );
+    }
+    return value;
+  };
+  return part("hour") * 60 + part("minute");
+};
+
+// Window codes are "HH-HH" in 24-hour time; anything else must fail loudly, not book.
+const windowStartMinutes = (window: (typeof windows)[number]) => {
+  const match = /^(?<start>[01]\d|2[0-3])-(?:[01]\d|2[0-4])$/u.exec(window);
+  const start = match?.groups?.start;
+  if (start === undefined) {
+    throw new Error(`Unexpected delivery window code: ${window}`);
+  }
+  return Number(start) * 60;
+};
+
+/**
+ * Why a delivery date and window can no longer be booked, in Arkansas time, or
+ * null when they can. Same-day delivery is fine until the window starts.
+ */
+export const bookingTimeError = (
+  startDate: string,
+  window: (typeof windows)[number],
+  now = new Date()
+) => {
+  const current = today(now);
+  if (startDate < current || startDate > "9999-12-01") {
+    return "Start date must be today or later";
+  }
+  if (
+    startDate === current &&
+    windowStartMinutes(window) <= arkansasMinutes(now)
+  ) {
+    return "That delivery window has already started. Choose a later window or day.";
+  }
+  return null;
+};
 
 const kit = z.enum(["1br", "2br", "3br", "4br"]);
 const weeks = z.union([z.literal(1), z.literal(2), z.literal(3)]);
@@ -245,6 +302,13 @@ export const issueListQuery = z.object({
 });
 export const inventoryInput = z.strictObject({
   total: z.int().min(0).max(100_000),
+});
+export const totePlanInput = z.strictObject({
+  outstanding: z.int().min(0).max(100_000),
+});
+export const toteReceiptInput = z.strictObject({
+  id: z.uuid(),
+  totes: z.int().min(1).max(10_000),
 });
 export const auditQuery = z.object({
   entity: z.enum(["order", "issue", "inventory", "ops"]).optional(),
