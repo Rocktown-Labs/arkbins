@@ -11125,3 +11125,10 @@ fieldset.ledger-filters {
     display: flex;
   }
 }
+/* The demo used buttons for these cards; as links they must not underline. */
+a.rental-ticket-main,
+a.past-move-row,
+a.admin-kpi-card {
+  color: inherit;
+  text-decoration: none;
+}
