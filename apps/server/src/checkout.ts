@@ -8,7 +8,7 @@ import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation } from "./order-ops";
 import type { Capacity } from "./order-ops";
 import type { windows } from "./order-policy";
-import { kits, orderInput, quote, today } from "./order-policy";
+import { kits, orderInput, quote, taxOn, today } from "./order-policy";
 import {
   createStripeClient,
   stripeConfigured,
@@ -286,15 +286,19 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
     return paymentsUnavailable(Boolean(options.preview));
   }
   const { extras, agreement } = options.input;
-  const extrasCents = extras
-    ? extras.stacks * 4999 +
+  const quoted = quote(options.input);
+  if (extras) {
+    quoted.totes += extras.stacks * 10;
+    quoted.dollies += extras.dollies;
+    quoted.donationTotes = extras.donations;
+    quoted.subtotalCents +=
+      extras.stacks * 4999 +
       (extras.dollies + extras.blankets) * 1500 +
       (extras.donations - 1) * 1000 +
-      (extras.travel ? 10_000 : 0)
-    : 0;
-  const quoted = quote(options.input, extrasCents);
-  const amountCents = quoted.totalCents;
-  if (amountCents === null) {
+      (extras.travel ? 10_000 : 0);
+  }
+  const taxCents = taxOn(quoted.subtotalCents, quoted.taxRateBps);
+  if (taxCents === null) {
     return {
       ok: false as const,
       status: 422 as const,
@@ -304,6 +308,9 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       },
     };
   }
+  const amountCents = quoted.subtotalCents + taxCents;
+  quoted.taxCents = taxCents;
+  quoted.totalCents = amountCents;
   await expireStalePendingOrders(options.db);
   if (options.idempotencyKey) {
     const existing = await options.db
@@ -327,11 +334,6 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       status: 400 as const,
       body: { error: "Start date must be today or later" },
     };
-  }
-  if (extras) {
-    quoted.totes += extras.stacks * 10;
-    quoted.dollies += extras.dollies;
-    quoted.donationTotes = extras.donations;
   }
   const id = crypto.randomUUID();
   const reserved = await options.db
@@ -369,7 +371,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       quoted.subtotalCents,
       quoted.taxRateBps,
       quoted.taxCents,
-      amountCents,
+      quoted.totalCents,
       amountCents,
       options.idempotencyKey ?? null,
       expiresAtFromNow()

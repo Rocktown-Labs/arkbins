@@ -121,15 +121,16 @@ export const can = (role: Role, request: Request) =>
   roles[role].authorize(request).success;
 
 // null rate: tax is set at confirmation, never guessed.
-const taxOn = (cents: number, rateBps: number | null) =>
+export const taxOn = (cents: number, rateBps: number | null) =>
   rateBps === null ? null : Math.round((cents * rateBps) / 10_000);
 
-export const quote = (
-  input: { kit: keyof typeof kits; weeks: 1 | 2 | 3; city: string },
-  extrasCents = 0
-) => {
+export const quote = (input: {
+  kit: keyof typeof kits;
+  weeks: 1 | 2 | 3;
+  city: string;
+}) => {
   const k = kits[input.kit];
-  const subtotalCents = k.priceCents[input.weeks] + extrasCents;
+  const subtotalCents = k.priceCents[input.weeks];
   const city = canonicalCity(input.city);
   const rate = taxRateBps.get(city) ?? null;
   const taxCents = taxOn(subtotalCents, rate);

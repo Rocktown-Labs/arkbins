@@ -446,12 +446,6 @@ export const BookingWizard = ({
             </div>
           )}
           {failure && <p role="alert">{failure}</p>}
-          {step === 5 && !taxKnown && (
-            <output>
-              Online checkout is unavailable because tax could not be calculated
-              for this delivery city. Contact ArkBins for help.
-            </output>
-          )}
           <nav className="wizard-stepper" aria-label="Booking progress">
             {STEP_META.map((item) => {
               const isActive = item.id === step;
@@ -482,6 +476,15 @@ export const BookingWizard = ({
               </h2>
               <span className="wizard-step-counter">Step {step} of 5</span>
             </div>
+
+            {step === 5 && !taxKnown && (
+              <div className="wizard-error-banner">
+                <output>
+                  Online checkout is unavailable because tax could not be
+                  calculated for this delivery city. Contact ArkBins for help.
+                </output>
+              </div>
+            )}
 
             {errorCount > 0 && (
               <div className="wizard-error-banner" role="alert">
