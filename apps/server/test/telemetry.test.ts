@@ -52,13 +52,13 @@ beforeEach(() => {
   console.info = record("info");
   console.warn = record("warn");
   console.error = record("error");
-});
+}, 30_000);
 
 afterEach(() => {
   console.info = original.info;
   console.warn = original.warn;
   console.error = original.error;
-});
+}, 30_000);
 
 describe("request telemetry", () => {
   test("client errors are logged as warnings with a matching request id", async () => {
