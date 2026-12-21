@@ -124,6 +124,9 @@ export const can = (role: Role, request: Request) =>
 export const taxOn = (cents: number, rateBps: number | null) =>
   rateBps === null ? null : Math.round((cents * rateBps) / 10_000);
 
+export const taxRateFor = (city: string) =>
+  taxRateBps.get(canonicalCity(city)) ?? null;
+
 export const quote = (input: {
   kit: keyof typeof kits;
   weeks: 1 | 2 | 3;
@@ -132,7 +135,7 @@ export const quote = (input: {
   const k = kits[input.kit];
   const subtotalCents = k.priceCents[input.weeks];
   const city = canonicalCity(input.city);
-  const rate = taxRateBps.get(city) ?? null;
+  const rate = taxRateFor(input.city);
   const taxCents = taxOn(subtotalCents, rate);
   return {
     kit: input.kit,

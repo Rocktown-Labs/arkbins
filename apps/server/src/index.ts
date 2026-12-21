@@ -41,6 +41,7 @@ import {
   kits,
   quote,
   quoteInput,
+  taxRateFor,
   windows,
 } from "./order-policy";
 import { orders } from "./orders";
@@ -310,7 +311,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     try {
       const route = await routeQuote(c.env.RADAR_SECRET_KEY, input.data);
       return route
-        ? c.json(route)
+        ? c.json({ ...route, taxRateBps: taxRateFor(route.city) })
         : c.json({ error: "Check the street number and ZIP code." }, 400);
     } catch {
       return c.json({ error: "Route lookup unavailable" }, 503);

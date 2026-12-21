@@ -159,11 +159,6 @@ export const BookingWizard = ({
     outOfTownMove: values.outOfTownMove && !values.samePickupAddress,
   });
 
-  const taxKnown = values.deliveryCity.trim().toLowerCase() === "searcy";
-  const tax =
-    Math.round((Math.round(pricing.taxableSubtotal * 100) * 1125) / 10_000) /
-    100;
-  const due = formatCurrency(pricing.taxableSubtotal + (taxKnown ? tax : 0));
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.weeks * 7);
   const totalBins = activePkg.bins + values.extraTenBins * 10;
   const totalDollies = activePkg.dollies + values.extraDollies;
@@ -193,6 +188,7 @@ export const BookingWizard = ({
     travel: boolean;
     miles: number;
     city: string;
+    taxRateBps: number | null;
   }>();
   const [retry, setRetry] = useState(0);
   const [routeError, setRouteError] = useState("");
@@ -201,6 +197,15 @@ export const BookingWizard = ({
     route &&
     request === route.request &&
     route.travel === values.outOfTownMove;
+  const taxRate = ready ? route.taxRateBps : null;
+  const taxKnown = taxRate !== null;
+  const canCheckout = taxKnown && !busy;
+  const tax =
+    Math.round(
+      (Math.round(pricing.taxableSubtotal * 100) * (taxRate ?? 0)) / 10_000
+    ) / 100;
+  const due = formatCurrency(pricing.taxableSubtotal + tax);
+  const taxLabel = taxKnown ? formatCurrency(tax) : "Not calculated";
   useEffect(() => {
     if (!request) {
       return;
@@ -229,6 +234,7 @@ export const BookingWizard = ({
             travel: z.boolean(),
             miles: z.number().nonnegative(),
             city: z.string().min(1),
+            taxRateBps: z.number().int().nonnegative().nullable(),
           })
           .parse(await r.json());
         if (!controller.signal.aborted) {
@@ -413,7 +419,7 @@ export const BookingWizard = ({
       return;
     }
     setErrors({});
-    if (busy || !taxKnown) {
+    if (!canCheckout) {
       return;
     }
     const v = result.sanitized;
@@ -508,11 +514,9 @@ export const BookingWizard = ({
             </div>
 
             {step === 5 && !taxKnown && (
-              <div className="wizard-error-banner">
-                <output>
-                  Online checkout is unavailable because tax could not be
-                  calculated for this delivery city. Contact ArkBins for help.
-                </output>
+              <div className="wizard-error-banner" role="alert">
+                Online checkout is unavailable because tax could not be
+                calculated for this delivery city. Contact ArkBins for help.
               </div>
             )}
 
@@ -1126,7 +1130,7 @@ export const BookingWizard = ({
                 <button
                   key="wizard-submit-payment-btn"
                   type="submit"
-                  disabled={busy || !taxKnown}
+                  disabled={!canCheckout}
                   className="btn btn-primary btn-lg"
                 >
                   Continue to checkout →
@@ -1177,7 +1181,7 @@ export const BookingWizard = ({
 
           <div className="summary-line">
             <span>Arkansas tax</span>
-            <strong>{taxKnown ? formatCurrency(tax) : "Not calculated"}</strong>
+            <strong>{taxLabel}</strong>
           </div>
 
           {REFUNDABLE_DEPOSIT > 0 && (
@@ -1268,9 +1272,7 @@ export const BookingWizard = ({
               <div className="summary-divider" />
               <div className="summary-line">
                 <span>Arkansas tax</span>
-                <strong>
-                  {taxKnown ? formatCurrency(tax) : "Not calculated"}
-                </strong>
+                <strong>{taxLabel}</strong>
               </div>
               {REFUNDABLE_DEPOSIT > 0 && (
                 <div className="summary-line">
@@ -1317,7 +1319,7 @@ export const BookingWizard = ({
               <button
                 key="dock-pay-btn"
                 type="submit"
-                disabled={busy || !taxKnown}
+                disabled={!canCheckout}
                 className="btn btn-primary"
               >
                 Continue to checkout →
