@@ -121,7 +121,7 @@ export const can = (role: Role, request: Request) =>
   roles[role].authorize(request).success;
 
 // null rate: tax is set at confirmation, never guessed.
-const taxOn = (cents: number, rateBps: number | null) =>
+export const taxOn = (cents: number, rateBps: number | null) =>
   rateBps === null ? null : Math.round((cents * rateBps) / 10_000);
 
 export const quote = (input: {

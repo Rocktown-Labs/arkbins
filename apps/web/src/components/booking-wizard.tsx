@@ -413,7 +413,7 @@ export const BookingWizard = ({
       return;
     }
     setErrors({});
-    if (busy) {
+    if (busy || !taxKnown) {
       return;
     }
     const v = result.sanitized;
@@ -506,6 +506,15 @@ export const BookingWizard = ({
               </h2>
               <span className="wizard-step-counter">Step {step} of 5</span>
             </div>
+
+            {step === 5 && !taxKnown && (
+              <div className="wizard-error-banner">
+                <output>
+                  Online checkout is unavailable because tax could not be
+                  calculated for this delivery city. Contact ArkBins for help.
+                </output>
+              </div>
+            )}
 
             {errorCount > 0 && (
               <div className="wizard-error-banner" role="alert">
@@ -1067,7 +1076,9 @@ export const BookingWizard = ({
                   totalDollies,
                   totalDonationBins
                 )}
-                dueLabel={`Due today ${due}`}
+                dueLabel={
+                  taxKnown ? `Due today ${due}` : `${due} before Arkansas tax`
+                }
                 pickupDate={pickupDate}
                 deposit={REFUNDABLE_DEPOSIT}
                 errors={errors}
@@ -1115,7 +1126,7 @@ export const BookingWizard = ({
                 <button
                   key="wizard-submit-payment-btn"
                   type="submit"
-                  disabled={busy}
+                  disabled={busy || !taxKnown}
                   className="btn btn-primary btn-lg"
                 >
                   Continue to checkout →
@@ -1166,9 +1177,7 @@ export const BookingWizard = ({
 
           <div className="summary-line">
             <span>Arkansas tax</span>
-            <strong>
-              {taxKnown ? formatCurrency(tax) : "At confirmation"}
-            </strong>
+            <strong>{taxKnown ? formatCurrency(tax) : "Not calculated"}</strong>
           </div>
 
           {REFUNDABLE_DEPOSIT > 0 && (
@@ -1179,13 +1188,15 @@ export const BookingWizard = ({
           )}
 
           <div className="summary-total">
-            <span>Due today</span>
+            <span>{taxKnown ? "Due today" : "Before tax"}</span>
             <strong>{due}</strong>
           </div>
 
-          <p className="summary-stripe-note">
-            Estimated total. Confirm the final amount at checkout.
-          </p>
+          {taxKnown && (
+            <p className="summary-stripe-note">
+              Estimated total. Confirm the final amount at checkout.
+            </p>
+          )}
 
           {step < 5 && (
             <div className="summary-schedule">
@@ -1258,7 +1269,7 @@ export const BookingWizard = ({
               <div className="summary-line">
                 <span>Arkansas tax</span>
                 <strong>
-                  {taxKnown ? formatCurrency(tax) : "At confirmation"}
+                  {taxKnown ? formatCurrency(tax) : "Not calculated"}
                 </strong>
               </div>
               {REFUNDABLE_DEPOSIT > 0 && (
@@ -1289,7 +1300,8 @@ export const BookingWizard = ({
                 {totalBins} bins · {values.weeks} wks
               </span>
               <strong>
-                {due} {mobileSummaryOpen ? "▾" : "▴"}
+                {due}
+                {!taxKnown && " before tax"} {mobileSummaryOpen ? "▾" : "▴"}
               </strong>
             </button>
             {step < 5 ? (
@@ -1305,7 +1317,7 @@ export const BookingWizard = ({
               <button
                 key="dock-pay-btn"
                 type="submit"
-                disabled={busy}
+                disabled={busy || !taxKnown}
                 className="btn btn-primary"
               >
                 Continue to checkout →

@@ -83,13 +83,13 @@ const totesFree = async (start: string, weeks = 1) => {
 
 beforeAll(async () => {
   worker = await startWorker();
-});
+}, 30_000);
 beforeEach(async () => {
   await worker.reset();
 });
 afterAll(async () => {
-  await worker.dispose();
-});
+  await worker?.dispose();
+}, 30_000);
 
 describe("orders", () => {
   test("rejects calls without a user", async () => {
