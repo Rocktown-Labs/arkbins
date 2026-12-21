@@ -545,7 +545,6 @@ export const Booking = () => {
     quoted.weeks === weeks
       ? quoted
       : undefined;
-  const [free, setFree] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [turnstileToken, setTurnstileToken] = useState("");
@@ -564,27 +563,23 @@ export const Booking = () => {
     let active = true;
 
     if (date) {
-      Promise.all([
-        api.quote.$post({ json: { kit, weeks, city } }),
-        api.availability.$get({ query: { start: date, weeks: String(weeks) } }),
-      ])
-        .then(async ([q, a]) => {
-          if (q.status !== 200 || a.status !== 200) {
+      api.quote
+        .$post({ json: { kit, weeks, city } })
+        .then(async (q) => {
+          if (q.status !== 200) {
             throw new Error("Request failed");
           }
           const quote = await q.json();
-          const stock = await a.json();
           if (active) {
             setError("");
             setQuoted(quote);
             setQuotedDate(date);
-            setFree(stock.availableTotes);
           }
           return null;
         })
         .catch(() => {
           if (active) {
-            setError("Couldn’t check availability. Try another date.");
+            setError("Couldn’t check the price. Try again.");
           }
         });
     }
@@ -594,7 +589,7 @@ export const Booking = () => {
   }, [kit, weeks, city, date]);
   const submit = async (e: FormEvent<HTMLFormElement>) => {
     e.preventDefault();
-    if (busy || !price || price.totes > free || !windowValue) {
+    if (busy || !price || !windowValue) {
       return;
     }
     setBusy(true);
@@ -735,7 +730,6 @@ export const Booking = () => {
           )}
           {price && (
             <div className="book-price-breakdown">
-              <p>{free} totes available</p>
               <p>Kit subtotal · {money(price.subtotalCents)}</p>
               <p>
                 Tax ·{" "}
@@ -749,9 +743,6 @@ export const Booking = () => {
                   ? `${money(price.subtotalCents)} + tax`
                   : money(price.totalCents)}
               </p>
-              {price.totes > free && (
-                <p>Choose a smaller kit or different dates.</p>
-              )}
             </div>
           )}
           <label>
@@ -792,10 +783,7 @@ export const Booking = () => {
             resetKey={turnstileReset}
             onToken={onTurnstileToken}
           />
-          <button
-            type="submit"
-            disabled={busy || !price || price.totes > free || !windowValue}
-          >
+          <button type="submit" disabled={busy || !price || !windowValue}>
             Continue to payment
           </button>
         </form>

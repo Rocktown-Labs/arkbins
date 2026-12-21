@@ -6,8 +6,7 @@ import { z } from "zod";
 import type { AuthInstance } from "./auth";
 import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
-import { capacitySql, isUniqueViolation } from "./order-ops";
-import type { Capacity } from "./order-ops";
+import { isUniqueViolation } from "./order-ops";
 import type { PricedWeeks, windows } from "./order-policy";
 import {
   bookingTimeError,
@@ -104,21 +103,8 @@ const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 const expiresAtFromNow = () =>
   new Date(Date.now() + PENDING_TTL_MINUTES * 60_000).toISOString();
 
-const capacity = (db: D1Database, start: string, days: number) =>
-  db.prepare(capacitySql).bind(start, days).first<Capacity>();
-
-const shortage = (
-  free: Capacity | null,
-  need: { totes: number; dollies: number }
-) => {
-  if ((free?.freeTotes ?? 0) < need.totes) {
-    return "Insufficient totes";
-  }
-  if ((free?.freeDollies ?? 0) < need.dollies) {
-    return "Insufficient dollies";
-  }
-  return "Insufficient donation totes";
-};
+const chargeCents = (quoted: ReturnType<typeof quote>) =>
+  quoted.totalCents ?? quoted.subtotalCents;
 
 // Once a Stripe session exists, only a confirmed terminal event can release its hold.
 const expireStalePendingOrders = (db: D1Database) =>
@@ -145,8 +131,7 @@ const bookedDuplicate = (
 const bookingConflict = async (
   db: D1Database,
   email: string,
-  input: CheckoutInput,
-  quoted: ReturnType<typeof quote>
+  input: CheckoutInput
 ) => {
   const duplicate = await db
     .prepare(
@@ -162,26 +147,6 @@ const bookingConflict = async (
         error: `You already have a booking for this address starting ${input.startDate}.`,
         code: "duplicate_booking",
         orderId: duplicate,
-      },
-    };
-  }
-  const free = await capacity(db, input.startDate, input.days);
-  const donationShort =
-    free?.freeDonationTotes !== null &&
-    free?.freeDonationTotes !== undefined &&
-    free.freeDonationTotes < quoted.donationTotes;
-  if (
-    (free?.freeTotes ?? 0) < quoted.totes ||
-    (free?.freeDollies ?? 0) < quoted.dollies ||
-    donationShort
-  ) {
-    return {
-      ok: false as const,
-      status: 409 as const,
-      body: {
-        error: shortage(free, quoted),
-        availableTotes: Math.max(free?.freeTotes ?? 0, 0),
-        availableDollies: Math.max(free?.freeDollies ?? 0, 0),
       },
     };
   }
@@ -365,10 +330,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
  total_cents,amount_cents,status,idempotency_key,expires_at,simulated)
  SELECT ?4,?3,?5,?6,?7,?8,?9,?10,?1,date(?1,'+'||?2||' days'),
  ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'pending',?21,?22,?23
- FROM (${capacitySql}) cap
- WHERE ?7<=cap.freeTotes AND ?8<=cap.freeDollies
- AND (cap.freeDonationTotes IS NULL OR ?9<=cap.freeDonationTotes)
- AND NOT EXISTS (${pendingDuplicate("?3", "?12")})
+ WHERE NOT EXISTS (${pendingDuplicate("?3", "?12")})
  AND NOT EXISTS (${bookedDuplicate("?3", "?12")})
  ON CONFLICT(idempotency_key) DO NOTHING`
     )
@@ -410,7 +372,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
 
   if (!reserved.meta.changes) {
     return (
-      (await bookingConflict(options.db, email, options.input, quoted)) ?? {
+      (await bookingConflict(options.db, email, options.input)) ?? {
         ok: false as const,
         status: 409 as const,
         body: { error: "Checkout could not be reserved. Please retry." },

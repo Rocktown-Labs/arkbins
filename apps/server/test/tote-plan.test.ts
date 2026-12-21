@@ -9,7 +9,6 @@ import {
   test,
 } from "bun:test";
 
-import { today } from "../src/order-policy";
 import type { Order } from "../src/orders";
 import { admin, customer, future, startWorker } from "./harness";
 
@@ -106,18 +105,15 @@ afterAll(async () => {
 });
 
 describe("planned tote supply", () => {
-  test("planned totes cover a shortage, and only up to the plan", async () => {
-    // 80 + 20 = 100 physical totes; a ten-tote kit on top needs ten planned totes.
+  test("planned totes cover a shortage, and bookings past the plan are accepted", async () => {
+    // 80 + 20 = 100 physical totes; ten-tote kits on top need planned totes.
     expect(await bookStatus(alex, { kit: "4br" })).toBe(201);
     expect(await bookStatus(sam, { kit: "2br" })).toBe(201);
-    const short = await book(customer("u-3"), { kit: "1br" });
-    expect(short.status).toBe(409);
-    expect(short.body).toMatchObject({ error: "Insufficient totes" });
 
     const plan = await setPlan(10);
     expect(plan.status).toBe(200);
     expect(await bookStatus(customer("u-4"), { kit: "1br" })).toBe(201);
-    expect(await bookStatus(customer("u-5"), { kit: "1br" })).toBe(409);
+    expect(await bookStatus(customer("u-5"), { kit: "1br" })).toBe(201);
     expect(await freeTotes(future(3))).toBe(0);
   });
 
@@ -137,21 +133,19 @@ describe("planned tote supply", () => {
     });
   });
 
-  test("parallel bookings never exceed physical plus planned totes", async () => {
+  test("parallel bookings are all accepted, and the ledger shows the uncovered shortfall", async () => {
     await setPlan(30);
-    // Dollies are physical only: lift them so the tote ceiling is what's tested.
-    await call(admin, "PATCH", "/api/admin/inventory/dolly", { total: 50 });
-    // 100 physical + 30 planned = 130 totes; ten-tote kits fit exactly 13 times.
+    // 100 physical + 30 planned = 130 totes; twenty ten-tote kits need 200.
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) => book(customer(`u-par-${i}`)))
     );
-    expect(results.filter((r) => r.status === 201)).toHaveLength(13);
-    expect(results.filter((r) => r.status === 409)).toHaveLength(7);
+    expect(results.filter((r) => r.status === 201)).toHaveLength(20);
     expect(await freeTotes(future(3))).toBe(0);
     expect(await ledger()).toMatchObject({
-      peak: 130,
-      shortfall: 30,
-      uncovered: 0,
+      peak: 200,
+      shortfall: 100,
+      coveredByPlanned: 30,
+      uncovered: 70,
     });
   });
 
@@ -201,11 +195,17 @@ describe("planned tote supply", () => {
   });
 
   test("returned totes free capacity again, with no planned supply", async () => {
-    const startDate = future(3);
-    const order = await bookOrder(alex, { kit: "4br", startDate });
+    // Book tomorrow (same-day windows close by the Arkansas clock), then move the start to
+    // yesterday in the test DB so the order can be delivered, as the late-pickup tests do.
+    const day = future(1);
+    const order = await bookOrder(alex, { kit: "4br", startDate: day });
     expect(order.status).toBe("booked");
-    expect(await bookStatus(sam, { kit: "2br", startDate })).toBe(201);
-    expect(await freeTotes(startDate)).toBe(0);
+    await worker.db
+      .prepare("UPDATE rental_orders SET start_date=?2 WHERE id=?1")
+      .bind(order.id, future(-1))
+      .run();
+    expect(await bookStatus(sam, { kit: "2br", startDate: day })).toBe(201);
+    expect(await freeTotes(day)).toBe(0);
 
     // Simulate the delivery date arriving without relying on the same-day booking window.
     await worker.db
@@ -216,10 +216,10 @@ describe("planned tote supply", () => {
     expect(booked.status).toBe(200);
     const back = await advance(order.id, "delivered", { returnedTotes: 80 });
     expect(back.status).toBe(200);
-    expect(await freeTotes(startDate)).toBe(80);
+    expect(await freeTotes(day)).toBe(80);
     const reuse = await bookStatus(customer("u-back"), {
       kit: "4br",
-      startDate,
+      startDate: day,
     });
     expect(reuse).toBe(201);
   });
@@ -232,9 +232,7 @@ describe("planned tote supply", () => {
     expect(dolly.status).toBe(200);
     expect(await bookStatus(alex, { kit: "1br" })).toBe(201);
     expect(await bookStatus(sam, { kit: "1br" })).toBe(201);
-    const third = await book(customer("u-3"), { kit: "1br" });
-    expect(third.status).toBe(409);
-    expect(third.body).toMatchObject({ error: "Insufficient dollies" });
+    expect(await bookStatus(customer("u-3"), { kit: "1br" })).toBe(201);
   });
 
   test("plan and receipts are admin-only and validated", async () => {

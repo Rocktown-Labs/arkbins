@@ -168,20 +168,6 @@ const readKey = (header: string | undefined) => {
   return parsed.success ? parsed.data : null;
 };
 
-// Names the first resource that ran out, in the order the booking statement checks them.
-const shortage = (
-  free: Capacity | null,
-  need: { totes: number; dollies: number }
-) => {
-  if ((free?.freeTotes ?? 0) < need.totes) {
-    return "Insufficient totes";
-  }
-  if ((free?.freeDollies ?? 0) < need.dollies) {
-    return "Insufficient dollies";
-  }
-  return "Insufficient donation totes";
-};
-
 // One active booking per customer, start date and delivery address. A reload or a second tab
 // sends a new Idempotency-Key, so the key alone can't catch it. Arguments are SQL placeholders.
 const duplicateWhere = (start: string, userId: string, address: string) =>
@@ -214,7 +200,7 @@ const keyed = async <T>(options: {
     if (row) {
       return { kind: "created", row } as const;
     }
-    // A racing duplicate may have taken the last units, so the capacity WHERE dropped this row
+    // A racing request for the same slot may have won, so the duplicate WHERE dropped this row
     // before the unique index could fire. Read the winner before calling it a rejection.
     const winner = await options.find();
     return winner ? settle(winner) : ({ kind: "rejected" } as const);
@@ -657,16 +643,14 @@ export const orders = new Hono<OrdersEnv>()
                 .bind(user.id, key)
                 .first<Keyed<Order>>(),
             hash,
-            // Capacity check and insert are one statement, so two bookings cannot both take the last units.
+            // Duplicate check and insert are one statement, so two bookings for the same slot cannot both land.
             create: () =>
               c.env.DB.prepare(
                 `INSERT INTO rental_orders(start_date,end_date,id,user_id,email,kit,weeks,totes,dollies,city,delivery_window,
  delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents,
  idempotency_key,request_hash,updated_by,request_id)
  SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?4,?22
- FROM (${capacitySql}) cap WHERE ?8<=cap.freeTotes AND ?9<=cap.freeDollies
- AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=1)
- AND NOT EXISTS (SELECT 1 FROM rental_orders d WHERE ${duplicateWhere("?1", "?4", "?12")}) RETURNING ${columns}`
+ WHERE NOT EXISTS (SELECT 1 FROM rental_orders d WHERE ${duplicateWhere("?1", "?4", "?12")}) RETURNING ${columns}`
               )
                 .bind(
                   b.startDate,
@@ -761,24 +745,14 @@ export const orders = new Hono<OrdersEnv>()
               409
             );
           }
-          const free = await withRetry(() =>
-            capacity(c.env.DB, b.startDate, b.days)
-          );
           logEvent("order.rejected", requestId, {
-            reason: "capacity",
+            reason: "not_reserved",
             kit: b.kit,
             weeks: b.weeks,
-            days: b.days,
-            freeTotes: free?.freeTotes,
-            freeDollies: free?.freeDollies,
             ...timing,
           });
           return c.json(
-            {
-              error: shortage(free, q),
-              availableTotes: Math.max(free?.freeTotes ?? 0, 0),
-              availableDollies: Math.max(free?.freeDollies ?? 0, 0),
-            },
+            { error: "Couldn't reserve this booking. Please try again." },
             409
           );
         }
