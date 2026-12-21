@@ -201,19 +201,25 @@ describe("planned tote supply", () => {
   });
 
   test("returned totes free capacity again, with no planned supply", async () => {
-    const order = await bookOrder(alex, { kit: "4br", startDate: today() });
+    const startDate = future(3);
+    const order = await bookOrder(alex, { kit: "4br", startDate });
     expect(order.status).toBe("booked");
-    expect(await bookStatus(sam, { kit: "2br", startDate: today() })).toBe(201);
-    expect(await freeTotes(today())).toBe(0);
+    expect(await bookStatus(sam, { kit: "2br", startDate })).toBe(201);
+    expect(await freeTotes(startDate)).toBe(0);
 
+    // Simulate the delivery date arriving without relying on the same-day booking window.
+    await worker.db
+      .prepare("UPDATE rental_orders SET start_date=? WHERE id=?")
+      .bind(today(), order.id)
+      .run();
     const booked = await advance(order.id, "booked");
     expect(booked.status).toBe(200);
     const back = await advance(order.id, "delivered", { returnedTotes: 80 });
     expect(back.status).toBe(200);
-    expect(await freeTotes(today())).toBe(80);
+    expect(await freeTotes(startDate)).toBe(80);
     const reuse = await bookStatus(customer("u-back"), {
       kit: "4br",
-      startDate: today(),
+      startDate,
     });
     expect(reuse).toBe(201);
   });

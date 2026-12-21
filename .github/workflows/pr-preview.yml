@@ -39,7 +39,8 @@ jobs:
           bun test test/orders.test.ts
           bun test test/checkout.test.ts
           bun test test/turnstile.test.ts
-          bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts
+          bun test test/tote-plan.test.ts
+          bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts test/booking-time.test.ts
           bun run build
       - name: Preview stage tests
         working-directory: packages/infra
