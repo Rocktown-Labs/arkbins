@@ -234,7 +234,7 @@ export const CustomerShell = ({
           <div className="customer-foot-stack">
             <div className="admin-user-chip">
               <span className="admin-avatar">{initials(name)}</span>
-              <div style={{ minWidth: 0 }}>
+              <div className="min-w-0">
                 <strong className="truncate-line">{name}</strong>
                 <span className="truncate-line">{email}</span>
               </div>

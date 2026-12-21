@@ -23,7 +23,7 @@ export const splitMoves = (orders: readonly Order[]) => ({
 });
 
 const paidText = (o: Order) => {
-  if (o.totalCents === null) {
+  if (o.totalCents === null || o.status === "cancelled") {
     return "—";
   }
   return o.payment === "paid" ? formatCents(o.totalCents) : "Due";
@@ -100,7 +100,7 @@ const PastMoveRow = ({ order: o }: { order: Order }) => {
         </div>
         <span className="past-move-meta">
           {formatOrderDate(o.startDate)} – {formatOrderDate(o.endDate)} ·{" "}
-          {o.totes} totes · {paidText(o)}
+          {pieceSummary(o)} · {paidText(o)}
         </span>
       </div>
       <div className="past-move-right">
@@ -161,8 +161,10 @@ const StatCards = ({
   today: string;
 }) => {
   const { active, past } = splitMoves(orders);
-  const [next] = active;
-  const milestone = next ? nextMilestone(next, today) : null;
+  // The soonest delivery or pickup across every active rental.
+  const [milestone] = active
+    .map((o) => nextMilestone(o, today))
+    .toSorted((a, b) => a.date.localeCompare(b.date));
   const totes = active.reduce((sum, o) => sum + o.totes, 0);
   return (
     <section className="customer-stat-grid" aria-label="Move summary">
@@ -216,9 +218,9 @@ export const CustomerOverview = ({
         <h1>Welcome back, {name.split(/\s+/u)[0] || "there"}</h1>
       </div>
     </div>
-    <StatCards orders={orders} today={today} />
+    {ready && <StatCards orders={orders} today={today} />}
     {!ready && <p className="table-sub">Loading your rentals…</p>}
-    {ready && orders.length === 0 && <NoMoves />}
-    {ready && <MoveLists orders={orders} />}
+    {ready &&
+      (orders.length === 0 ? <NoMoves /> : <MoveLists orders={orders} />)}
   </>
 );

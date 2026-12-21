@@ -199,19 +199,19 @@ export const AdminShell = ({
 
         <div className="admin-nav-group">
           <span className="admin-nav-label">Shortcuts</span>
-          <a href="/" className="admin-nav-item">
+          <Link to="/" className="admin-nav-item">
             <span>← Public Website</span>
-          </a>
-          <a href="/book" className="admin-nav-item">
+          </Link>
+          <Link to="/book" className="admin-nav-item">
             <span>New Booking</span>
-          </a>
+          </Link>
         </div>
 
         <div className="admin-sidebar-foot">
           <div className="customer-foot-stack">
             <div className="admin-user-chip">
               <span className="admin-avatar">{initials(name)}</span>
-              <div style={{ minWidth: 0 }}>
+              <div className="min-w-0">
                 <strong className="truncate-line">{name}</strong>
                 <span className="truncate-line">Admin · {email}</span>
               </div>

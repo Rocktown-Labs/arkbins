@@ -116,7 +116,7 @@ const KpiGrid = ({
       <strong>{capacity ? capacity.freeTotes : "—"}</strong>
       <small>
         {capacity
-          ? `+${capacity.freeDonationTotes ?? 0} donation · +${capacity.freeDollies} dollies`
+          ? `${capacity.freeDonationTotes === null ? "untracked" : `+${capacity.freeDonationTotes}`} donation · +${capacity.freeDollies} dollies`
           : "Free today"}
       </small>
     </div>
@@ -189,7 +189,7 @@ const DispatchTable = ({
     <table className="admin-table">
       <thead>
         <tr>
-          <th style={{ width: 108 }}>Order</th>
+          <th className="admin-col-order">Order</th>
           <th>Customer &amp; Stop</th>
           <th>Pieces</th>
           <th>Window</th>
@@ -232,7 +232,7 @@ const DispatchTable = ({
               <div className="table-sub">
                 {o.status === "booked"
                   ? windowText(o.deliveryWindow)
-                  : `Pickup ${formatOrderDate(o.endDate)}`}
+                  : "Pickup"}
               </div>
             </td>
             <td>
@@ -267,7 +267,7 @@ const DispatchCards = ({
             >
               {shortRef(o.id)}
             </Link>
-            <strong style={{ marginLeft: 8 }}>{kitName(o.kit)}</strong>
+            <strong className="admin-kit-inline">{kitName(o.kit)}</strong>
           </div>
           <StatusCell order={o} today={today} />
         </div>

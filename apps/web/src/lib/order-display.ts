@@ -1,3 +1,4 @@
+import type { Order } from "../../../server/src/orders";
 import { PACKAGE_TO_KIT } from "./booking-kit";
 import type { KitId } from "./booking-kit";
 // Display helpers that let the restored admin and customer panels show live
@@ -5,11 +6,8 @@ import type { KitId } from "./booking-kit";
 import { MOVE_PACKAGES } from "./bundles";
 import type { PackageKey } from "./bundles";
 
-export type LiveOrderStatus =
-  | "booked"
-  | "delivered"
-  | "picked_up"
-  | "cancelled";
+// Derived from the server type so a new or renamed status fails to compile here.
+export type LiveOrderStatus = Order["status"];
 
 interface StatusMeta {
   label: string;

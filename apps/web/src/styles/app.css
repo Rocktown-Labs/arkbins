@@ -11033,44 +11033,48 @@ fieldset.ledger-filters {
   min-width: 0;
 }
 .ops-filter-bar .rapid-scan-form {
-  flex: 1 1 20rem;
+  flex: 1 1 auto;
 }
+/* Only unclassed live markup gets these defaults; :where() keeps them at zero
+   specificity so component styles (move setup, tote ledger) always win. */
 .panel-live {
   overflow-wrap: anywhere;
   line-height: 1.5;
 }
-.panel-live article {
+:where(.panel-live) :where(article:not([class])) {
   display: grid;
   gap: 0.6rem;
   min-width: 0;
 }
-.panel-live article h2 {
+:where(.panel-live) :where(article:not([class]) h2:not([class])) {
   margin: 0;
   font-size: 1.05rem;
   text-transform: capitalize;
 }
-.panel-live article p {
+:where(.panel-live) :where(article:not([class]) p:not([class])) {
   margin: 0;
 }
-.panel-live form,
-.panel-live fieldset {
+:where(.panel-live) :where(form:not([class]), fieldset:not([class])) {
   display: grid;
   gap: 0.75rem;
   min-width: 0;
 }
-.panel-live fieldset {
+:where(.panel-live) :where(fieldset:not([class])) {
   border: 1px solid var(--border, #d9d3c8);
   border-radius: 0.9rem;
   padding: 0.9rem;
 }
-.panel-live label {
+:where(.panel-live) :where(form:not([class]) label:not([class])) {
   display: grid;
   gap: 0.35rem;
   font-weight: 600;
 }
-.panel-live input,
-.panel-live select,
-.panel-live textarea {
+:where(.panel-live)
+  :where(
+    input:not([class]):not([type="checkbox"]):not([type="radio"]),
+    select:not([class]),
+    textarea:not([class])
+  ) {
   width: 100%;
   min-height: 44px;
   padding: 0.55rem 0.7rem;
@@ -11080,7 +11084,7 @@ fieldset.ledger-filters {
   background: #fff;
   color: #103f36;
 }
-.panel-live button:not(.btn):not(.member-chip) {
+:where(.panel-live) :where(button:not([class])) {
   justify-self: start;
   background: #103f36;
   color: #fff;
@@ -11092,11 +11096,11 @@ fieldset.ledger-filters {
   cursor: pointer;
   border: 1px solid #103f36;
 }
-.panel-live button:disabled {
+:where(.panel-live) :where(button:not([class]):disabled) {
   opacity: 0.5;
   cursor: not-allowed;
 }
-.panel-live [role="alert"],
+:where(.panel-live) :where([role="alert"]:not([class])),
 .panel-live-alert {
   background: #ffe0cc;
   color: #702500;
@@ -11106,4 +11110,18 @@ fieldset.ledger-filters {
 .panel-live .order-dispatch-card {
   display: grid;
   gap: 0.9rem;
+}
+.admin-col-order {
+  width: 108px;
+}
+.admin-kit-inline {
+  margin-left: 8px;
+}
+.min-w-0 {
+  min-width: 0;
+}
+@media (max-width: 860px) {
+  .ops-shell .admin-sidebar.open {
+    display: flex;
+  }
 }

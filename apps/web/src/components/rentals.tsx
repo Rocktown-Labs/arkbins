@@ -1592,54 +1592,42 @@ const emptyText = (feed: OrderFeed) =>
     ? "No orders match these filters."
     : "No orders yet.";
 
-const OrderList = ({
-  feed,
-  profile,
-}: {
-  feed: OrderFeed;
-  profile: Profile;
-}) => {
-  const admin = profile.role === "admin";
-  return (
-    <div className="panel-live admin-orders-list">
-      {!feed.ready && !feed.error && (
-        <p className="table-sub">Loading orders…</p>
-      )}
-      {feed.ready && !feed.orders.length && (
-        <p className="table-sub">{emptyText(feed)}</p>
-      )}
-      {feed.ready &&
-        feed.orders.map((o) => (
-          <div className="admin-panel order-dispatch-card" key={o.id}>
-            <OrderCard
-              admin={admin}
-              busy={feed.busy}
-              cancel={feed.cancel}
-              change={feed.change}
-              issues={feed.issues}
-              order={o}
-              setCancel={feed.setCancel}
-            />
-            {!admin &&
-              profile.id === o.userId &&
-              (o.status === "booked" || o.status === "delivered") && (
-                <MovePanel order={o} name={profile.name} />
-              )}
-          </div>
-        ))}
-      {feed.ready && feed.hasMore && (
-        <button
-          className="btn btn-outline-clean"
-          disabled={feed.busy}
-          type="button"
-          onClick={feed.handleLoadMore}
-        >
-          Load more orders
-        </button>
-      )}
-    </div>
-  );
-};
+const OrderPager = ({ feed }: { feed: OrderFeed }) =>
+  feed.ready && feed.hasMore ? (
+    <button
+      className="btn btn-outline-clean"
+      disabled={feed.busy}
+      type="button"
+      onClick={feed.handleLoadMore}
+    >
+      Load more orders
+    </button>
+  ) : null;
+
+// Admin orders tab: live order cards with dispatch actions.
+const OrderList = ({ feed }: { feed: OrderFeed }) => (
+  <div className="panel-live admin-orders-list">
+    {!feed.ready && !feed.error && <p className="table-sub">Loading orders…</p>}
+    {feed.ready && !feed.orders.length && (
+      <p className="table-sub">{emptyText(feed)}</p>
+    )}
+    {feed.ready &&
+      feed.orders.map((o) => (
+        <div className="admin-panel order-dispatch-card" key={o.id}>
+          <OrderCard
+            admin
+            busy={feed.busy}
+            cancel={feed.cancel}
+            change={feed.change}
+            issues={feed.issues}
+            order={o}
+            setCancel={feed.setCancel}
+          />
+        </div>
+      ))}
+    <OrderPager feed={feed} />
+  </div>
+);
 
 const signOut = async (onError: (text: string) => void) => {
   try {
@@ -1663,7 +1651,12 @@ const PanelError = ({ text }: { text: string }) =>
 
 // ---------- Admin panel ----------
 
-const ADMIN_TABS = new Set<string>(["overview", "orders", "inventory"]);
+const ADMIN_TABS = new Set<string>([
+  "overview",
+  "orders",
+  "issues",
+  "inventory",
+]);
 const adminTabFrom = (path: string, tab: unknown): AdminTab => {
   if (path === "/admin/issues") {
     return "issues";
@@ -1688,21 +1681,27 @@ const orderIdFromPath = (path: string) => {
 type Health = InferResponseType<typeof api.admin.health.$get, 200>;
 type Inventory = InferResponseType<typeof api.admin.inventory.$get, 200>;
 
-// Overview data: the next stops plus capacity and health checks.
-const useAdminOverview = (enabled: boolean) => {
+const OVERVIEW_ERROR =
+  "Couldn’t load today’s operations. Refresh to try again.";
+
+// Overview data: the next stops plus capacity and health checks. Loaded on
+// every admin tab so the sidebar badges stay accurate.
+const useAdminOverview = () => {
   const [stops, setStops] = useState<Order[]>([]);
   const [ready, setReady] = useState(false);
+  const [error, setError] = useState("");
   const [health, setHealth] = useState<Health>();
   const [inventory, setInventory] = useState<Inventory>();
   useEffect(() => {
-    if (!enabled) {
-      return;
-    }
     let active = true;
+    const fail = () => active && setError(OVERVIEW_ERROR);
     const page = (status: Order["status"]) =>
-      api.orders
-        .$get({ query: { limit: "100", status } })
-        .then((r) => (r.status === 200 ? r.json() : []));
+      api.orders.$get({ query: { limit: "100", status } }).then((r) => {
+        if (r.status !== 200) {
+          throw new Error("Request failed");
+        }
+        return r.json();
+      });
     Promise.all([page("booked"), page("delivered")])
       .then(([booked, delivered]) => {
         if (active) {
@@ -1711,48 +1710,50 @@ const useAdminOverview = (enabled: boolean) => {
         }
         return null;
       })
-      .catch(() => active && setReady(true));
+      .catch(fail);
     api.admin.health
       .$get()
-      .then(
-        async (r) => r.status === 200 && active && setHealth(await r.json())
-      )
-      .catch(() => null);
+      .then(async (r) => {
+        if (r.status !== 200) {
+          return fail();
+        }
+        const body = await r.json();
+        return active && setHealth(body);
+      })
+      .catch(fail);
     api.admin.inventory
       .$get()
-      .then(
-        async (r) => r.status === 200 && active && setInventory(await r.json())
-      )
-      .catch(() => null);
+      .then(async (r) => {
+        if (r.status !== 200) {
+          return fail();
+        }
+        const body = await r.json();
+        return active && setInventory(body);
+      })
+      .catch(fail);
     return () => {
       active = false;
     };
-  }, [enabled]);
-  return { stops, ready, health, inventory };
+  }, []);
+  return { stops, ready, error, health, inventory };
 };
 
 // Keyed by the URL search so a dispatch link (?q=) starts a fresh filtered feed.
-const AdminOrders = ({
-  initialSearch,
-  profile,
-}: {
-  initialSearch: string;
-  profile: Profile;
-}) => {
+const AdminOrders = ({ initialSearch }: { initialSearch: string }) => {
   const feed = useOrderFeed(initialSearch);
   return (
     <div className="admin-stack">
       <div className="admin-page-head">
         <h1>Orders &amp; Dispatch</h1>
         <div className="admin-head-actions">
-          <a href="/book" className="btn btn-primary btn-sm">
+          <Link to="/book" className="btn btn-primary btn-sm">
             + New Booking
-          </a>
+          </Link>
         </div>
       </div>
       <PanelError text={feed.error} />
       <OrderFilterBar admin feed={feed} />
-      <OrderList feed={feed} profile={profile} />
+      <OrderList feed={feed} />
     </div>
   );
 };
@@ -1765,7 +1766,7 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
   const initialSearch =
     orderIdFromPath(path) ||
     (typeof search.q === "string" ? search.q.trim() : "");
-  const overview = useAdminOverview(tab === "overview");
+  const overview = useAdminOverview();
   const [error, setError] = useState("");
   return (
     <AdminShell
@@ -1777,6 +1778,7 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
       onSignOut={() => signOut(setError)}
     >
       <PanelError text={error} />
+      {tab === "overview" && <PanelError text={overview.error} />}
       {tab === "overview" && (
         <AdminOverview
           orders={overview.stops}
@@ -1791,11 +1793,7 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
         />
       )}
       {tab === "orders" && (
-        <AdminOrders
-          key={initialSearch}
-          initialSearch={initialSearch}
-          profile={profile}
-        />
+        <AdminOrders key={initialSearch} initialSearch={initialSearch} />
       )}
       {tab === "issues" && (
         <div className="admin-stack panel-live">
@@ -1867,7 +1865,9 @@ const RentalDetail = ({
   orderId: string;
   profile: Profile;
 }) => {
-  const order = feed.orders.find((o) => o.id === orderId);
+  const listed = feed.orders.find((o) => o.id === orderId);
+  const fetched = useOrder(listed || !feed.ready ? "" : orderId);
+  const order = listed ?? fetched.order;
   return (
     <div className="admin-stack">
       <div className="rental-workspace-head">
@@ -1891,7 +1891,11 @@ const RentalDetail = ({
           )}
         </div>
       </div>
-      {feed.ready && !order && <p className="table-sub">Rental not found.</p>}
+      {feed.ready && !order && (
+        <p className="table-sub">
+          {fetched.done ? "Rental not found." : "Loading rental…"}
+        </p>
+      )}
       {order && (
         <div className="panel-live admin-orders-list">
           <div className="admin-panel order-dispatch-card">
@@ -1999,6 +2003,63 @@ const AccountTab = ({
   </div>
 );
 
+// A rental opened by link that is not in the first page of the feed.
+const useOrder = (id: string) => {
+  const [order, setOrder] = useState<Order>();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    if (!id) {
+      return;
+    }
+    let active = true;
+    api.orders[":id"]
+      .$get({ param: { id } })
+      .then(async (r) => {
+        const body = r.status === 200 ? await r.json() : undefined;
+        if (active) {
+          setOrder(body);
+          setDone(true);
+        }
+        return null;
+      })
+      .catch(() => active && setDone(true));
+    return () => {
+      active = false;
+    };
+  }, [id]);
+  return { order, done };
+};
+
+// My Rentals has its own feed so its filters never change the other tabs.
+const CustomerRentals = () => {
+  const feed = useOrderFeed("");
+  return (
+    <>
+      <div className="admin-page-head">
+        <div>
+          <h1>My Rentals</h1>
+        </div>
+        <div className="admin-head-actions">
+          <Link
+            to="/dashboard"
+            search={{ tab: "new-rental" }}
+            className="btn btn-primary btn-sm"
+          >
+            + Book a Rental
+          </Link>
+        </div>
+      </div>
+      <PanelError text={feed.error} />
+      <OrderFilterBar admin={false} feed={feed} />
+      {feed.ready && !feed.orders.length && (
+        <p className="table-sub">{emptyText(feed)}</p>
+      )}
+      <MoveLists orders={feed.orders} />
+      <OrderPager feed={feed} />
+    </>
+  );
+};
+
 const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
   const search = useRouterState({ select: (s) => s.location.search });
   const tab = customerTabFrom(search.tab);
@@ -2025,39 +2086,7 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
           ready={feed.ready}
         />
       )}
-      {tab === "rentals" && !orderId && (
-        <>
-          <div className="admin-page-head">
-            <div>
-              <h1>My Rentals</h1>
-            </div>
-            <div className="admin-head-actions">
-              <Link
-                to="/dashboard"
-                search={{ tab: "new-rental" }}
-                className="btn btn-primary btn-sm"
-              >
-                + Book a Rental
-              </Link>
-            </div>
-          </div>
-          <OrderFilterBar admin={false} feed={feed} />
-          {feed.ready && !feed.orders.length && (
-            <p className="table-sub">{emptyText(feed)}</p>
-          )}
-          <MoveLists orders={feed.orders} />
-          {feed.ready && feed.hasMore && (
-            <button
-              className="btn btn-outline-clean"
-              disabled={feed.busy}
-              type="button"
-              onClick={feed.handleLoadMore}
-            >
-              Load more orders
-            </button>
-          )}
-        </>
-      )}
+      {tab === "rentals" && !orderId && <CustomerRentals />}
       {tab === "rentals" && orderId && (
         <RentalDetail feed={feed} orderId={orderId} profile={profile} />
       )}
@@ -2161,20 +2190,7 @@ export const Rentals = () => {
         </a>
         {profile?.role === "admin" && <a href="/admin">Admin</a>}
         {profile && (
-          <button
-            type="button"
-            onClick={async () => {
-              try {
-                const result = await authClient.signOut();
-                if (result.error) {
-                  return setError("Sign out failed. Try again.");
-                }
-                location.replace("/");
-              } catch {
-                setError("Sign out failed. Try again.");
-              }
-            }}
-          >
+          <button type="button" onClick={() => signOut(setError)}>
             Sign out
           </button>
         )}

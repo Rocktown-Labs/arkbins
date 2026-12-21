@@ -187,4 +187,49 @@ describe("restored customer panel", () => {
     ).toBeTruthy();
     expect(screen.getByText("$199.99")).toBeTruthy();
   });
+
+  it("shows the soonest milestone across active rentals", () => {
+    render(
+      <CustomerOverview
+        orders={[
+          order({
+            id: "eeeeeeee-0000-4000-8000-000000000005",
+            status: "delivered",
+            startDate: "2026-12-10",
+            endDate: "2026-12-29",
+          }),
+          order({ startDate: "2026-12-22" }),
+        ]}
+        name="Qa Customer"
+        today="2026-12-21"
+        ready
+      />
+    );
+    const summary = within(
+      screen.getByRole("region", { name: "Move summary" })
+    );
+    expect(summary.getByText("Delivery")).toBeTruthy();
+    expect(summary.getByText("Tomorrow")).toBeTruthy();
+  });
+
+  it("hides stat cards until orders load and never bills a cancelled move", () => {
+    const { rerender } = render(
+      <CustomerOverview
+        orders={[]}
+        name="Qa"
+        today="2026-12-21"
+        ready={false}
+      />
+    );
+    expect(screen.queryByText("Totes Reserved")).toBeNull();
+    rerender(
+      <CustomerOverview
+        orders={[order({ status: "cancelled", payment: "unpaid" })]}
+        name="Qa"
+        today="2026-12-21"
+        ready
+      />
+    );
+    expect(screen.queryByText(/Due/u)).toBeNull();
+  });
 });
