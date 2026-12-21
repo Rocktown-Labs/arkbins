@@ -1,6 +1,4 @@
-import { stripeClient } from "@better-auth/stripe/client";
-import { magicLinkClient } from "better-auth/client/plugins";
-import { createAuthClient } from "better-auth/react";
+import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
 import { hc } from "hono/client";
 import type { InferResponseType } from "hono/client";
 import { useState, useEffect, useCallback, useRef } from "react";
@@ -8,6 +6,7 @@ import type { FormEvent } from "react";
 
 import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
+import { authClient, baseURL } from "../lib/auth-client";
 import { kitFromBookingSearch } from "../lib/booking-kit";
 import {
   formatReadableDate,
@@ -25,17 +24,20 @@ import {
 } from "../lib/move-api";
 import { createFreshOrderWorkspace } from "../lib/move-store";
 import type { OrderMoveWorkspace } from "../lib/move-store";
+import { customerStatus, isActiveOrder, kitName } from "../lib/order-display";
 import { useNow } from "../lib/use-now";
+import { AdminOverview } from "./admin-overview";
+import { AdminShell } from "./admin-shell";
+import type { AdminTab } from "./admin-shell";
+import { BookingWizard } from "./booking-wizard";
+import { CustomerOverview, MoveLists, splitMoves } from "./customer-overview";
+import { CustomerShell } from "./customer-shell";
+import type { CustomerTab } from "./customer-shell";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
 import { MoveSetupWizard } from "./move-setup-wizard";
 import { AdminToteLedger } from "./tote-ledger";
 import { TurnstileWidget } from "./turnstile-widget";
 
-const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
-export const authClient = createAuthClient({
-  baseURL,
-  plugins: [magicLinkClient(), stripeClient({ subscription: true })],
-});
 const client = hc<AppType>(baseURL, { init: { credentials: "include" } });
 const { api } = client;
 type Catalog = InferResponseType<typeof api.catalog.$get, 200>;
@@ -1290,69 +1292,6 @@ const OrderCard = ({
   );
 };
 
-const OrderSearch = ({
-  admin,
-  draft,
-  search,
-  setDraft,
-  setSearch,
-  setStatus,
-  status,
-}: {
-  admin: boolean;
-  draft: string;
-  search: string;
-  setDraft: (value: string) => void;
-  setSearch: (value: string) => void;
-  setStatus: (value: string) => void;
-  status: string;
-}) => (
-  <form
-    onSubmit={(e) => {
-      e.preventDefault();
-      setSearch(draft.trim());
-    }}
-  >
-    <label>
-      Search
-      <input
-        type="search"
-        name="q"
-        value={draft}
-        maxLength={100}
-        placeholder={admin ? "Customer email or order ID" : "Order ID"}
-        onChange={(e) => setDraft(e.target.value)}
-      />
-    </label>{" "}
-    <label>
-      Status
-      <select
-        name="status"
-        value={status}
-        onChange={(e) => setStatus(e.target.value)}
-      >
-        {ORDER_FILTERS.map(([value, text]) => (
-          <option key={value} value={value}>
-            {text}
-          </option>
-        ))}
-      </select>
-    </label>{" "}
-    <button type="submit">Search</button>
-    {(search || draft) && (
-      <button
-        type="button"
-        onClick={() => {
-          setDraft("");
-          setSearch("");
-        }}
-      >
-        Clear
-      </button>
-    )}
-  </form>
-);
-
 const MovePanel = ({ order, name }: { order: Order; name: string }) => {
   const [workspace, setWorkspace] = useState<OrderMoveWorkspace>();
   const [editing, setEditing] = useState(false);
@@ -1472,16 +1411,74 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
     </section>
   );
 };
-const Workspace = ({ profile }: { profile: Profile }) => {
-  const admin = profile.role === "admin";
-  const issuesView = admin && location.pathname === "/admin/issues";
+const OrderFilterBar = ({
+  admin,
+  feed,
+}: {
+  admin: boolean;
+  feed: OrderFeed;
+}) => (
+  <div className="ops-filter-bar">
+    <form
+      className="rapid-scan-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        feed.setSearch(feed.draft.trim());
+      }}
+    >
+      <label htmlFor="order-search" className="visually-hidden">
+        Search orders
+      </label>
+      <input
+        id="order-search"
+        className="rapid-scan-input"
+        type="search"
+        name="q"
+        value={feed.draft}
+        maxLength={100}
+        placeholder={admin ? "Customer email or order ID" : "Order ID"}
+        onChange={(e) => feed.setDraft(e.target.value)}
+      />
+      <button type="submit" className="btn btn-primary btn-sm">
+        Search
+      </button>
+      {(feed.search || feed.draft) && (
+        <button
+          type="button"
+          className="btn btn-outline-clean btn-sm"
+          onClick={() => {
+            feed.setDraft("");
+            feed.setSearch("");
+          }}
+        >
+          Clear
+        </button>
+      )}
+    </form>
+    <fieldset className="ledger-filters">
+      <legend className="visually-hidden">Filter by status</legend>
+      {ORDER_FILTERS.map(([value, text]) => (
+        <button
+          key={value}
+          type="button"
+          aria-pressed={feed.status === value}
+          className={`member-chip sm${feed.status === value ? " active" : ""}`}
+          onClick={() => feed.setStatus(value)}
+        >
+          {text}
+        </button>
+      ))}
+    </fieldset>
+  </div>
+);
+
+// One page of orders plus the open issues they carry, shared by both panels.
+const useOrderFeed = (initialSearch: string) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [issues, setIssues] = useState<Issue[]>([]);
   const [status, setStatus] = useState("");
-  const [search, setSearch] = useState(
-    () => new URLSearchParams(location.search).get("q")?.trim() ?? ""
-  );
-  const [draft, setDraft] = useState(search);
+  const [search, setSearch] = useState(initialSearch);
+  const [draft, setDraft] = useState(initialSearch);
   const [hasMore, setHasMore] = useState(false);
   const [cancel, setCancel] = useState("");
   const [version, setVersion] = useState(0);
@@ -1489,9 +1486,6 @@ const Workspace = ({ profile }: { profile: Profile }) => {
   const [busy, setBusy] = useState(false);
   const [ready, setReady] = useState(false);
   useEffect(() => {
-    if (issuesView) {
-      return;
-    }
     let active = true;
     Promise.all([
       api.orders.$get(
@@ -1528,7 +1522,7 @@ const Workspace = ({ profile }: { profile: Profile }) => {
     return () => {
       active = false;
     };
-  }, [version, status, search, issuesView]);
+  }, [version, status, search]);
   const change = async (send: () => Promise<Response>) => {
     if (busy) {
       return;
@@ -1571,108 +1565,60 @@ const Workspace = ({ profile }: { profile: Profile }) => {
     }
     setBusy(false);
   };
-  const customerOnAdmin = !admin && location.pathname.startsWith("/admin");
-  useEffect(() => {
-    if (customerOnAdmin) {
-      location.replace("/dashboard");
-    }
-  }, [customerOnAdmin]);
-  if (customerOnAdmin) {
-    return null;
-  }
-  if (issuesView) {
-    return (
-      <>
-        <h1>Issue queue</h1>
-        <p>
-          {profile.name} · {profile.role}
-        </p>
-        <nav>
-          <a href="/admin">Orders</a> · <a href="/admin/issues">Issue queue</a>{" "}
-          · <a href="/book">New booking</a>
-        </nav>
-        <IssueQueue />
-      </>
-    );
-  }
+  return {
+    orders,
+    issues,
+    status,
+    setStatus,
+    search,
+    setSearch,
+    draft,
+    setDraft,
+    hasMore,
+    cancel,
+    setCancel,
+    error,
+    setError,
+    busy,
+    ready,
+    change,
+    handleLoadMore: loadMore,
+  };
+};
+type OrderFeed = ReturnType<typeof useOrderFeed>;
+
+const emptyText = (feed: OrderFeed) =>
+  feed.search || feed.status
+    ? "No orders match these filters."
+    : "No orders yet.";
+
+const OrderList = ({
+  feed,
+  profile,
+}: {
+  feed: OrderFeed;
+  profile: Profile;
+}) => {
+  const admin = profile.role === "admin";
   return (
-    <>
-      <h1>{admin ? "Manage orders" : "My Move"}</h1>
-      <p>
-        {profile.name} · {profile.role}
-      </p>
-      <AdminToteLedger admin={admin} />
-      <nav>
-        {admin ? <a href="/admin">Orders</a> : <a href="/dashboard">Orders</a>}{" "}
-        · <a href="/book">New booking</a>
-        {!admin && (
-          <>
-            {" "}
-            ·{" "}
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  const result = await authClient.subscription.billingPortal({
-                    returnUrl: `${location.origin}/dashboard`,
-                    disableRedirect: true,
-                  });
-                  if (result.data?.url) {
-                    location.assign(result.data.url);
-                    return;
-                  }
-                  setError(
-                    "Billing portal is unavailable until Stripe is connected."
-                  );
-                } catch {
-                  setError(
-                    "Billing portal is unavailable until Stripe is connected."
-                  );
-                }
-              }}
-            >
-              Manage billing
-            </button>
-          </>
-        )}
-        {admin && (
-          <>
-            {" "}
-            · <a href="/admin/issues">Issue queue</a>
-          </>
-        )}
-      </nav>
-      {error && <p role="alert">{error}</p>}
-      {location.pathname === "/book" && <Booking />}
-      <OrderSearch
-        admin={admin}
-        draft={draft}
-        search={search}
-        setDraft={setDraft}
-        setSearch={setSearch}
-        setStatus={setStatus}
-        status={status}
-      />
-      {!ready && !error && "Loading orders…"}
-      {ready && !orders.length && (
-        <p>
-          {search || status
-            ? "No orders match these filters."
-            : "No orders yet."}
-        </p>
+    <div className="panel-live admin-orders-list">
+      {!feed.ready && !feed.error && (
+        <p className="table-sub">Loading orders…</p>
       )}
-      {ready &&
-        orders.map((o) => (
-          <div key={o.id}>
+      {feed.ready && !feed.orders.length && (
+        <p className="table-sub">{emptyText(feed)}</p>
+      )}
+      {feed.ready &&
+        feed.orders.map((o) => (
+          <div className="admin-panel order-dispatch-card" key={o.id}>
             <OrderCard
               admin={admin}
-              busy={busy}
-              cancel={cancel}
-              change={change}
-              issues={issues}
-              key={o.id}
+              busy={feed.busy}
+              cancel={feed.cancel}
+              change={feed.change}
+              issues={feed.issues}
               order={o}
-              setCancel={setCancel}
+              setCancel={feed.setCancel}
             />
             {!admin &&
               profile.id === o.userId &&
@@ -1681,13 +1627,481 @@ const Workspace = ({ profile }: { profile: Profile }) => {
               )}
           </div>
         ))}
-      {ready && hasMore && (
-        <button disabled={busy} type="button" onClick={loadMore}>
+      {feed.ready && feed.hasMore && (
+        <button
+          className="btn btn-outline-clean"
+          disabled={feed.busy}
+          type="button"
+          onClick={feed.handleLoadMore}
+        >
           Load more orders
         </button>
       )}
-      <HelpingList enabled={!admin} />
-    </>
+    </div>
+  );
+};
+
+const signOut = async (onError: (text: string) => void) => {
+  try {
+    const result = await authClient.signOut();
+    if (result.error) {
+      onError("Sign out failed. Try again.");
+      return;
+    }
+    location.replace("/");
+  } catch {
+    onError("Sign out failed. Try again.");
+  }
+};
+
+const PanelError = ({ text }: { text: string }) =>
+  text ? (
+    <p className="panel-live-alert" role="alert">
+      {text}
+    </p>
+  ) : null;
+
+// ---------- Admin panel ----------
+
+const ADMIN_TABS = new Set<string>(["overview", "orders", "inventory"]);
+const adminTabFrom = (path: string, tab: unknown): AdminTab => {
+  if (path === "/admin/issues") {
+    return "issues";
+  }
+  if (path.startsWith("/admin/orders/")) {
+    return "orders";
+  }
+  return typeof tab === "string" && ADMIN_TABS.has(tab)
+    ? (tab as AdminTab)
+    : "overview";
+};
+// /admin/orders/:id (old demo links) opens the orders tab filtered to that order.
+const orderIdFromPath = (path: string) => {
+  const match = /^\/admin\/orders\/(?<id>[^/]+)/u.exec(path);
+  try {
+    return decodeURIComponent(match?.groups?.id ?? "");
+  } catch {
+    return "";
+  }
+};
+
+type Health = InferResponseType<typeof api.admin.health.$get, 200>;
+type Inventory = InferResponseType<typeof api.admin.inventory.$get, 200>;
+
+// Overview data: the next stops plus capacity and health checks.
+const useAdminOverview = (enabled: boolean) => {
+  const [stops, setStops] = useState<Order[]>([]);
+  const [ready, setReady] = useState(false);
+  const [health, setHealth] = useState<Health>();
+  const [inventory, setInventory] = useState<Inventory>();
+  useEffect(() => {
+    if (!enabled) {
+      return;
+    }
+    let active = true;
+    const page = (status: Order["status"]) =>
+      api.orders
+        .$get({ query: { limit: "100", status } })
+        .then((r) => (r.status === 200 ? r.json() : []));
+    Promise.all([page("booked"), page("delivered")])
+      .then(([booked, delivered]) => {
+        if (active) {
+          setStops([...booked, ...delivered]);
+          setReady(true);
+        }
+        return null;
+      })
+      .catch(() => active && setReady(true));
+    api.admin.health
+      .$get()
+      .then(
+        async (r) => r.status === 200 && active && setHealth(await r.json())
+      )
+      .catch(() => null);
+    api.admin.inventory
+      .$get()
+      .then(
+        async (r) => r.status === 200 && active && setInventory(await r.json())
+      )
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [enabled]);
+  return { stops, ready, health, inventory };
+};
+
+// Keyed by the URL search so a dispatch link (?q=) starts a fresh filtered feed.
+const AdminOrders = ({
+  initialSearch,
+  profile,
+}: {
+  initialSearch: string;
+  profile: Profile;
+}) => {
+  const feed = useOrderFeed(initialSearch);
+  return (
+    <div className="admin-stack">
+      <div className="admin-page-head">
+        <h1>Orders &amp; Dispatch</h1>
+        <div className="admin-head-actions">
+          <a href="/book" className="btn btn-primary btn-sm">
+            + New Booking
+          </a>
+        </div>
+      </div>
+      <PanelError text={feed.error} />
+      <OrderFilterBar admin feed={feed} />
+      <OrderList feed={feed} profile={profile} />
+    </div>
+  );
+};
+
+const AdminWorkspace = ({ profile }: { profile: Profile }) => {
+  const path = location.pathname;
+  const search = useRouterState({ select: (s) => s.location.search });
+  const navigate = useNavigate();
+  const tab = adminTabFrom(path, search.tab);
+  const initialSearch =
+    orderIdFromPath(path) ||
+    (typeof search.q === "string" ? search.q.trim() : "");
+  const overview = useAdminOverview(tab === "overview");
+  const [error, setError] = useState("");
+  return (
+    <AdminShell
+      activeTab={tab}
+      name={profile.name}
+      email={profile.email}
+      activeOrders={overview.ready ? overview.stops.length : undefined}
+      openIssues={overview.health?.openIssues}
+      onSignOut={() => signOut(setError)}
+    >
+      <PanelError text={error} />
+      {tab === "overview" && (
+        <AdminOverview
+          orders={overview.stops}
+          capacity={overview.inventory?.today ?? undefined}
+          flow={overview.inventory?.totes}
+          health={overview.health}
+          today={chicagoToday()}
+          ready={overview.ready}
+          onLocate={(q) =>
+            navigate({ to: "/admin", search: { tab: "orders", q } })
+          }
+        />
+      )}
+      {tab === "orders" && (
+        <AdminOrders
+          key={initialSearch}
+          initialSearch={initialSearch}
+          profile={profile}
+        />
+      )}
+      {tab === "issues" && (
+        <div className="admin-stack panel-live">
+          <div className="admin-page-head">
+            <h1>Issue queue</h1>
+          </div>
+          <div className="admin-panel">
+            <IssueQueue />
+          </div>
+        </div>
+      )}
+      {tab === "inventory" && (
+        <div className="admin-stack panel-live">
+          <div className="admin-page-head">
+            <h1>Inventory Ledger</h1>
+            <div className="admin-head-actions">
+              <a href="/stickers" className="btn btn-outline-clean btn-sm">
+                Print stickers
+              </a>
+            </div>
+          </div>
+          <div className="admin-panel">
+            <AdminToteLedger admin />
+          </div>
+        </div>
+      )}
+    </AdminShell>
+  );
+};
+
+// ---------- Customer panel ----------
+
+const CUSTOMER_TABS = new Set<string>([
+  "overview",
+  "rentals",
+  "scan",
+  "new-rental",
+  "account",
+]);
+const customerTabFrom = (tab: unknown): CustomerTab =>
+  typeof tab === "string" && CUSTOMER_TABS.has(tab)
+    ? (tab as CustomerTab)
+    : "overview";
+
+const openBillingPortal = async (onError: (text: string) => void) => {
+  const unavailable =
+    "Billing portal is unavailable until Stripe is connected.";
+  try {
+    const result = await authClient.subscription.billingPortal({
+      returnUrl: `${location.origin}/dashboard?tab=account`,
+      disableRedirect: true,
+    });
+    if (result.data?.url) {
+      location.assign(result.data.url);
+      return;
+    }
+    onError(unavailable);
+  } catch {
+    onError(unavailable);
+  }
+};
+
+const RentalDetail = ({
+  feed,
+  orderId,
+  profile,
+}: {
+  feed: OrderFeed;
+  orderId: string;
+  profile: Profile;
+}) => {
+  const order = feed.orders.find((o) => o.id === orderId);
+  return (
+    <div className="admin-stack">
+      <div className="rental-workspace-head">
+        <div className="rental-workspace-head-left">
+          <Link
+            to="/dashboard"
+            search={{ tab: "rentals" }}
+            className="back-link"
+          >
+            ← All Rentals
+          </Link>
+          {order && (
+            <div className="rental-workspace-title-row">
+              <h1>{kitName(order.kit)}</h1>
+              <span
+                className={`status-chip ${customerStatus(order.status).chip}`}
+              >
+                {customerStatus(order.status).label}
+              </span>
+            </div>
+          )}
+        </div>
+      </div>
+      {feed.ready && !order && <p className="table-sub">Rental not found.</p>}
+      {order && (
+        <div className="panel-live admin-orders-list">
+          <div className="admin-panel order-dispatch-card">
+            <OrderCard
+              admin={false}
+              busy={feed.busy}
+              cancel={feed.cancel}
+              change={feed.change}
+              issues={feed.issues}
+              order={order}
+              setCancel={feed.setCancel}
+            />
+            {profile.id === order.userId && isActiveOrder(order.status) && (
+              <MovePanel order={order} name={profile.name} />
+            )}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+};
+
+const ScanTotes = ({
+  feed,
+  profile,
+}: {
+  feed: OrderFeed;
+  profile: Profile;
+}) => {
+  const order = splitMoves(feed.orders).active.find(
+    (o) => o.userId === profile.id
+  );
+  return (
+    <div className="admin-stack">
+      <div className="admin-page-head">
+        <h1>Scan Totes</h1>
+      </div>
+      <div className="admin-panel panel-live">
+        {!feed.ready && <p className="table-sub">Loading your move…</p>}
+        {feed.ready && !order && (
+          <p className="table-sub">
+            Scan totes once a rental is booked. Each QR sticker opens the tote
+            on your phone camera.
+          </p>
+        )}
+        {order && (
+          <>
+            <p className="table-sub">
+              Point your phone camera at any tote sticker, or open your move
+              board to track rooms and contents.
+            </p>
+            <MovePanel order={order} name={profile.name} />
+          </>
+        )}
+      </div>
+    </div>
+  );
+};
+
+const AccountTab = ({
+  profile,
+  onError,
+  onSignOut,
+}: {
+  profile: Profile;
+  onError: (text: string) => void;
+  onSignOut: () => void;
+}) => (
+  <div className="admin-stack panel-live">
+    <div className="admin-page-head">
+      <h1>Account</h1>
+    </div>
+    <div className="admin-panel">
+      <div className="admin-panel-head">
+        <h2>Profile</h2>
+      </div>
+      <p>
+        <strong>{profile.name}</strong>
+        <br />
+        <span className="table-sub">{profile.email}</span>
+      </p>
+      <div className="admin-head-actions">
+        <button
+          type="button"
+          className="btn btn-outline-clean btn-sm"
+          onClick={() => openBillingPortal(onError)}
+        >
+          Manage billing
+        </button>
+        <button
+          type="button"
+          className="btn btn-outline-clean btn-sm"
+          onClick={onSignOut}
+        >
+          Sign out
+        </button>
+      </div>
+    </div>
+    <div className="admin-panel">
+      <div className="admin-panel-head">
+        <h2>Moves I’m helping with</h2>
+      </div>
+      <HelpingList enabled />
+    </div>
+  </div>
+);
+
+const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
+  const search = useRouterState({ select: (s) => s.location.search });
+  const tab = customerTabFrom(search.tab);
+  const orderId = typeof search.order === "string" ? search.order : "";
+  const feed = useOrderFeed("");
+  const [error, setError] = useState("");
+  const { active } = splitMoves(feed.orders);
+  const onSignOut = () => signOut(setError);
+  return (
+    <CustomerShell
+      activeTab={tab}
+      name={profile.name}
+      email={profile.email}
+      rentalsCount={feed.ready ? feed.orders.length : undefined}
+      hasActiveRental={active.length > 0}
+      onSignOut={onSignOut}
+    >
+      <PanelError text={error || feed.error} />
+      {tab === "overview" && (
+        <CustomerOverview
+          orders={feed.orders}
+          name={profile.name}
+          today={chicagoToday()}
+          ready={feed.ready}
+        />
+      )}
+      {tab === "rentals" && !orderId && (
+        <>
+          <div className="admin-page-head">
+            <div>
+              <h1>My Rentals</h1>
+            </div>
+            <div className="admin-head-actions">
+              <Link
+                to="/dashboard"
+                search={{ tab: "new-rental" }}
+                className="btn btn-primary btn-sm"
+              >
+                + Book a Rental
+              </Link>
+            </div>
+          </div>
+          <OrderFilterBar admin={false} feed={feed} />
+          {feed.ready && !feed.orders.length && (
+            <p className="table-sub">{emptyText(feed)}</p>
+          )}
+          <MoveLists orders={feed.orders} />
+          {feed.ready && feed.hasMore && (
+            <button
+              className="btn btn-outline-clean"
+              disabled={feed.busy}
+              type="button"
+              onClick={feed.handleLoadMore}
+            >
+              Load more orders
+            </button>
+          )}
+        </>
+      )}
+      {tab === "rentals" && orderId && (
+        <RentalDetail feed={feed} orderId={orderId} profile={profile} />
+      )}
+      {tab === "scan" && <ScanTotes feed={feed} profile={profile} />}
+      {tab === "new-rental" && (
+        <div className="customer-embedded-wizard">
+          <div className="admin-page-head">
+            <div>
+              <h1>Book a Rental</h1>
+            </div>
+          </div>
+          <BookingWizard initialStep={1} />
+        </div>
+      )}
+      {tab === "account" && (
+        <AccountTab
+          profile={profile}
+          onError={setError}
+          onSignOut={onSignOut}
+        />
+      )}
+    </CustomerShell>
+  );
+};
+
+const Workspace = ({ profile }: { profile: Profile }) => {
+  const admin = profile.role === "admin";
+  const path = location.pathname;
+  const wrongPanel = admin
+    ? path === "/dashboard" || path.startsWith("/dashboard/")
+    : path.startsWith("/admin");
+  // Each role has its own panel: customers never see /admin, admins land on operations.
+  useEffect(() => {
+    if (wrongPanel) {
+      location.replace(admin ? "/admin" : "/dashboard");
+    }
+  }, [wrongPanel, admin]);
+  if (wrongPanel) {
+    return null;
+  }
+  return admin ? (
+    <AdminWorkspace profile={profile} />
+  ) : (
+    <CustomerWorkspace profile={profile} />
   );
 };
 export const Rentals = () => {
@@ -1727,6 +2141,18 @@ export const Rentals = () => {
       location.replace(nextPathFrom(location.search));
     }
   }, [profile]);
+  if (
+    profile &&
+    typeof window !== "undefined" &&
+    isPanelPath(location.pathname)
+  ) {
+    return (
+      <>
+        {error && <p role="alert">{error}</p>}
+        <Workspace profile={profile} />
+      </>
+    );
+  }
   return (
     <section className="account-shell rentals">
       <header>
@@ -1758,6 +2184,14 @@ export const Rentals = () => {
     </section>
   );
 };
+
+// Signed-in panel URLs render the full-bleed admin or customer shell.
+const isPanelPath = (path: string) =>
+  path === "/my-move" ||
+  path === "/dashboard" ||
+  path.startsWith("/dashboard/") ||
+  path === "/admin" ||
+  path.startsWith("/admin/");
 
 const guestPath = (path: string) =>
   path === "/book" || path === "/book/success" || path === "/book/cancel";

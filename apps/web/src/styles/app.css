@@ -11018,3 +11018,92 @@ body:has(.move-dialog[open]) {
 .tote-ledger-note[data-tone="bad"] {
   color: #9b1c1c;
 }
+
+/* Restored admin and customer panels: live order cards and forms inside the
+   original shells. */
+.status-chip.status-cancelled {
+  background: #f1ece6;
+  color: #6b5d50;
+  border-color: #ddd2c6;
+}
+fieldset.ledger-filters {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.ops-filter-bar .rapid-scan-form {
+  flex: 1 1 20rem;
+}
+.panel-live {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+.panel-live article {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+.panel-live article h2 {
+  margin: 0;
+  font-size: 1.05rem;
+  text-transform: capitalize;
+}
+.panel-live article p {
+  margin: 0;
+}
+.panel-live form,
+.panel-live fieldset {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.panel-live fieldset {
+  border: 1px solid var(--border, #d9d3c8);
+  border-radius: 0.9rem;
+  padding: 0.9rem;
+}
+.panel-live label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+.panel-live input,
+.panel-live select,
+.panel-live textarea {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9c1b4;
+  border-radius: 0.7rem;
+  font: inherit;
+  background: #fff;
+  color: #103f36;
+}
+.panel-live button:not(.btn):not(.member-chip) {
+  justify-self: start;
+  background: #103f36;
+  color: #fff;
+  padding: 0.6rem 1rem;
+  min-height: 44px;
+  border-radius: 0.8rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #103f36;
+}
+.panel-live button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.panel-live [role="alert"],
+.panel-live-alert {
+  background: #ffe0cc;
+  color: #702500;
+  padding: 0.85rem 1rem;
+  border-radius: 0.8rem;
+}
+.panel-live .order-dispatch-card {
+  display: grid;
+  gap: 0.9rem;
+}
