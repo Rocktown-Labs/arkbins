@@ -417,6 +417,8 @@ export const checkoutErrorText = (status: number, body: unknown) => {
   return message(status);
 };
 
+const WINDOW_NOTE_ID = "book-window-note";
+
 // Delivery date and window for the booking form, kept in step with the
 // Arkansas clock: it ticks every minute so the date range and open windows
 // move together, and any automatic move is explained to the customer.
@@ -460,12 +462,11 @@ const useDeliveryTiming = (windows: readonly string[]) => {
         ]
           .filter(Boolean)
           .join(" ");
-  // An empty date is the only real error; automatic moves are just news.
-  const windowNoteTone =
-    openWindows.length === 0
-      ? ({ className: "field-error", role: "alert" } as const)
-      : ({ className: "field-hint", role: "status" } as const);
-  const windowNoteId = windowNote ? "book-window-note" : undefined;
+  // Only an empty date is an error; automatic moves look like hints. Both stay
+  // alerts, since a region mounted with its text is announced only as an alert.
+  const windowNoteClass =
+    openWindows.length === 0 ? "field-error" : "field-hint";
+  const windowNoteId = windowNote ? WINDOW_NOTE_ID : undefined;
   return {
     date,
     setDate,
@@ -475,7 +476,7 @@ const useDeliveryTiming = (windows: readonly string[]) => {
     windowValue,
     setChosenWindow,
     windowNote,
-    windowNoteTone,
+    windowNoteClass,
     windowNoteId,
   };
 };
@@ -497,7 +498,7 @@ export const Booking = () => {
     windowValue,
     setChosenWindow,
     windowNote,
-    windowNoteTone,
+    windowNoteClass,
     windowNoteId,
   } = useDeliveryTiming(catalog?.windows ?? []);
   const [quotedDate, setQuotedDate] = useState("");
@@ -693,7 +694,7 @@ export const Booking = () => {
             </select>
           </label>
           {windowNote && (
-            <p id="book-window-note" {...windowNoteTone}>
+            <p id={WINDOW_NOTE_ID} className={windowNoteClass} role="alert">
               {windowNote}
             </p>
           )}
