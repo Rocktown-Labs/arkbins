@@ -234,11 +234,11 @@ export const BookingWizard = ({
             travel: z.boolean(),
             miles: z.number().nonnegative(),
             city: z.string().min(1),
-            taxRateBps: z.number().int().nonnegative().nullable(),
+            taxRateBps: z.number().int().nonnegative().nullish(),
           })
           .parse(await r.json());
         if (!controller.signal.aborted) {
-          setRoute({ ...data, request });
+          setRoute({ ...data, request, taxRateBps: data.taxRateBps ?? null });
           setValues((v) => ({ ...v, outOfTownMove: data.travel }));
         }
       } catch {
@@ -419,12 +419,15 @@ export const BookingWizard = ({
       return;
     }
     setErrors({});
-    if (!canCheckout) {
+    if (busy) {
       return;
     }
     const v = result.sanitized;
     if (!ready) {
       setStep(3);
+      return;
+    }
+    if (!taxKnown) {
       return;
     }
     const { city } = route;
@@ -515,8 +518,9 @@ export const BookingWizard = ({
 
             {step === 5 && !taxKnown && (
               <div className="wizard-error-banner" role="alert">
-                Online checkout is unavailable because tax could not be
-                calculated for this delivery city. Contact ArkBins for help.
+                {ready
+                  ? "Online checkout is unavailable because tax could not be calculated for this delivery city. Contact ArkBins for help."
+                  : "Return to Details to verify your delivery address before checkout."}
               </div>
             )}
 
