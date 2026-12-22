@@ -118,6 +118,11 @@ export const REPLACEMENT_FEES = {
   blanket: 15,
 } as const;
 
+/**
+ * Miles included before the long-distance pickup fee applies. Display copy
+ * only: the authoritative check is `routeFee` in
+ * apps/server/src/radar-route.ts — keep both values in sync.
+ */
 export const LONG_DISTANCE_FREE_MILES = 50;
 
 export const isPackageKey = (value: unknown): value is PackageKey =>

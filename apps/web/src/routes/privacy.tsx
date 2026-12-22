@@ -1,12 +1,11 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { publicPageHead } from '../lib/seo'
+import { SITE_LEGAL_NAME, publicPageHead } from '../lib/seo'
 
 export const Route = createFileRoute('/privacy')({
   head: () =>
     publicPageHead({
       title: 'Privacy Policy — ArkBins Arkansas',
-      description:
-        'How ArkBins LLC collects, uses, and protects your booking, delivery, payment, and My Move account information.',
+      description: `How ${SITE_LEGAL_NAME} collects, uses, and protects your booking, delivery, payment, and My Move account information.`,
       path: '/privacy',
     }),
   component: PrivacyPage,

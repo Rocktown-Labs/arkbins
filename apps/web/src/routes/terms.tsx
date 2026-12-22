@@ -1,5 +1,9 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
-import { REPLACEMENT_FEES, formatPriceCompact } from '../lib/bundles'
+import {
+  ADDON_PRICING,
+  REPLACEMENT_FEES,
+  formatPriceCompact,
+} from '../lib/bundles'
 import { publicPageHead } from '../lib/seo'
 
 export const Route = createFileRoute('/terms')({
@@ -34,7 +38,7 @@ function TermsPage() {
               Every ArkBins rental package includes a 14-day rental period starting on your selected delivery date, nested 27-gallon heavy-duty moving bins, rolling dollies as listed in your package, statewide Arkansas delivery, and scheduled pickup.
             </p>
             <p>
-              Need more time if a closing or move-in date shifts? You may extend your rental at <strong>$49.99 per additional week</strong> before your scheduled pickup window.
+              Need more time if a closing or move-in date shifts? You may extend your rental at <strong>{formatPriceCompact(ADDON_PRICING.extraWeek)} per additional week</strong> before your scheduled pickup window.
             </p>
           </section>
 

@@ -12,6 +12,7 @@ import {
   SITE_DESCRIPTION,
   SITE_SOCIAL_DESCRIPTION,
   SITE_TITLE,
+  STARTING_PRICE_LABEL,
   jsonLdMeta,
   publicPageHead,
 } from "../lib/seo";
@@ -36,8 +37,8 @@ const HomePage = () => (
             place.
           </p>
           <p className="hero-price-line">
-            <strong>From $129.99</strong> for two weeks · Delivery and pickup
-            included
+            <strong>From {STARTING_PRICE_LABEL}</strong> for two weeks ·
+            Delivery and pickup included
           </p>
 
           <div className="hero-actions">

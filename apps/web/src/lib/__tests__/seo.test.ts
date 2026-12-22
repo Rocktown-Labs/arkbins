@@ -22,6 +22,7 @@ import {
   SITE_URL,
   STARTING_PRICE_LABEL,
   absoluteSiteUrl,
+  bookPackageUrl,
   jsonLdMeta,
   privatePageHead,
   publicPageHead,
@@ -116,6 +117,9 @@ describe("public page SEO metadata", () => {
     expect(absoluteSiteUrl("terms")).toBe("https://arkbins.com/terms");
     expect(absoluteSiteUrl("https://example.com/terms")).toBe(
       "https://example.com/terms"
+    );
+    expect(bookPackageUrl("small-home")).toBe(
+      "https://arkbins.com/book?package=small-home"
     );
     expect(
       publicPageHead({

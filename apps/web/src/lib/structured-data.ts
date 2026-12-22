@@ -1,6 +1,13 @@
 import { getPackagePrice, MOVE_PACKAGES, PACKAGE_ORDER } from "./bundles";
 import { FAQ_ITEMS } from "./faq";
-import { OG_IMAGE_URL, SITE_DESCRIPTION, SITE_NAME, SITE_URL } from "./seo";
+import {
+  OG_IMAGE_URL,
+  SITE_DESCRIPTION,
+  SITE_LEGAL_NAME,
+  SITE_NAME,
+  SITE_URL,
+  bookPackageUrl,
+} from "./seo";
 
 const SERVICE_DESCRIPTION =
   "Reusable 27-gallon moving bins delivered to your door and picked up at your new Arkansas address. Every two-week rental includes rolling dollies, built-in QR bin tracking, and one red-lid donation bin.";
@@ -15,7 +22,7 @@ export const homeStructuredData = {
       "@type": "Organization",
       "@id": `${SITE_URL}/#organization`,
       name: SITE_NAME,
-      legalName: "ArkBins LLC",
+      legalName: SITE_LEGAL_NAME,
       url: `${SITE_URL}/`,
       logo: {
         "@type": "ImageObject",
@@ -56,7 +63,7 @@ export const homeStructuredData = {
             price: getPackagePrice(key),
             priceCurrency: "USD",
             availability: "https://schema.org/InStock",
-            url: `${SITE_URL}/book?package=${key}`,
+            url: bookPackageUrl(key),
             itemOffered: {
               "@type": "Service",
               name: `${pkg.name} — 2-week moving bin rental`,

@@ -1092,7 +1092,8 @@ export const BookingWizard = ({
 
                   {values.outOfTownMove && (
                     <p>
-                      {`Long-distance pickup · ${formatPriceCompact(ADDON_PRICING.outOfTownMove)} included`}
+                      Long-distance pickup ·{" "}
+                      {formatPriceCompact(ADDON_PRICING.outOfTownMove)} included
                     </p>
                   )}
                 </div>

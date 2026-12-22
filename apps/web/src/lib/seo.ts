@@ -1,8 +1,10 @@
 import type { JSX } from "react";
 
 import { formatPriceCompact, getPackagePrice } from "./bundles";
-import { PRODUCTION_ORIGIN } from "./qr";
+import type { PackageKey } from "./bundles";
+import { PRODUCTION_ORIGIN } from "./site";
 
+export { SITE_LEGAL_NAME } from "./site";
 export const SITE_URL = PRODUCTION_ORIGIN;
 export const SITE_NAME = "ArkBins";
 export const SITE_TITLE =
@@ -19,6 +21,9 @@ export const OG_IMAGE_HEIGHT = 630;
 export const OG_IMAGE_ALT =
   "ArkBins reusable moving bins stacked on a rolling dolly by an open front door, with the headline Moving bins, delivered.";
 export const OG_IMAGE_URL = `${SITE_URL}${OG_IMAGE_PATH}`;
+
+export const bookPackageUrl = (key: PackageKey) =>
+  `${SITE_URL}/book?package=${encodeURIComponent(key)}`;
 
 export const absoluteSiteUrl = (path = "/") => {
   if (/^https?:\/\//u.test(path)) {
