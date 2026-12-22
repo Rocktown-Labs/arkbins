@@ -124,26 +124,26 @@ export const BookingWizard = ({
       return;
     }
     let active = true;
-    apiRequest<{ profile?: SavedAddress }>("/me/profile").then((r) => {
-      if (active && r.ok && r.body.profile) {
-        const saved = r.body.profile;
-        setValues((prev) => applySavedAddress(prev, saved));
-        // The fill replaces blank fields, so errors recorded for them no longer apply.
-        setErrors((prev) => {
-          const next = { ...prev };
-          for (const key of [
-            "phone",
-            "deliveryStreet",
-            "deliveryUnit",
-            "deliveryCity",
-            "deliveryZip",
-          ] as const) {
-            delete next[key];
-          }
-          return next;
-        });
-      }
-    });
+    apiRequest<{ profile?: SavedAddress }>("/me/profile")
+      .then((r) => {
+        if (active && r.ok && r.body.profile) {
+          const saved = r.body.profile;
+          setValues((prev) => applySavedAddress(prev, saved));
+          // The fill replaces blank fields, so errors recorded for them no longer apply.
+          setErrors(
+            ({
+              phone: _phone,
+              deliveryStreet: _street,
+              deliveryUnit: _unit,
+              deliveryCity: _city,
+              deliveryZip: _zip,
+              ...rest
+            }) => rest
+          );
+        }
+        return null;
+      })
+      .catch(() => null);
     return () => {
       active = false;
     };

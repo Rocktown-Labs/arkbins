@@ -242,13 +242,14 @@ describe("restored customer panel", () => {
   });
 });
 
+const row = (totes: number, packed: number) => ({
+  orderId: "o",
+  packed,
+  scanned: packed,
+  totes,
+});
+
 describe("packedShare", () => {
-  const row = (totes: number, packed: number) => ({
-    orderId: "o",
-    packed,
-    scanned: packed,
-    totes,
-  });
   it("adds rows and rounds to a whole percent", () => {
     expect(packedShare([row(10, 3), row(20, 5)])).toEqual({
       packed: 8,

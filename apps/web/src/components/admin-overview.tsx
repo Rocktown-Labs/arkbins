@@ -174,6 +174,39 @@ const DriverSelect = ({
   );
 };
 
+const warehouseCard = (
+  tracked: FleetSummary | undefined,
+  capacity: OverviewCapacity | undefined
+) => {
+  if (tracked) {
+    return {
+      detail: `+${tracked.donationInWarehouse} donation on the shelf`,
+      value: tracked.inWarehouse,
+    };
+  }
+  if (!capacity) {
+    return { detail: "Free today", value: "—" };
+  }
+  const donation =
+    capacity.freeDonationTotes === null
+      ? "untracked"
+      : `+${capacity.freeDonationTotes}`;
+  return {
+    detail: `${donation} donation · +${capacity.freeDollies} dollies`,
+    value: capacity.freeTotes,
+  };
+};
+
+const activeFleet = (
+  tracked: FleetSummary | undefined,
+  flow: OverviewFlow | undefined
+) => {
+  if (tracked) {
+    return tracked.registered - tracked.retired;
+  }
+  return flow ? flow.physical : "—";
+};
+
 // Per-tote counts come from the fleet registry once totes are registered; until then the cards
 // fall back to booking capacity, which counts totes but cannot say which ones are where.
 const KpiGrid = ({
@@ -190,20 +223,13 @@ const KpiGrid = ({
   fleet?: FleetSummary;
 }) => {
   const tracked = fleet && fleet.registered > 0 ? fleet : undefined;
+  const warehouse = warehouseCard(tracked, capacity);
   return (
     <div className="admin-kpi-grid">
       <div className="admin-kpi-card">
         <span>In Warehouse</span>
-        <strong>
-          {tracked ? tracked.inWarehouse : capacity ? capacity.freeTotes : "—"}
-        </strong>
-        <small>
-          {tracked
-            ? `+${tracked.donationInWarehouse} donation on the shelf`
-            : capacity
-              ? `${capacity.freeDonationTotes === null ? "untracked" : `+${capacity.freeDonationTotes}`} donation · +${capacity.freeDollies} dollies`
-              : "Free today"}
-        </small>
+        <strong>{warehouse.value}</strong>
+        <small>{warehouse.detail}</small>
       </div>
       <div className="admin-kpi-card">
         <span>Out With Customers</span>
@@ -238,13 +264,7 @@ const KpiGrid = ({
       </Link>
       <div className="admin-kpi-card">
         <span>Active Fleet</span>
-        <strong>
-          {tracked
-            ? tracked.registered - tracked.retired
-            : flow
-              ? flow.physical
-              : "—"}
-        </strong>
+        <strong>{activeFleet(tracked, flow)}</strong>
         <small>
           {flow
             ? `${flow.planned} planned · peak ${flow.peak} booked`
@@ -303,7 +323,7 @@ const QuickLocate = ({ onLocate }: { onLocate: (q: string) => void }) => {
 interface Crew {
   staff: readonly StaffMember[];
   dispatch: Readonly<Record<string, Dispatch>>;
-  onAssign: (orderId: string, driverId: string | null) => void;
+  handleAssign: (orderId: string, driverId: string | null) => void;
 }
 
 const DispatchTable = ({
@@ -371,7 +391,7 @@ const DispatchTable = ({
                 order={o}
                 staff={crew.staff}
                 dispatch={crew.dispatch[o.id]}
-                onAssign={crew.onAssign}
+                onAssign={crew.handleAssign}
               />
             </td>
             <td>
@@ -432,7 +452,7 @@ const DispatchCards = ({
           order={o}
           staff={crew.staff}
           dispatch={crew.dispatch[o.id]}
-          onAssign={crew.onAssign}
+          onAssign={crew.handleAssign}
         />
         <div className="ops-mobile-card-actions">
           <a
@@ -495,7 +515,7 @@ export const AdminOverview = ({
   const [assignee, setAssignee] = useState("");
   const all = dispatchOrders(orders);
   const stops = byAssignee(all, dispatch, assignee);
-  const crew = { dispatch, onAssign, staff };
+  const crew = { dispatch, handleAssign: onAssign, staff };
   const filters = [
     ["", "All"],
     ["none", "Unassigned"],

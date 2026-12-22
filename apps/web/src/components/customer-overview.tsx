@@ -102,14 +102,8 @@ export const RentalTicket = ({
           </div>
           {share && (
             <>
-              <div
-                className="entity-progress-track"
-                role="progressbar"
-                aria-label="Totes packed"
-                aria-valuemin={0}
-                aria-valuemax={share.totes}
-                aria-valuenow={share.packed}
-              >
+              {/* The count below says the same thing in words. */}
+              <div className="entity-progress-track" aria-hidden="true">
                 <div
                   className="entity-progress-fill"
                   style={{ width: `${share.percent}%` }}

@@ -620,12 +620,14 @@ export interface SavedAddress {
   phone: string | null;
 }
 
+// Keeps what the customer already typed; a blank field takes the saved value.
+const fill = (current: string, next: string | null) =>
+  current.trim() ? current : (next ?? "");
+
 export const applySavedAddress = (
   values: BookingFormValues,
   saved: SavedAddress
 ): BookingFormValues => {
-  const fill = (current: string, next: string | null) =>
-    current.trim() ? current : (next ?? "");
   const touched = Boolean(values.deliveryStreet.trim());
   return {
     ...values,

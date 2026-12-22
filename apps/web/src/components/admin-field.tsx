@@ -89,6 +89,7 @@ const useFieldOrder = (orderId: string) => {
     return () => {
       active = false;
     };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version is the reload trigger.
   }, [orderId, version]);
   const reload = useCallback(() => setVersion((v) => v + 1), []);
   const patch = useCallback(
@@ -178,6 +179,7 @@ export const scanSummary = (result: AddResult) =>
 
 // ---------- Pick & Load ----------
 
+// oxlint-disable-next-line complexity -- one phone screen walks scan, dolly and load.
 export const PickLoadPage = ({ orderId }: { orderId: string }) => {
   const field = useFieldOrder(orderId);
   const [draft, setDraft] = useState("");
@@ -361,9 +363,7 @@ export const PickLoadPage = ({ orderId }: { orderId: string }) => {
         </div>
       )}
       {feedback && (
-        <p className="field-hint" role="status">
-          {feedback}
-        </p>
+        <output className="field-hint field-status">{feedback}</output>
       )}
       {open && (
         <div className="scan-commit-bar is-sticky-scan-bar">
@@ -511,6 +511,16 @@ const DropDone = ({
   </div>
 );
 
+const photoLabel = (photoDone: boolean, contactless: boolean) => {
+  if (photoDone) {
+    return "Retake photo";
+  }
+  return contactless
+    ? "Take photo of drop spot (required)"
+    : "Take photo (optional)";
+};
+
+// oxlint-disable-next-line complexity -- one phone screen walks arrive, scan, photo and finish.
 export const DropOffPage = ({ orderId }: { orderId: string }) => {
   const field = useFieldOrder(orderId);
   const [draft, setDraft] = useState("");
@@ -621,6 +631,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
       };
       if (!(response.ok && body.dispatch)) {
         field.setError(body.error ?? "Couldn’t upload the photo");
+        setBusy(false);
         return;
       }
       field.setError("");
@@ -628,9 +639,8 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
       field.patch({ dispatch: body.dispatch });
     } catch {
       field.setError("Couldn’t upload the photo");
-    } finally {
-      setBusy(false);
     }
+    setBusy(false);
   };
   const complete = async () => {
     setBusy(true);
@@ -796,15 +806,10 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
           <span className="field-step-num">4</span>
           <strong>Proof</strong>
         </div>
-        <div
-          className="seg-control"
-          role="radiogroup"
-          aria-label="Drop-off type"
-        >
+        <div className="seg-control">
           <button
             type="button"
-            role="radio"
-            aria-checked={contactless}
+            aria-pressed={contactless}
             className={`seg-btn${contactless ? " active" : ""}`}
             onClick={() => setContactless(true)}
           >
@@ -812,8 +817,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
           </button>
           <button
             type="button"
-            role="radio"
-            aria-checked={!contactless}
+            aria-pressed={!contactless}
             className={`seg-btn${contactless ? "" : " active"}`}
             onClick={() => setContactless(false)}
           >
@@ -828,13 +832,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
             onChange={upload}
             disabled={busy || !dispatch.arrivedAt}
           />
-          <span>
-            {photoDone
-              ? "Retake photo"
-              : contactless
-                ? "Take photo of drop spot (required)"
-                : "Take photo (optional)"}
-          </span>
+          <span>{photoLabel(photoDone, contactless)}</span>
         </label>
         {preview ? (
           <img
@@ -954,6 +952,7 @@ const unitLocation = (record: UnitRecord) => {
 const kindOf = (code: string) =>
   code.startsWith("DON") ? ("donation" as const) : ("tote" as const);
 
+// oxlint-disable-next-line complexity -- status, warranty and history for one tote on one page.
 export const FleetUnitPage = ({ binId }: { binId: string }) => {
   const code = canonicalBinCode(binId);
   const [record, setRecord] = useState<UnitRecord>();
@@ -986,6 +985,7 @@ export const FleetUnitPage = ({ binId }: { binId: string }) => {
     return () => {
       active = false;
     };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version is the reload trigger.
   }, [code, version]);
   if (!code) {
     return (
@@ -1144,11 +1144,7 @@ export const FleetUnitPage = ({ binId }: { binId: string }) => {
               )}
             </div>
           )}
-          <div
-            className="item-status-controls"
-            role="group"
-            aria-label="Change item status"
-          >
+          <div className="item-status-controls">
             <span className="item-control-label">Set status:</span>
             {(["available", "sanitizing", "warranty", "retired"] as const).map(
               (st) => (
@@ -1171,9 +1167,7 @@ export const FleetUnitPage = ({ binId }: { binId: string }) => {
             </p>
           )}
           {notice && (
-            <p className="field-hint" role="status">
-              {notice}
-            </p>
+            <output className="field-hint field-status">{notice}</output>
           )}
           {error && (
             <p className="field-error" role="alert">
@@ -1507,6 +1501,7 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
     return () => {
       active = false;
     };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- version is the reload trigger.
   }, [filter, version]);
   const refresh = (text: string) => {
     setNotice(text);
@@ -1592,9 +1587,7 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
           ))}
         </fieldset>
         {notice && (
-          <p className="field-hint" role="status">
-            {notice}
-          </p>
+          <output className="field-hint field-status">{notice}</output>
         )}
         {error && <p className="field-error">{error}</p>}
         {list && !list.units.length && (

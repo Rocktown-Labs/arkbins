@@ -26,8 +26,14 @@ const jpeg = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4, 5]);
 let worker: Awaited<ReturnType<typeof startWorker>>;
 const call = (...args: Parameters<typeof worker.request>) =>
   worker.request(...args);
-const body = async <T>(...args: Parameters<typeof worker.request>) =>
-  (await call(...args)).body as T;
+const body = async <T>(...args: Parameters<typeof worker.request>) => {
+  const res = await call(...args);
+  return res.body as T;
+};
+const statusOf = async (pending: Promise<{ status: number }>) => {
+  const res = await pending;
+  return res.status;
+};
 
 // Booking needs lead time, so a "due" order is booked ahead and its start moved to today.
 const book = async (due = true, kit = "1br") => {
@@ -100,6 +106,8 @@ describe("admin only", () => {
       ["POST", "/api/admin/fleet", { from: 1, kind: "tote", to: 2 }],
       ["GET", "/api/admin/fleet/BIN-001"],
     ] as const) {
+      // Sequential on purpose: one worker, and a failure names the route.
+      // oxlint-disable-next-line no-await-in-loop
       const res = await call(owner, method, path, payload);
       expect(res.status).toBe(403);
     }
@@ -159,15 +167,15 @@ describe("pick & load and drop-off", () => {
   test("loading needs every tote scanned and dollies confirmed", async () => {
     const order = await book();
     expect(
-      (await step(order.id, "loaded", { dolliesLoaded: order.dollies })).status
+      await statusOf(step(order.id, "loaded", { dolliesLoaded: order.dollies }))
     ).toBe(409);
     await call(admin, "POST", `/api/orders/${order.id}/bins`, {
       codes: codes(order.totes),
     });
-    expect((await step(order.id, "loaded", { dolliesLoaded: 0 })).status).toBe(
+    expect(await statusOf(step(order.id, "loaded", { dolliesLoaded: 0 }))).toBe(
       409
     );
-    expect((await step(order.id, "en_route")).status).toBe(409);
+    expect(await statusOf(step(order.id, "en_route"))).toBe(409);
     await loadFully(order);
     const d = await body<{ dispatch: Dispatch }>(
       admin,
@@ -180,31 +188,33 @@ describe("pick & load and drop-off", () => {
   test("steps run in order and drop-off marks the order delivered with proof", async () => {
     const order = await book();
     await loadFully(order);
-    expect((await step(order.id, "arrived")).status).toBe(409);
-    expect((await step(order.id, "en_route")).status).toBe(200);
-    expect((await step(order.id, "unloaded")).status).toBe(409);
+    expect(await statusOf(step(order.id, "arrived"))).toBe(409);
+    expect(await statusOf(step(order.id, "en_route"))).toBe(200);
+    expect(await statusOf(step(order.id, "unloaded"))).toBe(409);
     const drop = (payload: object) =>
       call(admin, "POST", `/api/admin/orders/${order.id}/dropoff`, payload);
     expect(
-      (await drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-002"] }))
-        .status
+      await statusOf(
+        drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-002"] })
+      )
     ).toBe(409);
-    expect((await step(order.id, "arrived")).status).toBe(200);
+    expect(await statusOf(step(order.id, "arrived"))).toBe(200);
     expect(
-      (await drop({ handoff: "handed", verifiedCodes: ["BIN-001"] })).status
+      await statusOf(drop({ handoff: "handed", verifiedCodes: ["BIN-001"] }))
     ).toBe(400);
     expect(
-      (await drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-099"] }))
-        .status
+      await statusOf(
+        drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-099"] })
+      )
     ).toBe(400);
     // Contactless needs a photo first.
     expect(
-      (
-        await drop({
+      await statusOf(
+        drop({
           handoff: "contactless",
           verifiedCodes: ["bin1", "BIN-002"],
         })
-      ).status
+      )
     ).toBe(400);
     const photo = await worker.upload(
       admin,
@@ -231,8 +241,9 @@ describe("pick & load and drop-off", () => {
     const after = await body<Order>(admin, "GET", `/api/orders/${order.id}`);
     expect(after.status).toBe("delivered");
     expect(
-      (await drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-002"] }))
-        .status
+      await statusOf(
+        drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-002"] })
+      )
     ).toBe(409);
     const view = await worker.upload(
       admin,
@@ -389,11 +400,11 @@ describe("fleet", () => {
     );
     expect(reprint.unit.stickerRevision).toBe(2);
     expect(
-      (
-        await call(admin, "PATCH", "/api/admin/fleet/BIN-404", {
+      await statusOf(
+        call(admin, "PATCH", "/api/admin/fleet/BIN-404", {
           status: "retired",
         })
-      ).status
+      )
     ).toBe(404);
     const unregistered = await body<{ unit: null }>(
       admin,
@@ -405,22 +416,22 @@ describe("fleet", () => {
 
   test("intake ranges are capped", async () => {
     expect(
-      (
-        await call(admin, "POST", "/api/admin/fleet", {
+      await statusOf(
+        call(admin, "POST", "/api/admin/fleet", {
           from: 1,
           kind: "tote",
           to: 201,
         })
-      ).status
+      )
     ).toBe(400);
     expect(
-      (
-        await call(admin, "POST", "/api/admin/fleet", {
+      await statusOf(
+        call(admin, "POST", "/api/admin/fleet", {
           from: 90,
           kind: "donation",
           to: 100,
         })
-      ).status
+      )
     ).toBe(400);
   });
 });
@@ -442,7 +453,7 @@ describe("customer profile and progress", () => {
     });
     expect(saved.status).toBe(200);
     expect(
-      (await call(owner, "PUT", "/api/me/profile", { zip: "12" })).status
+      await statusOf(call(owner, "PUT", "/api/me/profile", { zip: "12" }))
     ).toBe(400);
     const mine = await body<{ profile: CustomerProfile }>(
       owner,
