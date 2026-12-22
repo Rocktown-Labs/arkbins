@@ -39,6 +39,7 @@ import { AdminShell } from "./admin-shell";
 import type { AdminTab } from "./admin-shell";
 import { BookingWizard } from "./booking-wizard";
 import { CustomerOverview, MoveLists, splitMoves } from "./customer-overview";
+import { SavedAddressPanel, useProgress } from "./customer-saved";
 import { CustomerShell } from "./customer-shell";
 import type { CustomerTab } from "./customer-shell";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
@@ -2137,6 +2138,7 @@ const AccountTab = ({
         </button>
       </div>
     </div>
+    <SavedAddressPanel />
     <div className="admin-panel">
       <div className="admin-panel-head">
         <h2>Moves I’m helping with</h2>
@@ -2210,6 +2212,7 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
   const feed = useOrderFeed("");
   const [error, setError] = useState("");
   const { active } = splitMoves(feed.orders);
+  const progress = useProgress(tab === "overview" && active.length > 0);
   const onSignOut = () => signOut(setError);
   return (
     <CustomerShell
@@ -2227,6 +2230,7 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
           name={profile.name}
           today={chicagoToday()}
           ready={feed.ready}
+          progress={progress}
         />
       )}
       {tab === "rentals" && !orderId && <CustomerRentals />}
