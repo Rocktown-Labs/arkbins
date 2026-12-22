@@ -17,13 +17,15 @@ describe("Turnstile widget", () => {
   it("loads the Turnstile script into the page and renders the challenge", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ turnstileSiteKey: "0xTESTSITEKEY" }))
+      vi.fn(() =>
+        Promise.resolve(Response.json({ turnstileSiteKey: "0xTESTSITEKEY" }))
+      )
     );
     const renderWidget = vi.fn(() => "widget-1");
     render(
       <TurnstileWidget
         action="checkout"
-        onToken={() => undefined}
+        onToken={vi.fn()}
         serverUrl="https://api.example.invalid"
       />
     );
@@ -49,5 +51,26 @@ describe("Turnstile widget", () => {
       expect.any(HTMLElement),
       expect.objectContaining({ action: "checkout", sitekey: "0xTESTSITEKEY" })
     );
+  });
+
+  it("treats a script that loads without the Turnstile API as a failure and can retry", async () => {
+    // A fresh copy of the module, so the first test's finished load is gone.
+    vi.resetModules();
+    const { loadTurnstileScript } =
+      await import("../../components/turnstile-widget");
+    const first = loadTurnstileScript();
+    const script = document.head.querySelector("#cf-turnstile-script");
+    script?.dispatchEvent(new Event("load"));
+    await expect(first).rejects.toThrow("Turnstile API missing");
+    expect(document.head.querySelector("#cf-turnstile-script")).toBeNull();
+
+    const retry = loadTurnstileScript();
+    Object.assign(window, {
+      turnstile: { remove: vi.fn(), render: vi.fn(), reset: vi.fn() },
+    });
+    document.head
+      .querySelector("#cf-turnstile-script")
+      ?.dispatchEvent(new Event("load"));
+    await expect(retry).resolves.toBeUndefined();
   });
 });

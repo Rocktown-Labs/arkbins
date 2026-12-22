@@ -28,7 +28,8 @@ declare global {
 
 // React never runs a <script> it renders inside the tree, so the Turnstile
 // script has to be added to the document by hand. One shared promise means
-// every widget on the page waits for the same load.
+// every widget on the page waits for the same load, and a failed load clears
+// it so a later mount can try again.
 let scriptLoad: Promise<void> | undefined;
 export const loadTurnstileScript = () => {
   if (typeof window === "undefined") {
@@ -37,17 +38,35 @@ export const loadTurnstileScript = () => {
   if (window.turnstile) {
     return Promise.resolve();
   }
-  scriptLoad ??= new Promise<void>((resolve, reject) => {
+  if (scriptLoad) {
+    return scriptLoad;
+  }
+  // A script tag only reports through events, so wrapping them is the one
+  // place a hand-made promise is needed.
+  // oxlint-disable-next-line promise/avoid-new
+  scriptLoad = new Promise((resolve, reject) => {
+    // A tag this loader did not track (an old copy of the page, hot reload)
+    // may never fire load again, so start from a fresh one.
+    document.querySelector(`#${SCRIPT_ID}`)?.remove();
     const script = document.createElement("script");
     script.id = SCRIPT_ID;
     script.src = SCRIPT_SRC;
     script.async = true;
-    script.addEventListener("load", () => resolve());
-    script.addEventListener("error", () => {
+    const fail = (message: string) => {
       script.remove();
       scriptLoad = undefined;
-      reject(new Error("Turnstile script failed to load"));
+      reject(new Error(message));
+    };
+    script.addEventListener("load", () => {
+      if (window.turnstile) {
+        resolve();
+      } else {
+        fail("Turnstile API missing after script load");
+      }
     });
+    script.addEventListener("error", () =>
+      fail("Turnstile script failed to load")
+    );
     document.head.append(script);
   });
   return scriptLoad;
@@ -100,6 +119,12 @@ export const TurnstileWidget = ({
   const [scriptReady, setScriptReady] = useState(
     () => typeof window !== "undefined" && Boolean(window.turnstile)
   );
+  // Read the latest onToken without re-running the loader, so a parent that
+  // passes a new callback each render cannot start a reload loop.
+  const onTokenRef = useRef(onToken);
+  useEffect(() => {
+    onTokenRef.current = onToken;
+  }, [onToken]);
 
   useEffect(() => {
     let cancelled = false;
@@ -126,22 +151,23 @@ export const TurnstileWidget = ({
       return;
     }
     let cancelled = false;
-    loadTurnstileScript().then(
-      () => {
+    const load = async () => {
+      try {
+        await loadTurnstileScript();
         if (!cancelled) {
           setScriptReady(true);
         }
-      },
-      () => {
+      } catch {
         if (!cancelled) {
-          onToken("");
+          onTokenRef.current("");
         }
       }
-    );
+    };
+    void load();
     return () => {
       cancelled = true;
     };
-  }, [onToken, scriptReady, siteKey]);
+  }, [scriptReady, siteKey]);
 
   useEffect(() => {
     const container = containerRef.current;
