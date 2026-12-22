@@ -629,7 +629,7 @@ export const applySavedAddress = (
   const touched = Boolean(values.deliveryStreet.trim());
   return {
     ...values,
-    phone: fill(values.phone, saved.phone),
+    phone: formatUsPhone(fill(values.phone, saved.phone)),
     ...(touched
       ? {}
       : {

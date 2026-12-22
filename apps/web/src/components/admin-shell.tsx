@@ -184,6 +184,7 @@ export const AdminShell = ({
               to="/admin"
               search={{ tab: "inventory" }}
               hash="register-totes"
+              onClick={close}
               className="btn btn-primary btn-sm"
             >
               + Add Totes

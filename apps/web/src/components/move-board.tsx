@@ -58,6 +58,7 @@ interface AddResult {
   bins: Bin[];
   inUse: string[];
   overLimit: string[];
+  unavailable?: string[];
 }
 
 const addSummary = (result: AddResult) =>
@@ -69,6 +70,8 @@ const addSummary = (result: AddResult) =>
       `In use on another move: ${result.inUse.join(", ")}.`,
     result.overLimit.length &&
       `Over the number of totes on this order: ${result.overLimit.join(", ")}.`,
+    result.unavailable?.length &&
+      `Not available to rent right now: ${result.unavailable.join(", ")}.`,
   ]
     .filter(Boolean)
     .join(" ");

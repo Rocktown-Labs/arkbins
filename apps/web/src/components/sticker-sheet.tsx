@@ -206,7 +206,7 @@ export const stickerSettings = (
     typeof search.start === "string"
       ? search.start
       : STICKER_SHEET_DEFAULTS.start,
-  target: search.target === "here" ? "here" : "live",
+  target: search.target === "here" ? "here" : STICKER_SHEET_DEFAULTS.target,
 });
 
 // The page origin never changes while mounted; the server render has none (null) so hydration

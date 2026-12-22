@@ -53,7 +53,7 @@ const FIELDS: readonly [keyof Draft, string, number][] = [
   ["unit", "Apt / unit", 40],
   ["city", "City", 60],
   ["zip", "ZIP code", 5],
-  ["phone", "Phone", 30],
+  ["phone", "Phone", 20],
 ];
 
 export const SavedAddressPanel = () => {
@@ -69,6 +69,16 @@ export const SavedAddressPanel = () => {
       if (r.ok && r.body.profile) {
         setDraft(toDraft(r.body.profile));
       } else {
+        setDraft(
+          toDraft({
+            city: null,
+            phone: null,
+            street: null,
+            unit: null,
+            updatedAt: null,
+            zip: null,
+          })
+        );
         setMessage(failure(r, "Could not load your saved address"));
       }
     });
@@ -117,7 +127,10 @@ export const SavedAddressPanel = () => {
                 maxLength={max}
                 inputMode={key === "zip" ? "numeric" : undefined}
                 value={draft[key]}
-                onChange={(e) => setDraft({ ...draft, [key]: e.target.value })}
+                onChange={(e) => {
+                  setDraft({ ...draft, [key]: e.target.value });
+                  setMessage("");
+                }}
               />
             </label>
           ))}
