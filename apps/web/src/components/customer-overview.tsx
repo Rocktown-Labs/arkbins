@@ -2,6 +2,7 @@
 // filled from the signed-in customer's live orders.
 import { Link } from "@tanstack/react-router";
 
+import type { OrderProgress } from "../../../server/src/dispatch";
 import type { Order } from "../../../server/src/orders";
 import {
   customerStatus,
@@ -14,6 +15,19 @@ import {
   shortRef,
   windowText,
 } from "../lib/order-display";
+
+export type ProgressMap = Readonly<Record<string, OrderProgress>>;
+
+// Totes packed across the given progress rows, as counts and a whole percent.
+export const packedShare = (rows: readonly OrderProgress[]) => {
+  const totes = rows.reduce((sum, r) => sum + r.totes, 0);
+  const packed = rows.reduce((sum, r) => sum + Math.min(r.packed, r.totes), 0);
+  return {
+    packed,
+    percent: totes ? Math.round((packed / totes) * 100) : 0,
+    totes,
+  };
+};
 
 export const splitMoves = (orders: readonly Order[]) => ({
   active: orders
@@ -34,8 +48,15 @@ const progressText = (o: Order) =>
     ? `Arrives ${formatOrderDate(o.startDate)} · ${windowText(o.deliveryWindow)}`
     : `Pickup ${formatOrderDate(o.endDate)}`;
 
-export const RentalTicket = ({ order: o }: { order: Order }) => {
+export const RentalTicket = ({
+  order: o,
+  progress,
+}: {
+  order: Order;
+  progress?: OrderProgress;
+}) => {
   const meta = customerStatus(o.status);
+  const share = progress ? packedShare([progress]) : undefined;
   return (
     <article className="rental-ticket-card">
       <Link
@@ -79,6 +100,26 @@ export const RentalTicket = ({ order: o }: { order: Order }) => {
             <span>{progressText(o)}</span>
             <span>{o.weeks === 1 ? "1 week" : `${o.weeks} weeks`}</span>
           </div>
+          {share && (
+            <>
+              <div
+                className="entity-progress-track"
+                role="progressbar"
+                aria-label="Totes packed"
+                aria-valuemin={0}
+                aria-valuemax={share.totes}
+                aria-valuenow={share.packed}
+              >
+                <div
+                  className="entity-progress-fill"
+                  style={{ width: `${share.percent}%` }}
+                />
+              </div>
+              <span className="table-sub">
+                {share.packed} of {share.totes} totes packed
+              </span>
+            </>
+          )}
         </div>
       </Link>
     </article>
@@ -113,14 +154,20 @@ const PastMoveRow = ({ order: o }: { order: Order }) => {
   );
 };
 
-export const MoveLists = ({ orders }: { orders: readonly Order[] }) => {
+export const MoveLists = ({
+  orders,
+  progress,
+}: {
+  orders: readonly Order[];
+  progress?: ProgressMap;
+}) => {
   const { active, past } = splitMoves(orders);
   return (
     <>
       {active.length > 0 && (
         <div className="rental-ticket-stack">
           {active.map((o) => (
-            <RentalTicket key={o.id} order={o} />
+            <RentalTicket key={o.id} order={o} progress={progress?.[o.id]} />
           ))}
         </div>
       )}
@@ -156,9 +203,11 @@ const NoMoves = () => (
 const StatCards = ({
   orders,
   today,
+  progress,
 }: {
   orders: readonly Order[];
   today: string;
+  progress?: ProgressMap;
 }) => {
   const { active, past } = splitMoves(orders);
   // The soonest delivery or pickup across every active rental.
@@ -166,6 +215,10 @@ const StatCards = ({
     .map((o) => nextMilestone(o, today))
     .toSorted((a, b) => a.date.localeCompare(b.date));
   const totes = active.reduce((sum, o) => sum + o.totes, 0);
+  const rows = progress
+    ? active.flatMap((o) => (progress[o.id] ? [progress[o.id]] : []))
+    : [];
+  const share = rows.length ? packedShare(rows) : undefined;
   return (
     <section className="customer-stat-grid" aria-label="Move summary">
       <div className="customer-stat-card">
@@ -191,6 +244,17 @@ const StatCards = ({
         </span>
       </div>
       <div className="customer-stat-card">
+        <span className="customer-stat-label">Totes Packed</span>
+        <strong className="customer-stat-value">
+          {share ? `${share.percent}%` : "—"}
+        </strong>
+        <span className="customer-stat-sub">
+          {share
+            ? `${share.packed} of ${share.totes} totes`
+            : "Scan stickers as you pack"}
+        </span>
+      </div>
+      <div className="customer-stat-card">
         <span className="customer-stat-label">Moves</span>
         <strong className="customer-stat-value">{orders.length}</strong>
         <span className="customer-stat-sub">
@@ -206,11 +270,13 @@ export const CustomerOverview = ({
   name,
   today,
   ready,
+  progress,
 }: {
   orders: readonly Order[];
   name: string;
   today: string;
   ready: boolean;
+  progress?: ProgressMap;
 }) => (
   <>
     <div className="admin-page-head">
@@ -218,9 +284,13 @@ export const CustomerOverview = ({
         <h1>Welcome back, {name.split(/\s+/u)[0] || "there"}</h1>
       </div>
     </div>
-    {ready && <StatCards orders={orders} today={today} />}
+    {ready && <StatCards orders={orders} today={today} progress={progress} />}
     {!ready && <p className="table-sub">Loading your rentals…</p>}
     {ready &&
-      (orders.length === 0 ? <NoMoves /> : <MoveLists orders={orders} />)}
+      (orders.length === 0 ? (
+        <NoMoves />
+      ) : (
+        <MoveLists orders={orders} progress={progress} />
+      ))}
   </>
 );

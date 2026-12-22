@@ -4,13 +4,14 @@ import type { FormEvent } from "react";
 import { z } from "zod";
 
 import { formatFullAddressLine } from "../lib/address-lookup";
-import { authClient } from "../lib/auth-client";
+import { authClient, baseURL } from "../lib/auth-client";
 import {
   DELIVERY_WINDOWS,
   addDaysToIsoDate,
   deliveryWindowCode,
   getAvailableDeliveryWindows,
   reconcileDeliveryTiming,
+  applySavedAddress,
   createInitialBookingValues,
   formatReadableDate,
   formatUsPhone,
@@ -25,6 +26,7 @@ import type {
   BookingFormValues,
   BookingStep,
   FieldErrors,
+  SavedAddress,
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
@@ -114,6 +116,27 @@ export const BookingWizard = ({
     createInitialBookingValues(initialPackage)
   );
   const [errors, setErrors] = useState<FieldErrors>({});
+  // A signed-in customer's saved address fills the blank contact fields once.
+  const sessionId = session?.id;
+  useEffect(() => {
+    if (!sessionId) {
+      return;
+    }
+    let active = true;
+    fetch(`${baseURL}/api/me/profile`, { credentials: "include" })
+      .then(async (r) => (r.ok ? r.json() : null))
+      .then((body: { profile?: SavedAddress } | null) => {
+        if (active && body?.profile) {
+          const saved = body.profile;
+          setValues((prev) => applySavedAddress(prev, saved));
+        }
+        return null;
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
   // Ticks every minute so same-day windows and the calendar roll over in an open tab.
   const now = useNow();
   const [timingNotice, setTimingNotice] = useState("");

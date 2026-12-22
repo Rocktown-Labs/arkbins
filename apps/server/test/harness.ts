@@ -119,6 +119,10 @@ export const startWorker = async ({ photos = true } = {}) => {
         "DELETE FROM tote_receipts",
         "UPDATE tote_plan SET outstanding=0,received_total=0,updated_by=NULL,request_id=NULL",
         "DELETE FROM audit_events",
+        "DELETE FROM order_dispatch",
+        "DELETE FROM staff",
+        "DELETE FROM fleet_units",
+        "DELETE FROM customer_profiles",
       ].map((sql) => db.prepare(sql))
     );
     // Photo rows cascade away with their orders; their stored files have to be emptied too.

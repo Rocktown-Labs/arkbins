@@ -6,6 +6,7 @@ import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
+import { dispatch } from "./dispatch";
 import { moves } from "./moves";
 import {
   capacitySql,
@@ -1109,4 +1110,5 @@ export const orders = new Hono<OrdersEnv>()
       200
     );
   })
-  .route("/", moves);
+  .route("/", moves)
+  .route("/", dispatch);

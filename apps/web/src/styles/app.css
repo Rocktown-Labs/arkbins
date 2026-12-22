@@ -11121,8 +11121,11 @@ fieldset.ledger-filters {
   min-width: 0;
 }
 @media (max-width: 860px) {
+  /* The drawer stops above the bottom tab bar so its Sign out button stays tappable. */
   .ops-shell .admin-sidebar.open {
     display: flex;
+    bottom: calc(76px + env(safe-area-inset-bottom));
+    overflow-y: auto;
   }
 }
 /* The demo used buttons for these cards; as links they must not underline. */
