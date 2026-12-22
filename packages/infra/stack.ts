@@ -123,7 +123,11 @@ export const arkbinsStack = (production = false) =>
     },
     Effect.gen(function* arkbins() {
       const stage = yield* Alchemy.Stage;
-      const { names, webOrigin, authUrl } = deploymentTarget(stage, production);
+      const { names, webOrigin, authUrl, customDomains } = deploymentTarget(
+        stage,
+        production,
+        process.env.ARKBINS_PRODUCTION_DOMAINS
+      );
       if (production && process.env.ARKBINS_PRODUCTION_READY !== "yes") {
         throw new Error(
           "Production readiness must be verified before deployment"
@@ -189,7 +193,7 @@ export const arkbinsStack = (production = false) =>
       }).pipe(Alchemy.RemovalPolicy.protect(production));
       const server = yield* Cloudflare.Worker("server", {
         name: names.server,
-        ...(production
+        ...(customDomains
           ? { domain: new URL(authUrl).hostname, workersDev: false }
           : {}),
         main: "../../apps/server/src/index.ts",
@@ -226,7 +230,7 @@ export const arkbinsStack = (production = false) =>
       }).pipe(Alchemy.RemovalPolicy.protect(production));
       const web = yield* Cloudflare.Website.Vite("web", {
         name: names.web,
-        ...(production
+        ...(customDomains
           ? { domain: new URL(webOrigin).hostname, workersDev: false }
           : {}),
         rootDir: "../../apps/web",

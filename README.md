@@ -94,11 +94,16 @@ Run standalone Node/Bun tools that use Varlock from the owning app directory so 
 
 `alchemy profile edit` stores the selected Axiom, Cloudflare, Neon, PlanetScale, and/or Prisma provider profiles under `~/.alchemy`; no provider-specific setup command is required by this scaffold.
 
-Previews use the `auth`, `local`, or `pr-<number>` stages through `alchemy.run.ts`. Production has its own entry point, `production.run.ts`, with separate D1, R2, and Workers on `arkbins.com` and `api.arkbins.com`:
+Previews use the `auth`, `local`, or `pr-<number>` stages through `alchemy.run.ts`. Production has its own entry point, `production.run.ts`, with separate D1, R2, and Workers. `ARKBINS_PRODUCTION_DOMAINS` is required and has no default:
+
+- `custom` attaches `arkbins.com` and `api.arkbins.com` and turns off the workers.dev URLs.
+- `workers-dev` leaves DNS untouched and serves from `arkbins-production-web.rocktown-labs.workers.dev` and `arkbins-production-api.rocktown-labs.workers.dev`.
 
 ```bash
-cd packages/infra && ARKBINS_PRODUCTION_READY=yes bun run deploy:production
+cd packages/infra && ARKBINS_PRODUCTION_READY=yes ARKBINS_PRODUCTION_DOMAINS=workers-dev bun run deploy:production
 ```
+
+Moving from `workers-dev` to `custom` later keeps the same Workers, D1, and R2; only the routes change. Signed-in users sign in again on the new host, and the Stripe webhook endpoint URL must be updated when switching.
 
 The production deploy refuses to run unless the readiness flag is set and live `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, and `RADAR_SECRET_KEY` are supplied. Set the flag only after live payments, the Stripe webhook, and every launch check are verified.
 
