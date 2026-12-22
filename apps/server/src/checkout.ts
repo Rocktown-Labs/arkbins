@@ -7,12 +7,14 @@ import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation } from "./order-ops";
 import type { Capacity } from "./order-ops";
-import type { windows } from "./order-policy";
+import type { PricedWeeks, windows } from "./order-policy";
 import {
   bookingTimeError,
   kits,
-  orderInput,
+  orderFields,
+  withRentalLength,
   quote,
+  rentalLengthLabel,
   taxedCities,
   taxOn,
 } from "./order-policy";
@@ -26,35 +28,38 @@ import type { StripeEnv } from "./stripe-client";
 
 export const PENDING_TTL_MINUTES = 30;
 
-export const checkoutInput = orderInput.extend({
-  email: z.email(),
-  turnstileToken: z.string().max(2048).optional(),
-  "cf-turnstile-response": z.string().max(2048).optional(),
-  extras: z
-    .strictObject({
-      stacks: z.number().int().min(0).max(20),
-      dollies: z.number().int().min(0).max(20),
-      blankets: z.number().int().min(0).max(20),
-      donations: z.number().int().min(1).max(20),
-      travel: z.boolean(),
-    })
-    .optional(),
-  agreement: z
-    .strictObject({
-      name: z.string().trim().min(1).max(150),
-      signature: z.string().trim().min(1).max(150),
-      pickup: z.string().max(60),
-      accepted: z.literal(true),
-    })
-    .optional(),
-});
+export const checkoutInput = withRentalLength(
+  orderFields.extend({
+    email: z.email(),
+    turnstileToken: z.string().max(2048).optional(),
+    "cf-turnstile-response": z.string().max(2048).optional(),
+    extras: z
+      .strictObject({
+        stacks: z.number().int().min(0).max(20),
+        dollies: z.number().int().min(0).max(20),
+        blankets: z.number().int().min(0).max(20),
+        donations: z.number().int().min(1).max(20),
+        travel: z.boolean(),
+      })
+      .optional(),
+    agreement: z
+      .strictObject({
+        name: z.string().trim().min(1).max(150),
+        signature: z.string().trim().min(1).max(150),
+        pickup: z.string().max(60),
+        accepted: z.literal(true),
+      })
+      .optional(),
+  })
+);
+
 export type CheckoutInput = z.infer<typeof checkoutInput>;
 
 export interface PendingOrder {
   id: string;
   email: string;
   kit: keyof typeof kits;
-  weeks: 1 | 2 | 3;
+  weeks: PricedWeeks;
   totes: number;
   dollies: number;
   donationTotes: number;
@@ -158,7 +163,7 @@ const bookingConflict = async (
       },
     };
   }
-  const free = await capacity(db, input.startDate, input.weeks * 7);
+  const free = await capacity(db, input.startDate, input.days);
   const donationShort =
     free?.freeDonationTotes !== null &&
     free?.freeDonationTotes !== undefined &&
@@ -259,7 +264,7 @@ const openStripeCheckout = async (
             currency: "usd",
             unit_amount: amountCents,
             product_data: {
-              name: `${simulated ? "TEST ORDER · " : ""}${kit.name} · ${options.input.weeks} week${options.input.weeks === 1 ? "" : "s"}`,
+              name: `${simulated ? "TEST ORDER · " : ""}${kit.name} · ${rentalLengthLabel(options.input.days)}`,
             },
           },
         },
@@ -367,7 +372,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
     )
     .bind(
       options.input.startDate,
-      options.input.weeks * 7,
+      options.input.days,
       email,
       id,
       options.input.kit,

@@ -39,6 +39,7 @@ const order = (over: Partial<Order>): Order =>
     email: "qa-customer@example.invalid",
     kit: "2br",
     weeks: 2,
+    days: 14,
     city: "Little Rock",
     totes: 30,
     dollies: 2,

@@ -32,7 +32,7 @@ const makeValidValues = (
   overrides: Partial<BookingFormValues> = {}
 ): BookingFormValues => ({
   pkg: "small-home",
-  weeks: 2,
+  rentalDays: 14,
   deliveryDate: "2026-12-18",
   deliveryWindow: DELIVERY_WINDOWS[1],
   pickupWindow: DELIVERY_WINDOWS[2],
@@ -406,6 +406,31 @@ describe("multi-step booking validation", () => {
     expect(direct.extraTenBins).toBe(6);
     expect(direct.donationBins).toBe(1);
     expect(direct.includeDonationTote).toBe(true);
+  });
+
+  it.each([
+    [7, "2026-12-25"],
+    [14, "2027-01-01"],
+    [21, "2027-01-08"],
+    [28, "2027-01-15"],
+    [30, "2027-01-17"],
+  ] as const)("picks up %i days after delivery", (rentalDays, pickup) => {
+    const payload = sanitizeBookingPayload(makeValidValues({ rentalDays }));
+    expect(payload.rentalDays).toBe(rentalDays);
+    expect(payload.pickupDate).toBe(pickup);
+  });
+
+  it("rejects rental lengths the server does not offer", () => {
+    for (const rentalDays of [0, 29, 31, 35]) {
+      const result = validateStep(
+        2,
+        makeValidValues({ rentalDays: rentalDays as 14 }),
+        FIXED_NOW
+      );
+      expect(result.errors.rentalDays).toBe(
+        "Choose a rental length (1 to 4 weeks or 30 days)."
+      );
+    }
   });
 });
 

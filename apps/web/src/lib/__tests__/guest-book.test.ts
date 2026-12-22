@@ -13,7 +13,7 @@ describe("unauthenticated /book guest checkout", () => {
     const success = readSource("../../routes/book.success.tsx");
     const cancel = readSource("../../routes/book.cancel.tsx");
     const root = readSource("../../routes/__root.tsx");
-    const packages = readSource("../../components/PackagesAndSizing.tsx");
+    const packages = readSource("../../components/packages-and-sizing.tsx");
     expect(book).toContain("Outlet");
     expect(index).toContain("BookingWizard");
     expect(wizard).toContain("Choose your package");
@@ -24,7 +24,7 @@ describe("unauthenticated /book guest checkout", () => {
     expect(wizard).toContain("turnstile-slot");
     expect(wizard).toContain("Optional add-ons");
     expect(wizard).toContain("Where should we deliver?");
-    expect(packages).toContain("package: pkg.key, step: 'dates'");
+    expect(packages).toContain("<PricingMatrix />");
     expect(success).toContain('createFileRoute("/book/success")');
     expect(cancel).toContain('createFileRoute("/book/cancel")');
     expect(root).toContain('"/book/success"');

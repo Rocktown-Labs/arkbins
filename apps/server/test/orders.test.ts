@@ -149,25 +149,28 @@ describe("orders", () => {
     ).toMatchObject({ subtotalCents: 8000, taxCents: null, totalCents: null });
   });
 
-  test("two-week Ozark package prices match the homepage", async () => {
+  test("1 to 4 week package prices match the homepage matrix", async () => {
     const catalog = await bodyOf<{
-      kits: Record<string, { name: string; priceCents: { 2: number } }>;
+      kits: Record<
+        string,
+        { name: string; priceCents: Record<1 | 2 | 3 | 4, number> }
+      >;
     }>(alex, "GET", "/api/catalog");
     expect(catalog.kits["1br"]).toMatchObject({
       name: "Mini Move",
-      priceCents: { 2: 12_999 },
+      priceCents: { 1: 8000, 2: 12_999, 3: 17_998, 4: 22_997 },
     });
     expect(catalog.kits["2br"]).toMatchObject({
       name: "Apartment Move",
-      priceCents: { 2: 19_900 },
+      priceCents: { 1: 14_899, 2: 19_900, 3: 24_899, 4: 29_898 },
     });
     expect(catalog.kits["3br"]).toMatchObject({
       name: "Small Home Move",
-      priceCents: { 2: 34_900 },
+      priceCents: { 1: 29_899, 2: 34_900, 3: 39_899, 4: 44_898 },
     });
     expect(catalog.kits["4br"]).toMatchObject({
       name: "Large Home Move",
-      priceCents: { 2: 49_900 },
+      priceCents: { 1: 44_899, 2: 49_900, 3: 54_899, 4: 59_898 },
     });
   });
 
@@ -237,7 +240,12 @@ describe("orders", () => {
   test("validates input", async () => {
     const bad = [
       { startDate: "2020-01-01" },
-      { weeks: 4 },
+      { weeks: 5 },
+      { weeks: 0 },
+      { weeks: undefined, days: 29 },
+      { weeks: undefined, days: 31 },
+      { weeks: 2, days: 30 },
+      { weeks: 3, days: 28 },
       { extra: 1 },
       { deliveryWindow: "07-09" },
       { city: "" },
@@ -250,6 +258,86 @@ describe("orders", () => {
       // oxlint-disable-next-line no-await-in-loop
       expect(await bookStatus(alex, over)).toBe(400);
     }
+  });
+});
+
+const freeTotesFrom = async (start: string) => {
+  const body = await bodyOf<{ availableTotes: number }>(
+    alex,
+    "GET",
+    `/api/availability?start=${start}&days=7`
+  );
+  return body.availableTotes;
+};
+
+describe("4-week and 30-day rentals", () => {
+  const S = 400;
+  const free = freeTotesFrom;
+
+  test("30 days holds stock through day 29 and frees it on pickup day 30", async () => {
+    const order = await bookOrder(alex, {
+      kit: "4br",
+      weeks: undefined,
+      days: 30,
+      startDate: future(S),
+    });
+    expect(order).toMatchObject({
+      days: 30,
+      weeks: 4,
+      endDate: future(S + 30),
+      subtotalCents: 59_898,
+    });
+    // The capacity lookback must reach an order that started 29 days earlier.
+    expect(await free(future(S + 29))).toBe(20);
+    expect(await free(future(S + 30))).toBe(100);
+    expect(
+      await bookStatus(sam, { kit: "4br", startDate: future(S + 29) })
+    ).toBe(409);
+    expect(
+      await bookStatus(sam, { kit: "4br", startDate: future(S + 30) })
+    ).toBe(201);
+  });
+
+  test("4 weeks is 28 days at the same price as 30 days", async () => {
+    const order = await bookOrder(alex, {
+      kit: "4br",
+      weeks: 4,
+      startDate: future(S),
+    });
+    expect(order).toMatchObject({
+      days: 28,
+      weeks: 4,
+      endDate: future(S + 28),
+      subtotalCents: 59_898,
+    });
+    expect(await free(future(S + 27))).toBe(20);
+    expect(await free(future(S + 28))).toBe(100);
+    expect(
+      await bodyOf(alex, "POST", "/api/quote", {
+        kit: "4br",
+        days: 30,
+        city: "Searcy",
+      })
+    ).toMatchObject({ days: 30, weeks: 4, subtotalCents: 59_898 });
+  });
+
+  test("availability over a 30-day window counts every overlapping day", async () => {
+    await bookOrder(alex, { kit: "4br", startDate: future(S + 29), weeks: 1 });
+    const body = await bodyOf<{ availableTotes: number }>(
+      sam,
+      "GET",
+      `/api/availability?start=${future(S)}&days=30`
+    );
+    expect(body.availableTotes).toBe(20);
+    const after = await bodyOf<{ availableTotes: number }>(
+      sam,
+      "GET",
+      `/api/availability?start=${future(S)}&days=28`
+    );
+    expect(after.availableTotes).toBe(100);
+    expect(
+      await statusOf(sam, "GET", `/api/availability?start=${future(S)}&days=31`)
+    ).toBe(400);
   });
 });
 
@@ -507,14 +595,14 @@ describe("late pickups", () => {
       lateFeeCents: 9998,
       lateReason: "customer",
       status: "picked_up",
-      subtotalCents: 14_901 + 9998,
+      subtotalCents: 14_899 + 9998,
       taxCents: 1676 + 1125,
-      totalCents: 16_577 + 11_123,
+      totalCents: 16_575 + 11_123,
     });
   });
 
-  test("the fee is the kit's next-week price: 2-week 2br pays the 2->3 step", async () => {
-    // Apartment Move: 2 weeks $199, 3 weeks $248.99, so one late week costs $49.99 plus Searcy tax.
+  test("the fee is the published $49.99 week: 2-week 2br pays one week", async () => {
+    // Apartment Move: one late week costs $49.99 plus Searcy tax.
     const id = await deliveredLate(5, { weeks: 2 });
     expect(
       await advanceBody(id, "delivered", { lateReason: "customer" })
@@ -539,7 +627,7 @@ describe("late pickups", () => {
       lateDays: 2,
       lateFeeCents: 0,
       lateReason: "arkbins",
-      totalCents: 16_577,
+      totalCents: 16_575,
     });
   });
 
@@ -549,7 +637,7 @@ describe("late pickups", () => {
       await advanceBody(id, "delivered", { lateReason: "customer" })
     ).toMatchObject({
       lateFeeCents: 4999,
-      subtotalCents: 19_900,
+      subtotalCents: 14_899 + 4999,
       taxCents: null,
       totalCents: null,
     });

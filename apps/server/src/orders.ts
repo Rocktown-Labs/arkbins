@@ -139,7 +139,7 @@ export interface InventoryItem {
   updatedAt: string;
 }
 
-const columns = `id,user_id AS userId,email,kit,weeks,totes,dollies,donation_totes AS donationTotes,city,
+const columns = `id,user_id AS userId,email,kit,weeks,CAST(julianday(end_date)-julianday(start_date) AS INTEGER) AS days,totes,dollies,donation_totes AS donationTotes,city,
 start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,delivery_address AS deliveryAddress,
 pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,returned_totes AS returnedTotes,
@@ -521,9 +521,7 @@ export const orders = new Hono<OrdersEnv>()
     validator("query", parse(availabilityQuery, "Invalid availability query")),
     async (c) => {
       const q = c.req.valid("query");
-      const free = await withRetry(() =>
-        capacity(c.env.DB, q.start, q.weeks * 7)
-      );
+      const free = await withRetry(() => capacity(c.env.DB, q.start, q.days));
       const donation = free?.freeDonationTotes ?? null;
       return c.json(
         {
@@ -643,7 +641,7 @@ export const orders = new Hono<OrdersEnv>()
               )
                 .bind(
                   b.startDate,
-                  b.weeks * 7,
+                  b.days,
                   crypto.randomUUID(),
                   user.id,
                   user.email,
@@ -679,6 +677,7 @@ export const orders = new Hono<OrdersEnv>()
             orderId: result.row.id,
             kit: b.kit,
             weeks: b.weeks,
+            days: b.days,
             city: b.city,
             totes: q.totes,
             dollies: q.dollies,
@@ -727,12 +726,13 @@ export const orders = new Hono<OrdersEnv>()
             );
           }
           const free = await withRetry(() =>
-            capacity(c.env.DB, b.startDate, b.weeks * 7)
+            capacity(c.env.DB, b.startDate, b.days)
           );
           logEvent("order.rejected", requestId, {
             reason: "capacity",
             kit: b.kit,
             weeks: b.weeks,
+            days: b.days,
             freeTotes: free?.freeTotes,
             freeDollies: free?.freeDollies,
             ...timing,

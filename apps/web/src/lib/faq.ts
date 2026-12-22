@@ -24,11 +24,11 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "What is included with every rental?",
-    a: "Every package includes heavy-duty 27-gallon bins, rolling dollies, statewide Arkansas delivery and pickup, a full two-week (14-day) rental, built-in QR bin tracking in ArkBins, and 1 free red-lid donation bin. Apartment, Small Home, and Large Home packages also include moving blankets. All rentals include priority scheduling. ArkBins rents and transports the bins; we are not a household moving crew.",
+    a: "Every package includes heavy-duty 27-gallon bins, rolling dollies, statewide Arkansas delivery and pickup, a two-week (14-day) rental (or a cheaper 1-week rental), built-in QR bin tracking in ArkBins, and 1 free red-lid donation bin. Apartment, Small Home, and Large Home packages also include moving blankets. All rentals include priority scheduling. ArkBins rents and transports the bins; we are not a household moving crew.",
   },
   {
     q: "What if I need extra time beyond two weeks?",
-    a: `Extra weeks are ${EXTRA_WEEK} each. You can add a 3rd or 4th week during booking or extend from your ArkBins account before your scheduled pickup window if a closing or move-in date shifts.`,
+    a: `Extra weeks are ${EXTRA_WEEK} each. You can add a 3rd or 4th week during booking (30 days costs the same as 4 weeks) or extend from your ArkBins account before your scheduled pickup window if a closing or move-in date shifts.`,
   },
   {
     q: "How do payments and deposits work?",

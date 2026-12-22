@@ -2,40 +2,51 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { z } from "zod";
 
-// Two-week Ozark package prices. Extra weeks are $49.99; a 1-week rental is the
-// two-week price minus that extra-week step so late-pickup math stays consistent.
-const EXTRA_WEEK_CENTS = 4999;
-const twoWeekPrice = (cents: number) =>
+// Ozark package prices by priced week. Two weeks is the standard price and each
+// week past two adds $49.99. One-week prices are set on their own so they end in
+// .99 (Mini $80), which means the 1-week saving is not always exactly $49.99.
+// Keep apps/web/src/lib/bundles.ts in step with these numbers.
+export const EXTRA_WEEK_CENTS = 4999;
+const packagePrices = (oneWeekCents: number, twoWeekCents: number) =>
   ({
-    1: cents - EXTRA_WEEK_CENTS,
-    2: cents,
-    3: cents + EXTRA_WEEK_CENTS,
+    1: oneWeekCents,
+    2: twoWeekCents,
+    3: twoWeekCents + EXTRA_WEEK_CENTS,
+    4: twoWeekCents + 2 * EXTRA_WEEK_CENTS,
   }) as const;
+
+// Bookable rental lengths in days, and the priced week each one bills as.
+// 30 days bills as 4 weeks: the 2 extra days are free, but pickup is still day 30.
+export const rentalLengths = { 7: 1, 14: 2, 21: 3, 28: 4, 30: 4 } as const;
+export type RentalDays = keyof typeof rentalLengths;
+export type PricedWeeks = (typeof rentalLengths)[RentalDays];
+export const rentalLengthLabel = (days: number) =>
+  days % 7 === 0 ? `${days / 7} week${days === 7 ? "" : "s"}` : `${days} days`;
 
 export const kits = {
   "1br": {
     name: "Mini Move",
     totes: 10,
     dollies: 1,
-    priceCents: twoWeekPrice(12_999),
+    priceCents: packagePrices(8000, 12_999),
   },
   "2br": {
     name: "Apartment Move",
     totes: 20,
     dollies: 2,
-    priceCents: twoWeekPrice(19_900),
+    priceCents: packagePrices(14_899, 19_900),
   },
   "3br": {
     name: "Small Home Move",
     totes: 40,
     dollies: 4,
-    priceCents: twoWeekPrice(34_900),
+    priceCents: packagePrices(29_899, 34_900),
   },
   "4br": {
     name: "Large Home Move",
     totes: 80,
     dollies: 8,
-    priceCents: twoWeekPrice(49_900),
+    priceCents: packagePrices(44_899, 49_900),
   },
 } as const;
 export const cities = [
@@ -91,8 +102,10 @@ export const issueCategories = [
   "billing",
   "other",
 ] as const;
-// Longest rental is 3 weeks, so only booked orders starting within 21 days before a date can overlap it.
-export const MAX_RENTAL_DAYS = 21;
+// Longest rental is 30 days, so only booked orders starting within 30 days before a date can overlap it.
+export const MAX_RENTAL_DAYS = Math.max(
+  ...Object.keys(rentalLengths).map(Number)
+);
 
 // Permissions use Better Auth access control so they match the auth server's model.
 // The role itself comes from the auth middleware (c.var.user.role).
@@ -130,7 +143,8 @@ export const taxRateFor = (city: string) =>
 
 export const quote = (input: {
   kit: keyof typeof kits;
-  weeks: 1 | 2 | 3;
+  weeks: PricedWeeks;
+  days: RentalDays;
   city: string;
 }) => {
   const k = kits[input.kit];
@@ -141,6 +155,7 @@ export const quote = (input: {
   return {
     kit: input.kit,
     weeks: input.weeks,
+    days: input.days,
     city,
     totes: k.totes,
     dollies: k.dollies,
@@ -152,23 +167,23 @@ export const quote = (input: {
   };
 };
 
-// Late pickups: 'customer' (not ready) pays the kit's price for one more week, per started
-// week late; 'arkbins' (our delay) pays nothing. 3-week orders use the 2->3 week step.
+// Late pickups: 'customer' (not ready) pays the published $49.99 extra-week price per
+// started week late, whatever the kit or rental length; 'arkbins' (our delay) pays nothing.
 export const lateReasons = ["customer", "arkbins"] as const;
 export type LateReason = (typeof lateReasons)[number];
 export const lateDays = (endDate: string, on: string) =>
   Math.max(0, Math.round((Date.parse(on) - Date.parse(endDate)) / 86_400_000));
 export const lateFee = (input: {
   kit: keyof typeof kits;
-  weeks: 1 | 2 | 3;
+  weeks: number;
   days: number;
   reason: LateReason;
   taxRateBps: number | null;
 }) => {
-  const p = kits[input.kit].priceCents;
-  const weekCents = input.weeks === 1 ? p[2] - p[1] : p[3] - p[2];
   const feeCents =
-    input.reason === "customer" ? Math.ceil(input.days / 7) * weekCents : 0;
+    input.reason === "customer"
+      ? Math.ceil(input.days / 7) * EXTRA_WEEK_CENTS
+      : 0;
   return { feeCents, taxCents: taxOn(feeCents, input.taxRateBps) };
 };
 
@@ -238,13 +253,54 @@ export const bookingTimeError = (
 };
 
 const kit = z.enum(["1br", "2br", "3br", "4br"]);
-const weeks = z.union([z.literal(1), z.literal(2), z.literal(3)]);
+// A rental length comes as `days` (7, 14, 21, 28 or 30) or, from older clients,
+// as `weeks` (1 to 4, meaning weeks x 7 days). Both may be sent if they agree.
+const weeksField = z.union([
+  z.literal(1),
+  z.literal(2),
+  z.literal(3),
+  z.literal(4),
+]);
+const daysField = z.union([
+  z.literal(7),
+  z.literal(14),
+  z.literal(21),
+  z.literal(28),
+  z.literal(30),
+]);
+const lengthFields = {
+  weeks: weeksField.optional(),
+  days: daysField.optional(),
+};
+/** Adds the checked rental length ({ days, weeks }) to a schema with lengthFields. */
+export const withRentalLength = <
+  T extends z.ZodType<{ weeks?: number; days?: number }>,
+>(
+  schema: T
+) =>
+  schema.transform((v, ctx) => {
+    const days = (v.days ??
+      (v.weeks === undefined ? undefined : v.weeks * 7)) as
+      | RentalDays
+      | undefined;
+    // `weeks` sent with `days` must be the priced week for those days.
+    if (
+      days === undefined ||
+      (v.weeks !== undefined && v.weeks !== rentalLengths[days])
+    ) {
+      ctx.addIssue({ code: "custom", message: "Invalid rental length" });
+      return z.NEVER;
+    }
+    return { ...v, days, weeks: rentalLengths[days] };
+  });
 const city = cityName;
 export const idempotencyKey = z.string().regex(/^[\w-]{8,100}$/u);
-export const quoteInput = z.strictObject({ kit, weeks, city });
-export const orderInput = z.strictObject({
+export const quoteInput = withRentalLength(
+  z.strictObject({ kit, ...lengthFields, city })
+);
+export const orderFields = z.strictObject({
   kit,
-  weeks,
+  ...lengthFields,
   city,
   startDate: z.iso.date(),
   deliveryWindow: z.enum(windows),
@@ -256,6 +312,7 @@ export const orderInput = z.strictObject({
     .regex(/^\+?[\d\s().-]{7,20}$/u),
   notes: z.string().trim().max(500).optional(),
 });
+export const orderInput = withRentalLength(orderFields);
 export const orderAction = z.discriminatedUnion("action", [
   z.strictObject({
     action: z.literal("advance"),
@@ -269,10 +326,13 @@ export const orderAction = z.discriminatedUnion("action", [
     reason: z.string().trim().min(3).max(300).optional(),
   }),
 ]);
-export const availabilityQuery = z.object({
-  start: z.iso.date(),
-  weeks: z.coerce.number().pipe(weeks),
-});
+export const availabilityQuery = withRentalLength(
+  z.object({
+    start: z.iso.date(),
+    weeks: z.coerce.number().pipe(weeksField).optional(),
+    days: z.coerce.number().pipe(daysField).optional(),
+  })
+);
 const page = {
   before: z.iso.datetime().optional(),
   limit: z.coerce.number().int().min(1).max(100).default(50),

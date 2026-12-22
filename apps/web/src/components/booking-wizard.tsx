@@ -35,12 +35,15 @@ import {
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   REFUNDABLE_DEPOSIT,
-  RENTAL_WEEKS_OPTIONS,
+  RENTAL_DAYS_OPTIONS,
   formatOrderLabel,
   formatPackagePickerMeta,
   formatPriceCompact,
+  formatRentalLength,
+  getPackagePrice,
+  rentalLengthOptionLabel,
 } from "../lib/bundles";
-import type { PackageKey, RentalWeeks } from "../lib/bundles";
+import type { PackageKey, RentalDays } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { useNow } from "../lib/use-now";
@@ -74,10 +77,25 @@ const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
 
 interface BookingWizardProps {
   initialPackage?: PackageKey;
+  initialRentalDays?: RentalDays;
   initialStep?: BookingStep;
   embeddedInDashboard?: boolean;
   onCompletedInDashboard?: (orderRef: string) => void;
 }
+
+const rentalLengthHint = (days: RentalDays) => {
+  const extraWeek = formatCurrency(ADDON_PRICING.extraWeek);
+  if (days === 7) {
+    return `Your 1-week rental is 7 days. Need more time? Extend from your Customer Dashboard for ${extraWeek} a week.`;
+  }
+  if (days === 14) {
+    return `Your package includes two full weeks. Extra weeks are ${extraWeek} each, and you can extend anytime from your Customer Dashboard.`;
+  }
+  if (days === 30) {
+    return `Your 30-day rental is priced the same as 4 weeks, so days 29 and 30 are free. You can extend anytime from your Customer Dashboard for ${extraWeek} a week.`;
+  }
+  return `Your ${formatRentalLength(days)} rental includes the extra weeks in the price below. You can extend anytime from your Customer Dashboard for ${extraWeek} a week.`;
+};
 
 const focusFirstError = (fieldErrors: FieldErrors) => {
   const firstKey = Object.keys(fieldErrors)[0] as
@@ -102,6 +120,7 @@ const focusFirstError = (fieldErrors: FieldErrors) => {
 // oxlint-disable-next-line complexity -- keep all five existing wizard panels in the same form.
 export const BookingWizard = ({
   initialPackage,
+  initialRentalDays,
   initialStep,
   embeddedInDashboard = false,
 }: BookingWizardProps) => {
@@ -117,7 +136,7 @@ export const BookingWizard = ({
   const attempt = useRef({ body: "", key: "" });
   const [step, setStep] = useState<BookingStep>(initialStep ?? 1);
   const [values, setValues] = useState<BookingFormValues>(() =>
-    createInitialBookingValues(initialPackage)
+    createInitialBookingValues(initialPackage, initialRentalDays)
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   // A signed-in customer's saved address fills the blank contact fields once.
@@ -187,7 +206,7 @@ export const BookingWizard = ({
   const activePkg = MOVE_PACKAGES[values.pkg];
   const pricing = calculateOrderPricing({
     pkg: values.pkg,
-    weeks: values.weeks,
+    rentalDays: values.rentalDays,
     city: values.deliveryCity || "Little Rock",
     extraTenBins: values.extraTenBins,
     extraDollies: values.extraDollies,
@@ -196,7 +215,7 @@ export const BookingWizard = ({
     outOfTownMove: values.outOfTownMove && !values.samePickupAddress,
   });
 
-  const pickupDate = addDaysToIsoDate(values.deliveryDate, values.weeks * 7);
+  const pickupDate = addDaysToIsoDate(values.deliveryDate, values.rentalDays);
   const totalBins = activePkg.bins + values.extraTenBins * 10;
   const totalDollies = activePkg.dollies + values.extraDollies;
   const totalDonationBins = values.donationBins;
@@ -471,7 +490,7 @@ export const BookingWizard = ({
     const body = JSON.stringify({
       email: v.email,
       kit: kitFromPackage(v.pkg),
-      weeks: v.weeks,
+      days: v.rentalDays,
       city,
       startDate: v.deliveryDate,
       deliveryWindow: deliveryWindowCode(v.deliveryWindow),
@@ -597,16 +616,20 @@ export const BookingWizard = ({
                           </span>
                         </span>
                         <span className="pkg-radio-price">
-                          {formatCurrency(pkg.basePrice)}
+                          {formatCurrency(
+                            getPackagePrice(key, values.rentalDays)
+                          )}
                         </span>
                       </button>
                     );
                   })}
                 </div>
                 <p className="field-hint">
-                  Every package includes priority scheduling, delivery and
-                  pickup, a two-week rental, QR bin tracking in ArkBins, and 1
-                  free red-lid donation bin. Extra weeks: $49.99 each.
+                  Prices shown are for a {formatRentalLength(values.rentalDays)}{" "}
+                  rental. You can change the length on the next step. Every
+                  package includes priority scheduling, delivery and pickup, QR
+                  bin tracking in ArkBins, and 1 free red-lid donation bin.
+                  Extra weeks: {formatCurrency(ADDON_PRICING.extraWeek)} each.
                 </p>
               </div>
             )}
@@ -622,29 +645,25 @@ export const BookingWizard = ({
                   </label>
                   <select
                     id="rental-weeks"
-                    value={values.weeks}
+                    value={values.rentalDays}
                     onChange={(e) =>
                       updateField(
-                        "weeks",
-                        Number(e.target.value) as RentalWeeks
+                        "rentalDays",
+                        Number(e.target.value) as RentalDays
                       )
                     }
                   >
-                    {RENTAL_WEEKS_OPTIONS.filter((week) => week <= 3).map(
-                      (w) => (
-                        <option key={w} value={w}>
-                          {w === 2
-                            ? "Included rental (2 weeks)"
-                            : `${w} weeks (+${formatCurrency((w - 2) * ADDON_PRICING.extraWeek)})`}
-                        </option>
-                      )
-                    )}
+                    {RENTAL_DAYS_OPTIONS.map((d) => (
+                      <option key={d} value={d}>
+                        {rentalLengthOptionLabel(values.pkg, d)}
+                      </option>
+                    ))}
                   </select>
                 </div>
 
                 <RentalCalendar
                   deliveryDate={values.deliveryDate}
-                  weeks={values.weeks}
+                  rentalDays={values.rentalDays}
                   now={now}
                   onSelectDeliveryDate={(iso) =>
                     updateField("deliveryDate", iso)
@@ -709,8 +728,7 @@ export const BookingWizard = ({
                 </div>
 
                 <p className="field-hint">
-                  Your package includes two full weeks. Extra weeks are $49.99
-                  each, and you can extend anytime from your Customer Dashboard.
+                  {rentalLengthHint(values.rentalDays)}
                 </p>
               </div>
             )}
@@ -1345,7 +1363,7 @@ export const BookingWizard = ({
               onClick={() => setMobileSummaryOpen((v) => !v)}
             >
               <span className="mobile-summary-meta">
-                {totalBins} bins · {values.weeks} wks
+                {totalBins} bins · {formatRentalLength(values.rentalDays)}
               </span>
               <strong>
                 {due}
