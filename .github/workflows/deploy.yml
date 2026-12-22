@@ -12,11 +12,6 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, closed]
 
-concurrency:
-  group: >-
-    ${{ github.event_name == 'pull_request' && format('preview-pr-{0}', github.event.pull_request.number) || 'deploy-production' }}
-  cancel-in-progress: false
-
 permissions:
   contents: read
 
@@ -60,6 +55,9 @@ jobs:
     needs: verify
     if: >-
       always() && github.event_name == 'pull_request' && github.event.action != 'closed' && needs.verify.result == 'success' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     env:
@@ -140,6 +138,9 @@ jobs:
   destroy-preview:
     if: >-
       github.event_name == 'pull_request' && github.event.action == 'closed' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.login != 'dependabot[bot]' && github.actor != 'dependabot[bot]'
+    concurrency:
+      group: preview-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -189,8 +190,10 @@ jobs:
 
   deploy-production:
     needs: verify
-    if: >-
-      always() && github.event_name == 'push' && github.ref == 'refs/heads/master' && needs.verify.result == 'success'
+    if: github.event_name == 'push' && github.ref == 'refs/heads/master'
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment: production
