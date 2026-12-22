@@ -119,8 +119,8 @@ export const TurnstileWidget = ({
   const [scriptReady, setScriptReady] = useState(
     () => typeof window !== "undefined" && Boolean(window.turnstile)
   );
-  // Read the latest onToken without re-running the loader, so a parent that
-  // passes a new callback each render cannot start a reload loop.
+  // Read the latest onToken without re-running the effects, so a parent that
+  // passes a new callback each render cannot reload or re-render the widget.
   const onTokenRef = useRef(onToken);
   useEffect(() => {
     onTokenRef.current = onToken;
@@ -157,7 +157,8 @@ export const TurnstileWidget = ({
         if (!cancelled) {
           setScriptReady(true);
         }
-      } catch {
+      } catch (error) {
+        console.warn("Turnstile could not load", error);
         if (!cancelled) {
           onTokenRef.current("");
         }
@@ -172,7 +173,7 @@ export const TurnstileWidget = ({
   useEffect(() => {
     const container = containerRef.current;
     if (!siteKey || !container || typeof window === "undefined") {
-      onToken("");
+      onTokenRef.current("");
       return;
     }
     if (!scriptReady || !window.turnstile) {
@@ -186,25 +187,25 @@ export const TurnstileWidget = ({
       sitekey: siteKey,
       action,
       appearance: "interaction-only",
-      callback: (token) => onToken(token),
-      "expired-callback": () => onToken(""),
-      "error-callback": () => onToken(""),
+      callback: (token) => onTokenRef.current(token),
+      "expired-callback": () => onTokenRef.current(""),
+      "error-callback": () => onTokenRef.current(""),
     });
     return () => {
-      onToken("");
+      onTokenRef.current("");
       if (widgetIdRef.current && window.turnstile) {
         window.turnstile.remove(widgetIdRef.current);
         widgetIdRef.current = "";
       }
     };
-  }, [action, onToken, scriptReady, siteKey]);
+  }, [action, scriptReady, siteKey]);
 
   useEffect(() => {
     if (resetKey && widgetIdRef.current && window.turnstile) {
       window.turnstile.reset(widgetIdRef.current);
-      onToken("");
+      onTokenRef.current("");
     }
-  }, [onToken, resetKey]);
+  }, [resetKey]);
 
   if (!siteKey) {
     return null;
