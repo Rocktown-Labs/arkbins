@@ -84,13 +84,17 @@ interface BookingWizardProps {
 }
 
 const rentalLengthHint = (days: RentalDays) => {
+  const extraWeek = formatCurrency(ADDON_PRICING.extraWeek);
   if (days === 7) {
-    return "Your 1-week rental is 7 days. Need more time? Extend from your Customer Dashboard for $49.99 a week.";
+    return `Your 1-week rental is 7 days. Need more time? Extend from your Customer Dashboard for ${extraWeek} a week.`;
+  }
+  if (days === 14) {
+    return `Your package includes two full weeks. Extra weeks are ${extraWeek} each, and you can extend anytime from your Customer Dashboard.`;
   }
   if (days === 30) {
-    return "Your 30-day rental is priced the same as 4 weeks, so days 29 and 30 are free. You can extend anytime from your Customer Dashboard for $49.99 a week.";
+    return `Your 30-day rental is priced the same as 4 weeks, so days 29 and 30 are free. You can extend anytime from your Customer Dashboard for ${extraWeek} a week.`;
   }
-  return "Your package includes two full weeks. Extra weeks are $49.99 each, and you can extend anytime from your Customer Dashboard.";
+  return `Your ${formatRentalLength(days)} rental includes the extra weeks in the price below. You can extend anytime from your Customer Dashboard for ${extraWeek} a week.`;
 };
 
 const focusFirstError = (fieldErrors: FieldErrors) => {
@@ -621,9 +625,11 @@ export const BookingWizard = ({
                   })}
                 </div>
                 <p className="field-hint">
-                  Every package includes priority scheduling, delivery and
-                  pickup, a two-week rental, QR bin tracking in ArkBins, and 1
-                  free red-lid donation bin. Extra weeks: $49.99 each.
+                  Prices shown are for a {formatRentalLength(values.rentalDays)}{" "}
+                  rental. You can change the length on the next step. Every
+                  package includes priority scheduling, delivery and pickup, QR
+                  bin tracking in ArkBins, and 1 free red-lid donation bin.
+                  Extra weeks: {formatCurrency(ADDON_PRICING.extraWeek)} each.
                 </p>
               </div>
             )}

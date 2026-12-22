@@ -2133,6 +2133,7 @@ select:focus-visible {
 
 .cal-day.is-locked {
   cursor: default;
+  opacity: 0.6;
 }
 
 .cal-day.is-locked:hover {

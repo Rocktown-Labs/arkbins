@@ -242,10 +242,9 @@ export const RentalCalendar = ({
   const shown = Math.min(Math.max(viewMonthIndex, minMonth), maxMonth);
   const hasNext = shown < maxMonth;
   const pickupMonth = isoMonthIndex(pickupDate);
-  const deliveryMonth = isoMonthIndex(deliveryDate);
   // One month shows on phones and two on wider screens; say where the rental
   // continues when its pickup falls past what is on screen.
-  const continuesPast = deliveryMonth <= shown && pickupMonth > shown;
+  const continuesPast = pickupMonth > shown;
 
   const gridProps = {
     minDate,

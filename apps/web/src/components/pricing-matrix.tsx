@@ -2,10 +2,12 @@ import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
 import {
+  ADDON_PRICING,
   DEFAULT_MATRIX_WEEKS,
   MATRIX_WEEKS,
   MOVE_PACKAGES,
   PACKAGE_ORDER,
+  formatPriceCompact,
   formatRentalLength,
   getPackagePrice,
   matrixDays,
@@ -146,7 +148,8 @@ export const PricingMatrix = () => {
         <p>
           Each bin holds 27 gallons. Moving blankets are included with
           Apartment, Small Home and Large Home. Mini Move customers can add four
-          blankets for $15. Prices are before tax.
+          blankets for {formatPriceCompact(ADDON_PRICING.blanketPack)}. Prices
+          are before tax.
         </p>
       </details>
     </div>

@@ -103,7 +103,9 @@ export const issueCategories = [
   "other",
 ] as const;
 // Longest rental is 30 days, so only booked orders starting within 30 days before a date can overlap it.
-export const MAX_RENTAL_DAYS = 30;
+export const MAX_RENTAL_DAYS = Math.max(
+  ...Object.keys(rentalLengths).map(Number)
+);
 
 // Permissions use Better Auth access control so they match the auth server's model.
 // The role itself comes from the auth middleware (c.var.user.role).
