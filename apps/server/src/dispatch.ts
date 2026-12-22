@@ -491,7 +491,9 @@ export const dispatch = new Hono<OrdersEnv>()
     const body = await readCapped(c.req.raw.body, MAX_PHOTO_BYTES);
     if (!body) {
       return c.json(
-        { error: `Photos must be ${MAX_PHOTO_BYTES / (1024 * 1024)} MB or smaller` },
+        {
+          error: `Photos must be ${MAX_PHOTO_BYTES / (1024 * 1024)} MB or smaller`,
+        },
         413
       );
     }

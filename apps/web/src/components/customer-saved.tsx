@@ -18,13 +18,16 @@ export const useProgress = (enabled: boolean): ProgressMap | undefined => {
       return;
     }
     let active = true;
-    request<{ progress?: OrderProgress[] }>("/me/progress").then((r) => {
-      if (active && r.ok && Array.isArray(r.body.progress)) {
-        setProgress(
-          Object.fromEntries(r.body.progress.map((p) => [p.orderId, p]))
-        );
-      }
-    });
+    request<{ progress?: OrderProgress[] }>("/me/progress")
+      .then((r) => {
+        if (active && r.ok && Array.isArray(r.body.progress)) {
+          setProgress(
+            Object.fromEntries(r.body.progress.map((p) => [p.orderId, p]))
+          );
+        }
+        return null;
+      })
+      .catch(() => null);
     return () => {
       active = false;
     };
@@ -62,26 +65,29 @@ export const SavedAddressPanel = () => {
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let active = true;
-    request<{ profile?: CustomerProfile }>("/me/profile").then((r) => {
-      if (!active) {
-        return;
-      }
-      if (r.ok && r.body.profile) {
-        setDraft(toDraft(r.body.profile));
-      } else {
-        setDraft(
-          toDraft({
-            city: null,
-            phone: null,
-            street: null,
-            unit: null,
-            updatedAt: null,
-            zip: null,
-          })
-        );
-        setMessage(failure(r, "Could not load your saved address"));
-      }
-    });
+    request<{ profile?: CustomerProfile }>("/me/profile")
+      .then((r) => {
+        if (!active) {
+          return null;
+        }
+        if (r.ok && r.body.profile) {
+          setDraft(toDraft(r.body.profile));
+        } else {
+          setDraft(
+            toDraft({
+              city: null,
+              phone: null,
+              street: null,
+              unit: null,
+              updatedAt: null,
+              zip: null,
+            })
+          );
+          setMessage(failure(r, "Could not load your saved address"));
+        }
+        return null;
+      })
+      .catch(() => null);
     return () => {
       active = false;
     };
@@ -148,9 +154,7 @@ export const SavedAddressPanel = () => {
         !message && <p className="table-sub">Loading…</p>
       )}
       {message && (
-        <p className="table-sub" role="status">
-          {message}
-        </p>
+        <output className="table-sub saved-message">{message}</output>
       )}
     </div>
   );

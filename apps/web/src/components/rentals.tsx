@@ -1767,11 +1767,12 @@ const useCrew = () => {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let active = true;
-    setCrewError("");
+    // A reload after a staff change skips the browser cache.
+    const init = { init: { cache: version ? "reload" : "no-store" } } as const;
     const fail = () =>
       active && setCrewError("Couldn’t load drivers and fleet counts.");
     api.admin.fleet
-      .$get({ query: { view: "summary" } })
+      .$get({ query: { view: "summary" } }, init)
       .then(async (r) => {
         if (r.status !== 200) {
           return fail();
@@ -1781,7 +1782,7 @@ const useCrew = () => {
       })
       .catch(fail);
     api.admin.staff
-      .$get()
+      .$get(undefined, init)
       .then(async (r) => {
         if (r.status !== 200) {
           return fail();
@@ -1791,7 +1792,7 @@ const useCrew = () => {
       })
       .catch(fail);
     api.admin.dispatch
-      .$get()
+      .$get(undefined, init)
       .then(async (r) => {
         if (r.status !== 200) {
           return fail();
@@ -1809,7 +1810,10 @@ const useCrew = () => {
       active = false;
     };
   }, [version]);
-  const reloadCrew = useCallback(() => setVersion((v) => v + 1), []);
+  const reloadCrew = useCallback(() => {
+    setCrewError("");
+    setVersion((v) => v + 1);
+  }, []);
   const assign = useCallback(
     async (orderId: string, driverId: string | null) => {
       try {
@@ -1831,7 +1835,14 @@ const useCrew = () => {
     },
     []
   );
-  return { assign, crewError, dispatch, fleet, reloadCrew, staff };
+  return {
+    crewError,
+    dispatch,
+    fleet,
+    handleAssign: assign,
+    handleStaffChanged: reloadCrew,
+    staff,
+  };
 };
 
 // Keyed by the URL search so a dispatch link (?q=) starts a fresh filtered feed.
@@ -1925,8 +1936,8 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
           onLocate={(q) =>
             navigate({ to: "/admin", search: { tab: "orders", q } })
           }
-          onAssign={overview.assign}
-          onStaffChanged={overview.reloadCrew}
+          onAssign={overview.handleAssign}
+          onStaffChanged={overview.handleStaffChanged}
         />
       )}
       {!page && tab === "orders" && (

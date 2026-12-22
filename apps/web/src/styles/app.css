@@ -11144,5 +11144,74 @@ a.admin-kpi-card {
   text-decoration: none;
 }
 
-.saved-field{display:flex;flex-direction:column;gap:4px}
-.saved-field .rapid-scan-input{width:100%;max-width:420px}
+.saved-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.saved-field .rapid-scan-input {
+  width: 100%;
+  max-width: 420px;
+}
+
+/* Driver picker on dispatch cards and rows. */
+.driver-select {
+  appearance: none;
+  min-height: 40px;
+  width: 100%;
+  max-width: 260px;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fffaf0
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23103f36' stroke-width='1.6'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+/* Keep the drop-off slider above the phone tab bar. */
+@media (max-width: 860px) {
+  .field-complete {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Recorded drop-off summary. */
+.field-proof {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.field-proof dt {
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.field-proof dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.field-proof + .field-photo-preview,
+.admin-panel > .field-photo-preview {
+  margin-bottom: 14px;
+}
+
+.saved-message {
+  display: block;
+}
+
+.field-status {
+  display: block;
+}
