@@ -1292,7 +1292,7 @@ describe("sandbox checkout on a live site", () => {
     expect(live.ok).toBe(false);
   });
 
-  test("the server reports its payment mode for the site banner", async () => {
+  test("the server reports its payment mode for the web app", async () => {
     const res = await request("/");
     expect(await res.json()).toMatchObject({ paymentsMode: "test" });
   });

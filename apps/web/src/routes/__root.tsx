@@ -10,7 +10,7 @@ import {
 import { Footer } from "../components/Footer";
 import { Rentals } from "../components/rentals";
 import { Navbar } from "../components/site-navbar";
-import { TestModeBanner } from "../components/test-mode-banner";
+import { SITE_DESCRIPTION, SITE_TITLE } from "../lib/seo";
 
 import appCss from "../styles/app.css?url";
 
@@ -132,7 +132,6 @@ const RootDocument = () => {
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
-        <TestModeBanner />
         {!interactive && <Navbar />}
         <main id="main-content">
           {interactive ? <Rentals key={pathname} /> : <Outlet />}
@@ -148,6 +147,8 @@ const RootDocument = () => {
 export const Route = createRootRoute({
   head: () => ({
     meta: [
+      // Private and unlisted routes keep the safe default; public pages
+      // override this with `index,follow` through `publicPageHead`.
       { name: "robots", content: "noindex,nofollow" },
       { charSet: "utf-8" },
       {
@@ -155,12 +156,8 @@ export const Route = createRootRoute({
         content:
           "width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content",
       },
-      { title: "ArkBins — Reusable Moving Bin Rentals Across Arkansas" },
-      {
-        name: "description",
-        content:
-          "Reusable 27-gallon moving bin rentals across Arkansas from $129.99 for two weeks. Delivery, pickup, rolling dollies, built-in QR bin tracking, and 1 free red-lid donation bin included.",
-      },
+      { title: SITE_TITLE },
+      { name: "description", content: SITE_DESCRIPTION },
       {
         name: "theme-color",
         media: "(prefers-color-scheme: light)",

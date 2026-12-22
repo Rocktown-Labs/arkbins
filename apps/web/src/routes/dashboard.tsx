@@ -1,5 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
+import { privatePageHead } from "../lib/seo";
+
 export const Route = createFileRoute("/dashboard")({
   validateSearch: (
     s: Record<string, unknown>
@@ -8,5 +10,5 @@ export const Route = createFileRoute("/dashboard")({
     order: typeof s.order === "string" ? s.order : undefined,
     section: typeof s.section === "string" ? s.section : undefined,
   }),
-  head: () => ({ meta: [{ title: "My Move | ArkBins" }] }),
+  head: () => privatePageHead("My Move | ArkBins"),
 });

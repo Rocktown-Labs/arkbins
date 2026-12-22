@@ -1,9 +1,15 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
+import { REPLACEMENT_FEES, formatPriceCompact } from '../lib/bundles'
+import { publicPageHead } from '../lib/seo'
 
 export const Route = createFileRoute('/terms')({
-  head: () => ({
-    meta: [{ title: 'Terms of Service — ArkBins Arkansas' }],
-  }),
+  head: () =>
+    publicPageHead({
+      title: 'Terms of Service — ArkBins Arkansas',
+      description:
+        'ArkBins rental terms covering packages, two-week rental windows, payment, cancellations, delivery, pickup, and bin care.',
+      path: '/terms',
+    }),
   component: TermsPage,
 })
 
@@ -58,9 +64,9 @@ function TermsPage() {
               Normal moving scuffs and scratches are expected and never billed. You are responsible only for equipment that is lost, unreturned, or damaged beyond normal wear (such as paint spills, burn marks, or broken bases from improper use):
             </p>
             <ul>
-              <li>Unreturned or destroyed 27-gallon moving bin: <strong>$25 each</strong></li>
-              <li>Unreturned or destroyed rolling dolly: <strong>$40 each</strong></li>
-              <li>Unreturned moving blanket: <strong>$15 each</strong></li>
+              <li>Unreturned or destroyed 27-gallon moving bin: <strong>{formatPriceCompact(REPLACEMENT_FEES.bin)} each</strong></li>
+              <li>Unreturned or destroyed rolling dolly: <strong>{formatPriceCompact(REPLACEMENT_FEES.dolly)} each</strong></li>
+              <li>Unreturned moving blanket: <strong>{formatPriceCompact(REPLACEMENT_FEES.blanket)} each</strong></li>
             </ul>
           </section>
 

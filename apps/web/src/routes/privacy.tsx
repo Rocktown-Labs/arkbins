@@ -1,9 +1,14 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
+import { publicPageHead } from '../lib/seo'
 
 export const Route = createFileRoute('/privacy')({
-  head: () => ({
-    meta: [{ title: 'Privacy Policy — ArkBins Arkansas' }],
-  }),
+  head: () =>
+    publicPageHead({
+      title: 'Privacy Policy — ArkBins Arkansas',
+      description:
+        'How ArkBins LLC collects, uses, and protects your booking, delivery, payment, and My Move account information.',
+      path: '/privacy',
+    }),
   component: PrivacyPage,
 })
 

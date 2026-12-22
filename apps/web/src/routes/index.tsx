@@ -8,6 +8,14 @@ import {
   HowItWorksBand,
   StatewideAndFaq,
 } from "../components/statewide-and-faq";
+import {
+  SITE_DESCRIPTION,
+  SITE_SOCIAL_DESCRIPTION,
+  SITE_TITLE,
+  jsonLdMeta,
+  publicPageHead,
+} from "../lib/seo";
+import { homeStructuredData } from "../lib/structured-data";
 
 const HomePage = () => (
   <>
@@ -69,4 +77,18 @@ const HomePage = () => (
   </>
 );
 
-export const Route = createFileRoute("/")({ component: HomePage });
+export const Route = createFileRoute("/")({
+  head: () => {
+    const page = publicPageHead({
+      title: SITE_TITLE,
+      description: SITE_DESCRIPTION,
+      socialDescription: SITE_SOCIAL_DESCRIPTION,
+      path: "/",
+    });
+    return {
+      meta: [...page.meta, jsonLdMeta(homeStructuredData)],
+      links: page.links,
+    };
+  },
+  component: HomePage,
+});

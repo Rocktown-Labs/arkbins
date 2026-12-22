@@ -3,6 +3,11 @@ import { createFileRoute } from "@tanstack/react-router";
 import { BookingWizard } from "../components/booking-wizard";
 import { isPackageKey } from "../lib/bundles";
 import type { PackageKey } from "../lib/bundles";
+import {
+  SITE_SOCIAL_DESCRIPTION,
+  STARTING_PRICE_LABEL,
+  publicPageHead,
+} from "../lib/seo";
 
 interface BookSearchParams {
   package?: PackageKey;
@@ -31,8 +36,12 @@ export const Route = createFileRoute("/book/")({
     package: isPackageKey(search.package) ? search.package : undefined,
     step: search.step === "dates" ? "dates" : undefined,
   }),
-  head: () => ({
-    meta: [{ title: "Reserve Moving Bins — ArkBins Arkansas" }],
-  }),
+  head: () =>
+    publicPageHead({
+      title: "Reserve Moving Bins — ArkBins Arkansas",
+      description: `Choose a moving bin package, delivery date, and 2-hour window. Reusable 27-gallon bins across Arkansas, from ${STARTING_PRICE_LABEL} for two weeks.`,
+      socialDescription: SITE_SOCIAL_DESCRIPTION,
+      path: "/book",
+    }),
   component: BookPage,
 });
