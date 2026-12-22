@@ -479,6 +479,9 @@ const attachPaidOrder = async (
     return already;
   }
   const orderId = crypto.randomUUID();
+  // A simulated order is a full booking on purpose: it holds stock, blocks a
+  // duplicate, and shows on dispatch, so staff can rehearse the whole flow.
+  // Only payment, emails, and the "Test order" labels differ. Cancel it to free stock.
   try {
     await db
       .prepare(

@@ -276,7 +276,12 @@ export const PickLoadPage = ({ orderId }: { orderId: string }) => {
       </div>
       <div className="admin-page-head">
         <div>
-          <h1>Pick &amp; Load · {shortRef(order.id)}</h1>
+          <h1>
+            Pick &amp; Load · {shortRef(order.id)}
+            {order.payment === "test" && (
+              <span className="test-order-badge">Test order</span>
+            )}
+          </h1>
           <p>
             <strong>{order.email}</strong> · {order.deliveryAddress} ·{" "}
             {kitName(order.kit)}
@@ -692,6 +697,9 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
         </a>
       </header>
       <div className="field-drop-summary">
+        {order.payment === "test" && (
+          <span className="test-order-badge">Test order · do not deliver</span>
+        )}
         <strong>{order.email}</strong>
         <span>{order.deliveryAddress}</span>
         <span className="table-sub">
