@@ -24,6 +24,7 @@ vi.mock("@tanstack/react-router", () => ({
       {children}
     </a>
   ),
+  useNavigate: () => vi.fn(),
 }));
 
 afterEach(cleanup);
@@ -120,6 +121,10 @@ describe("restored admin panel", () => {
         today="2026-12-21"
         ready
         onLocate={vi.fn()}
+        staff={[]}
+        dispatch={{}}
+        onAssign={vi.fn()}
+        onStaffChanged={vi.fn()}
       />
     );
     expect(screen.getByRole("heading", { name: "Operations" })).toBeTruthy();

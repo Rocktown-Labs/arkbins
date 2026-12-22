@@ -367,6 +367,7 @@ export const moves = new Hono<OrdersEnv>()
                 AND substr(b.code,1,3)=substr(?2,1,3))
                < CASE substr(?2,1,3) WHEN 'DON' THEN r.donation_totes ELSE r.totes END
            AND NOT EXISTS (SELECT 1 FROM order_bins o WHERE o.code=?2 AND o.active=1)
+           AND NOT EXISTS (SELECT 1 FROM fleet_units f WHERE f.code=?2 AND f.status<>'available')
          ON CONFLICT(order_id,code) DO NOTHING`
       );
       let results: { meta: { changes: number } }[] = [];
@@ -398,13 +399,28 @@ export const moves = new Hono<OrdersEnv>()
             .all<{ code: string }>()
         : { results: [] };
       const inUse = new Set(live.results.map((r) => r.code));
+      // Registered totes in the wash bay, under warranty or retired cannot go out on a move.
+      const held = missed.length
+        ? await db
+            .prepare(
+              "SELECT code FROM fleet_units WHERE status<>'available' AND code IN (SELECT value FROM json_each(?))"
+            )
+            .bind(JSON.stringify(missed))
+            .all<{ code: string }>()
+        : { results: [] };
+      const unavailable = new Set(held.results.map((r) => r.code));
       return c.json(
         {
           added,
           alreadyOnOrder: [...onOrder],
           bins: await listBins(db, id),
           inUse: missed.filter((code) => inUse.has(code)),
-          overLimit: missed.filter((code) => !inUse.has(code)),
+          overLimit: missed.filter(
+            (code) => !(inUse.has(code) || unavailable.has(code))
+          ),
+          unavailable: missed.filter(
+            (code) => !inUse.has(code) && unavailable.has(code)
+          ),
         },
         200
       );
