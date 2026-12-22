@@ -1599,7 +1599,7 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
         )}
         {list && list.units.length > 0 && (
           <div className="admin-table-wrap bounded-scroll-list">
-            <table className="admin-table">
+            <table className="admin-table fleet-table">
               <thead>
                 <tr>
                   <th>Code</th>
