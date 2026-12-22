@@ -1,4 +1,5 @@
 import { useState } from "react";
+import type { ReactNode } from "react";
 
 import {
   addDaysToIsoDate,
@@ -7,10 +8,12 @@ import {
   getMinDeliveryDate,
   getTodayIsoDate,
 } from "../lib/booking-validation";
+import type { RentalDays } from "../lib/bundles";
+import { formatRentalLength } from "../lib/bundles";
 
 interface RentalCalendarProps {
   deliveryDate: string;
-  weeks: number;
+  rentalDays: RentalDays;
   /** Current time, refreshed by the caller so the calendar rolls over at midnight. */
   now: Date;
   onSelectDeliveryDate: (isoDate: string) => void;
@@ -22,6 +25,8 @@ interface CalendarCell {
   key: string;
   iso: string | null;
   day: number | null;
+  /** False for days shown only because the rental runs through them. */
+  bookable: boolean;
 }
 
 const parseIsoParts = (
@@ -42,30 +47,67 @@ const toIso = (year: number, month: number, day: number): string => {
 
 const monthIndex = (year: number, month: number) => year * 12 + month;
 
+const monthLabelFor = (index: number) =>
+  new Intl.DateTimeFormat("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(Math.floor(index / 12), index % 12, 1)));
+
+const monthNameFor = (index: number) =>
+  new Intl.DateTimeFormat("en-US", { month: "long", timeZone: "UTC" }).format(
+    new Date(Date.UTC(Math.floor(index / 12), index % 12, 1))
+  );
+
+const isoMonthIndex = (iso: string) => {
+  const parts = parseIsoParts(iso);
+  return monthIndex(parts.year, parts.month);
+};
+
+/** "4 weeks · 28 days", "1 week · 7 days" or "30 days". */
+export const rentalDurationLabel = (days: RentalDays): string =>
+  days % 7 === 0
+    ? `${formatRentalLength(days)} · ${days} days`
+    : `${days} days`;
+
 /**
- * Bookable days of one month laid out in Sunday-first weeks. Days before
- * `minDate` or after `maxDate` become blanks so weekday columns stay aligned,
- * and weeks with no bookable day are dropped.
+ * Days of one month laid out in Sunday-first weeks. Days from `minDate` to
+ * `maxDate` are bookable; days after `maxDate` up to `lastShown` are shown
+ * but not bookable, so a rental that ends past the booking horizon still
+ * renders. Other days become blanks so weekday columns stay aligned, and weeks
+ * with nothing to show are dropped.
  */
 export const buildMonthWeeks = (
   year: number,
   month: number,
   minDate: string,
-  maxDate: string
+  maxDate: string,
+  lastShown: string = maxDate
 ): CalendarCell[][] => {
   const firstWeekday = new Date(Date.UTC(year, month, 1)).getUTCDay();
   const daysInMonth = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const cells: CalendarCell[] = [];
   for (let i = 0; i < firstWeekday; i += 1) {
-    cells.push({ key: `lead-${i}`, iso: null, day: null });
+    cells.push({ key: `lead-${i}`, iso: null, day: null, bookable: false });
   }
   for (let day = 1; day <= daysInMonth; day += 1) {
     const iso = toIso(year, month, day);
-    const open = iso >= minDate && iso <= maxDate;
-    cells.push({ key: iso, iso: open ? iso : null, day: open ? day : null });
+    const bookable = iso >= minDate && iso <= maxDate;
+    const shown = bookable || (iso > maxDate && iso <= lastShown);
+    cells.push({
+      key: iso,
+      iso: shown ? iso : null,
+      day: shown ? day : null,
+      bookable,
+    });
   }
   while (cells.length % 7 !== 0) {
-    cells.push({ key: `trail-${cells.length}`, iso: null, day: null });
+    cells.push({
+      key: `trail-${cells.length}`,
+      iso: null,
+      day: null,
+      bookable: false,
+    });
   }
   const weeks: CalendarCell[][] = [];
   for (let i = 0; i < cells.length; i += 7) {
@@ -77,72 +119,47 @@ export const buildMonthWeeks = (
   return weeks;
 };
 
-export const RentalCalendar = ({
+interface MonthGridProps {
+  index: number;
+  className: string;
+  minDate: string;
+  maxDate: string;
+  lastShown: string;
+  deliveryDate: string;
+  pickupDate: string;
+  todayIso: string | null;
+  onSelectDeliveryDate: (isoDate: string) => void;
+}
+
+const MonthGrid = ({
+  index,
+  className,
+  minDate,
+  maxDate,
+  lastShown,
   deliveryDate,
-  weeks,
-  now,
+  pickupDate,
+  todayIso,
   onSelectDeliveryDate,
-}: RentalCalendarProps) => {
-  const minDate = getMinDeliveryDate(now);
-  const maxDate = getMaxDeliveryDate(now);
-  // The first bookable day is labelled "today" only when same-day is still open.
-  const todayIso = minDate === getTodayIsoDate(now) ? minDate : null;
-  const pickupDate = addDaysToIsoDate(deliveryDate, weeks * 7);
-  const min = parseIsoParts(minDate);
-  const max = parseIsoParts(maxDate);
-  const minMonth = monthIndex(min.year, min.month);
-  const maxMonth = monthIndex(max.year, max.month);
-
-  const initialParts = parseIsoParts(
-    deliveryDate && deliveryDate >= minDate ? deliveryDate : minDate
+}: MonthGridProps) => {
+  const label = monthLabelFor(index);
+  const weeks = buildMonthWeeks(
+    Math.floor(index / 12),
+    index % 12,
+    minDate,
+    maxDate,
+    lastShown
   );
-  const [viewMonthIndex, setViewMonthIndex] = useState(
-    monthIndex(initialParts.year, initialParts.month)
-  );
-  // Never show a month that is entirely in the past, even after a rollover.
-  const shown = Math.min(Math.max(viewMonthIndex, minMonth), maxMonth);
-  const viewYear = Math.floor(shown / 12);
-  const viewMonth = shown % 12;
-
-  const monthLabel = new Intl.DateTimeFormat("en-US", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(viewYear, viewMonth, 1)));
-  const monthWeeks = buildMonthWeeks(viewYear, viewMonth, minDate, maxDate);
-
   return (
-    <div className="cal-card">
-      <div className="cal-header">
-        <button
-          type="button"
-          className="cal-nav-btn"
-          aria-label="Previous month"
-          disabled={shown <= minMonth}
-          onClick={() => setViewMonthIndex(shown - 1)}
-        >
-          ‹
-        </button>
-        <strong>{monthLabel}</strong>
-        <button
-          type="button"
-          className="cal-nav-btn"
-          aria-label="Next month"
-          disabled={shown >= maxMonth}
-          onClick={() => setViewMonthIndex(shown + 1)}
-        >
-          ›
-        </button>
-      </div>
-
+    <section className={className} aria-label={label}>
+      <strong className="cal-month-label">{label}</strong>
       <div className="cal-weekdays" aria-hidden="true">
         {WEEKDAYS.map((day) => (
           <span key={day}>{day}</span>
         ))}
       </div>
-
       <div className="cal-grid">
-        {monthWeeks.flat().map((cell) => {
+        {weeks.flat().map((cell) => {
           if (!cell.iso || !cell.day) {
             return <span key={cell.key} className="cal-empty" />;
           }
@@ -150,6 +167,9 @@ export const RentalCalendar = ({
           const isDelivery = iso === deliveryDate;
           const isPickup = iso === pickupDate;
           const isInRange = iso > deliveryDate && iso < pickupDate;
+          if (!(cell.bookable || isInRange || isPickup)) {
+            return <span key={cell.key} className="cal-empty" />;
+          }
 
           const classes = ["cal-day"];
           if (isDelivery) {
@@ -161,21 +181,133 @@ export const RentalCalendar = ({
           if (isInRange) {
             classes.push("is-range");
           }
+          let tag: ReactNode = null;
+          if (isDelivery) {
+            tag = <small className="cal-day-tag">Delivery</small>;
+          } else if (isPickup) {
+            tag = <small className="cal-day-tag">Pickup</small>;
+          }
+          const name = `${formatReadableDate(iso)}${iso === todayIso ? " (today)" : ""}${isDelivery ? " (Delivery date)" : ""}${isPickup ? " (Pickup date)" : ""}`;
 
+          if (!cell.bookable) {
+            classes.push("is-locked");
+            return (
+              <span key={iso} className={classes.join(" ")} title={name}>
+                <span className="cal-day-num">{cell.day}</span>
+                {tag}
+              </span>
+            );
+          }
           return (
             <button
               key={iso}
               type="button"
               aria-pressed={isDelivery}
-              aria-label={`${formatReadableDate(iso)}${iso === todayIso ? " (today)" : ""}${isDelivery ? " (Delivery date)" : ""}${isPickup ? " (Pickup date)" : ""}`}
+              aria-label={name}
               className={classes.join(" ")}
               onClick={() => onSelectDeliveryDate(iso)}
             >
-              {cell.day}
+              <span className="cal-day-num">{cell.day}</span>
+              {tag}
             </button>
           );
         })}
       </div>
+    </section>
+  );
+};
+
+export const RentalCalendar = ({
+  deliveryDate,
+  rentalDays,
+  now,
+  onSelectDeliveryDate,
+}: RentalCalendarProps) => {
+  const minDate = getMinDeliveryDate(now);
+  const maxDate = getMaxDeliveryDate(now);
+  // The first bookable day is labelled "today" only when same-day is still open.
+  const todayIso = minDate === getTodayIsoDate(now) ? minDate : null;
+  const pickupDate = addDaysToIsoDate(deliveryDate, rentalDays);
+  // The rental may end after the booking horizon; keep its pickup visible.
+  const lastShown = pickupDate > maxDate ? pickupDate : maxDate;
+  const minMonth = isoMonthIndex(minDate);
+  const maxMonth = isoMonthIndex(lastShown);
+
+  const [viewMonthIndex, setViewMonthIndex] = useState(
+    isoMonthIndex(
+      deliveryDate && deliveryDate >= minDate ? deliveryDate : minDate
+    )
+  );
+  // Never show a month that is entirely in the past, even after a rollover.
+  const shown = Math.min(Math.max(viewMonthIndex, minMonth), maxMonth);
+  const hasNext = shown < maxMonth;
+  const pickupMonth = isoMonthIndex(pickupDate);
+  const deliveryMonth = isoMonthIndex(deliveryDate);
+  // One month shows on phones and two on wider screens; say where the rental
+  // continues when its pickup falls past what is on screen.
+  const continuesPast = deliveryMonth <= shown && pickupMonth > shown;
+
+  const gridProps = {
+    minDate,
+    maxDate,
+    lastShown,
+    deliveryDate,
+    pickupDate,
+    todayIso,
+    onSelectDeliveryDate,
+  };
+
+  return (
+    <div className="cal-card">
+      <p className="cal-duration" aria-live="polite">
+        <strong>{rentalDurationLabel(rentalDays)}</strong>
+        <span>
+          {formatReadableDate(deliveryDate)} → {formatReadableDate(pickupDate)}
+        </span>
+      </p>
+
+      <div className="cal-header">
+        <button
+          type="button"
+          className="cal-nav-btn"
+          aria-label="Previous month"
+          disabled={shown <= minMonth}
+          onClick={() => setViewMonthIndex(shown - 1)}
+        >
+          ‹
+        </button>
+        <button
+          type="button"
+          className="cal-nav-btn"
+          aria-label="Next month"
+          disabled={!hasNext}
+          onClick={() => setViewMonthIndex(shown + 1)}
+        >
+          ›
+        </button>
+      </div>
+
+      <div className="cal-months">
+        <MonthGrid index={shown} className="cal-month" {...gridProps} />
+        {hasNext && (
+          <MonthGrid
+            index={shown + 1}
+            className="cal-month cal-month-next"
+            {...gridProps}
+          />
+        )}
+      </div>
+
+      {continuesPast && (
+        <button
+          type="button"
+          className={`cal-continues${pickupMonth === shown + 1 ? " is-next-month" : ""}`}
+          onClick={() => setViewMonthIndex(pickupMonth)}
+        >
+          Rental continues into {monthNameFor(pickupMonth)}. Pickup{" "}
+          {formatReadableDate(pickupDate)} ›
+        </button>
+      )}
 
       <div className="cal-legend">
         <span>
@@ -198,7 +330,7 @@ export const RentalCalendar = ({
           →
         </span>
         <div>
-          <span>Pickup ({weeks} weeks)</span>
+          <span>Pickup ({formatRentalLength(rentalDays)})</span>
           <strong>{formatReadableDate(pickupDate)}</strong>
         </div>
       </div>

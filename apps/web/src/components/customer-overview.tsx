@@ -4,6 +4,7 @@ import { Link } from "@tanstack/react-router";
 
 import type { OrderProgress } from "../../../server/src/dispatch";
 import type { Order } from "../../../server/src/orders";
+import { formatRentalLength } from "../lib/bundles";
 import {
   customerStatus,
   formatCents,
@@ -101,7 +102,7 @@ export const RentalTicket = ({
         <div className="rental-ticket-progress">
           <div className="rental-ticket-progress-head">
             <span>{progressText(o)}</span>
-            <span>{o.weeks === 1 ? "1 week" : `${o.weeks} weeks`}</span>
+            <span>{formatRentalLength(o.days)}</span>
           </div>
           {share && share.totes > 0 && (
             <>

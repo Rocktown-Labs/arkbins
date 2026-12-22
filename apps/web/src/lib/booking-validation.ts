@@ -1,5 +1,5 @@
-import { isPackageKey, isRentalWeeks } from "./bundles";
-import type { PackageKey, RentalWeeks } from "./bundles";
+import { DEFAULT_RENTAL_DAYS, isPackageKey, isRentalDays } from "./bundles";
+import type { PackageKey, RentalDays } from "./bundles";
 
 /** Customer-facing labels. Order and times match the server window codes below. */
 export const DELIVERY_WINDOWS = [
@@ -33,7 +33,7 @@ export type BookingStep = 1 | 2 | 3 | 4 | 5;
 
 export interface BookingFormValues {
   pkg: PackageKey;
-  weeks: RentalWeeks;
+  rentalDays: RentalDays;
   deliveryDate: string;
   deliveryWindow: string;
   pickupWindow: string;
@@ -336,8 +336,8 @@ export const validateStep = (
   }
 
   if (step === 2) {
-    if (!isRentalWeeks(values.weeks)) {
-      errors.weeks = "Choose a rental length (2 to 4 weeks).";
+    if (!isRentalDays(values.rentalDays)) {
+      errors.rentalDays = "Choose a rental length (1 to 4 weeks or 30 days).";
     }
     const minDate = getMinDeliveryDate(now);
     const maxDate = getMaxDeliveryDate(now);
@@ -529,7 +529,9 @@ export const sanitizeBookingPayload = (
   const pickupZip = values.samePickupAddress
     ? deliveryZip
     : sanitizeZip(values.pickupZip);
-  const weeks = isRentalWeeks(values.weeks) ? values.weeks : 2;
+  const rentalDays = isRentalDays(values.rentalDays)
+    ? values.rentalDays
+    : DEFAULT_RENTAL_DAYS;
   const donationBins = Math.max(
     1,
     Math.min(4, Math.trunc(values.donationBins))
@@ -537,9 +539,9 @@ export const sanitizeBookingPayload = (
 
   return {
     pkg: isPackageKey(values.pkg) ? values.pkg : "small-home",
-    weeks,
+    rentalDays,
     deliveryDate: values.deliveryDate,
-    pickupDate: addDaysToIsoDate(values.deliveryDate, weeks * 7),
+    pickupDate: addDaysToIsoDate(values.deliveryDate, rentalDays),
     deliveryWindow,
     pickupWindow,
     fullName: sanitizeName(values.fullName),
@@ -645,10 +647,11 @@ export const applySavedAddress = (
 };
 
 export const createInitialBookingValues = (
-  pkg?: PackageKey
+  pkg?: PackageKey,
+  rentalDays?: RentalDays
 ): BookingFormValues => ({
   pkg: pkg ?? "small-home",
-  weeks: 2,
+  rentalDays: rentalDays ?? DEFAULT_RENTAL_DAYS,
   deliveryDate: getDefaultDeliveryDate(),
   deliveryWindow: DELIVERY_WINDOWS[1],
   pickupWindow: DELIVERY_WINDOWS[2],
@@ -678,6 +681,17 @@ export const createInitialBookingValues = (
   eSignature: "",
 });
 
+// Drafts saved before lengths were kept in days hold `weeks` (2 to 4) instead.
+const draftRentalDays = (
+  values: Partial<BookingFormValues> & { weeks?: unknown }
+): RentalDays | undefined => {
+  if (isRentalDays(values.rentalDays)) {
+    return values.rentalDays;
+  }
+  const legacy = typeof values.weeks === "number" ? values.weeks * 7 : null;
+  return isRentalDays(legacy) ? legacy : undefined;
+};
+
 export const loadBookingDraft = (): PersistedBookingDraft | null => {
   if (typeof window === "undefined") {
     return null;
@@ -695,6 +709,7 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
     const merged: BookingFormValues = {
       ...defaults,
       ...parsed.values,
+      rentalDays: draftRentalDays(parsed.values) ?? defaults.rentalDays,
       includeDonationTote: true,
       donationBins:
         typeof parsed.values.donationBins === "number"

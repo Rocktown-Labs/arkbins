@@ -1,8 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { BookingWizard } from "../components/booking-wizard";
-import { isPackageKey } from "../lib/bundles";
-import type { PackageKey } from "../lib/bundles";
+import { isPackageKey, isRentalDays } from "../lib/bundles";
+import type { PackageKey, RentalDays } from "../lib/bundles";
 import {
   SITE_SOCIAL_DESCRIPTION,
   STARTING_PRICE_LABEL,
@@ -11,6 +11,7 @@ import {
 
 interface BookSearchParams {
   package?: PackageKey;
+  days?: RentalDays;
   step?: "dates";
 }
 
@@ -24,6 +25,7 @@ const BookPage = () => {
         </div>
         <BookingWizard
           initialPackage={search.package}
+          initialRentalDays={search.days}
           initialStep={search.package && search.step ? 2 : 1}
         />
       </div>
@@ -34,6 +36,9 @@ const BookPage = () => {
 export const Route = createFileRoute("/book/")({
   validateSearch: (search: Record<string, unknown>): BookSearchParams => ({
     package: isPackageKey(search.package) ? search.package : undefined,
+    days: isRentalDays(Number(search.days))
+      ? (Number(search.days) as RentalDays)
+      : undefined,
     step: search.step === "dates" ? "dates" : undefined,
   }),
   head: () =>

@@ -3,7 +3,7 @@ import { Link, createFileRoute } from "@tanstack/react-router";
 import { BinsShowcase } from "../components/BinsShowcase";
 import { FamilyAppShowcase } from "../components/family-app-showcase";
 import { MoveEstimator } from "../components/move-estimator";
-import { PackagesAndSizing } from "../components/PackagesAndSizing";
+import { PackagesAndSizing } from "../components/packages-and-sizing";
 import {
   HowItWorksBand,
   StatewideAndFaq,

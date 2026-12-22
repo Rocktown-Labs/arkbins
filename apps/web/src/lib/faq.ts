@@ -28,7 +28,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "What if I need extra time beyond two weeks?",
-    a: `Extra weeks are ${EXTRA_WEEK} each. You can add a 3rd or 4th week during booking or extend from your ArkBins account before your scheduled pickup window if a closing or move-in date shifts.`,
+    a: `Extra weeks are ${EXTRA_WEEK} each. You can add a 3rd or 4th week during booking (30 days costs the same as 4 weeks) or extend from your ArkBins account before your scheduled pickup window if a closing or move-in date shifts.`,
   },
   {
     q: "How do payments and deposits work?",

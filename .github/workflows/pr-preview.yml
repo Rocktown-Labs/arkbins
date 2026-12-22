@@ -45,6 +45,9 @@ jobs:
           bun test test/photos.test.ts
           bun test test/dispatch.test.ts
           bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts test/booking-time.test.ts
+          bun test test/pricing.test.ts
+          bun test test/migration-009.test.ts
+          bun test test/migration-015.test.ts
           bun run build
       - name: Preview stage tests
         working-directory: packages/infra

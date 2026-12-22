@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it } from "vitest";
 import {
   RentalCalendar,
   buildMonthWeeks,
+  rentalDurationLabel,
 } from "../../components/rental-calendar";
 
 afterEach(cleanup);
@@ -49,7 +50,7 @@ describe("RentalCalendar", () => {
     render(
       <RentalCalendar
         deliveryDate="2026-12-21"
-        weeks={2}
+        rentalDays={14}
         now={new Date("2026-12-20T13:59:00Z")}
         onSelectDeliveryDate={() => null}
       />
@@ -68,12 +69,92 @@ describe("RentalCalendar", () => {
     render(
       <RentalCalendar
         deliveryDate="2026-12-21"
-        weeks={2}
+        rentalDays={14}
         now={new Date("2026-12-20T22:00:00Z")}
         onSelectDeliveryDate={() => null}
       />
     );
     expect(screen.queryByRole("button", { name: /Dec 20\b/u })).toBeNull();
     expect(screen.getByRole("button", { name: /Dec 21\b/u })).toBeTruthy();
+  });
+
+  it("highlights a 30-day rental across months and labels both ends", () => {
+    render(
+      <RentalCalendar
+        deliveryDate="2026-12-21"
+        rentalDays={30}
+        now={new Date("2026-12-20T22:00:00Z")}
+        onSelectDeliveryDate={() => null}
+      />
+    );
+    expect(screen.getByText("30 days")).toBeTruthy();
+    expect(screen.getByText("Mon, Dec 21 → Wed, Jan 20")).toBeTruthy();
+    // Both months render; CSS shows the second beside the first on wide screens.
+    expect(screen.getByLabelText("December 2026")).toBeTruthy();
+    expect(screen.getByLabelText("January 2027")).toBeTruthy();
+    const delivery = screen.getByRole("button", {
+      name: /Dec 21\b.*Delivery date/u,
+    });
+    expect(delivery.textContent).toBe("21Delivery");
+    const pickup = screen.getByRole("button", {
+      name: /Jan 20\b.*Pickup date/u,
+    });
+    expect(pickup.textContent).toBe("20Pickup");
+    expect(pickup.className).toContain("is-pickup");
+    const inRange = [...document.querySelectorAll(".cal-day.is-range")];
+    // Dec 22 through Jan 19.
+    expect(inRange).toHaveLength(29);
+    expect(
+      screen.getByRole("button", { name: /Rental continues into January/u })
+        .textContent
+    ).toContain("Pickup Wed, Jan 20");
+    expect(screen.getByText("Pickup (30 days)")).toBeTruthy();
+  });
+
+  it("moves pickup when the rental length changes", () => {
+    const props = {
+      deliveryDate: "2026-12-21",
+      now: new Date("2026-12-20T22:00:00Z"),
+      onSelectDeliveryDate: () => null,
+    };
+    const { rerender } = render(<RentalCalendar {...props} rentalDays={7} />);
+    expect(
+      screen.getByRole("button", { name: /Dec 28\b.*Pickup date/u })
+    ).toBeTruthy();
+    expect(document.querySelectorAll(".cal-day.is-range")).toHaveLength(6);
+    expect(
+      screen.queryByRole("button", { name: /Rental continues/u })
+    ).toBeNull();
+    rerender(<RentalCalendar {...props} rentalDays={28} />);
+    expect(
+      screen.getByRole("button", { name: /Jan 18\b.*Pickup date/u })
+    ).toBeTruthy();
+    expect(screen.getByText("4 weeks · 28 days")).toBeTruthy();
+    expect(document.querySelectorAll(".cal-day.is-range")).toHaveLength(27);
+  });
+
+  it("shows a pickup past the booking horizon without making it bookable", () => {
+    // Latest delivery is 180 days out (Jun 18, 2027), so pickup lands in July.
+    render(
+      <RentalCalendar
+        deliveryDate="2027-06-18"
+        rentalDays={30}
+        now={new Date("2026-12-20T22:00:00Z")}
+        onSelectDeliveryDate={() => null}
+      />
+    );
+    expect(screen.getByLabelText("July 2027")).toBeTruthy();
+    const pickup = document.querySelector(".cal-day.is-pickup");
+    expect(pickup?.tagName).toBe("SPAN");
+    expect(pickup?.textContent).toBe("18Pickup");
+    expect(screen.queryByRole("button", { name: /Jun 19\b/u })).toBeNull();
+  });
+});
+
+describe("rentalDurationLabel", () => {
+  it("adds the day count to whole weeks", () => {
+    expect(rentalDurationLabel(7)).toBe("1 week · 7 days");
+    expect(rentalDurationLabel(28)).toBe("4 weeks · 28 days");
+    expect(rentalDurationLabel(30)).toBe("30 days");
   });
 });

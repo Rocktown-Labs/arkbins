@@ -246,13 +246,14 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     const parsed = availabilityQuery.safeParse({
       start: c.req.query("start"),
       weeks: c.req.query("weeks"),
+      days: c.req.query("days"),
     });
     if (!parsed.success) {
       return c.json({ error: "Invalid availability query" }, 400);
     }
     const free = await withRetry(() =>
       c.env.DB.prepare(capacitySql)
-        .bind(parsed.data.start, parsed.data.weeks * 7)
+        .bind(parsed.data.start, parsed.data.days)
         .first<{
           freeTotes: number;
           freeDollies: number;

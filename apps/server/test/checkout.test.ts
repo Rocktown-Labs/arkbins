@@ -9,6 +9,7 @@ import { Stripe } from "stripe";
 import { AUTH_ALLOWLIST, canCreateUser, createAuth } from "../src/auth";
 import {
   cancelPendingCheckout,
+  checkoutInput,
   checkoutStatus,
   createPendingCheckout,
   expireCheckoutSession,
@@ -61,6 +62,9 @@ const booking = (over: Record<string, unknown> = {}) => ({
   weeks: 2,
   ...over,
 });
+// Parsed like the route parses a request body, so the rental length is normalized.
+const parsedBooking = (over: Record<string, unknown> = {}) =>
+  checkoutInput.parse(booking(over));
 
 let mf: Miniflare | undefined;
 let db: D1Database;
@@ -142,7 +146,7 @@ describe("preview boot without optional secrets", () => {
     const pending = await createPendingCheckout({
       db,
       env: { ORIGIN },
-      input: booking({
+      input: parsedBooking({
         email: "preview@example.com",
         deliveryAddress: "500 Preview Road, Searcy",
       }),
@@ -160,7 +164,7 @@ describe("preview boot without optional secrets", () => {
     const retry = await createPendingCheckout({
       db,
       env: { ORIGIN },
-      input: booking({
+      input: parsedBooking({
         email: "preview@example.com",
         deliveryAddress: "500 Preview Road, Searcy",
       }),
@@ -237,7 +241,7 @@ describe("unauthenticated guest checkout", () => {
         ORIGIN,
         STRIPE_SECRET_KEY: STRIPE_KEY,
       },
-      input: booking({
+      input: parsedBooking({
         email: "Guest.Renter@Gmail.com",
         extras: {
           stacks: 0,
@@ -302,7 +306,7 @@ describe("unauthenticated guest checkout", () => {
     const first = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "dup@example.com",
         deliveryAddress: "200 Duplicate Ave, Searcy",
       }),
@@ -363,7 +367,7 @@ describe("checkout.session.completed webhook", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY, PAYMENTS_MODE: "live" },
-      input: booking({
+      input: parsedBooking({
         email,
         startDate: future(tag === "paid" ? 3 : 60),
         deliveryAddress: `300 ${tag} Lane, Searcy`,
@@ -585,7 +589,7 @@ describe("direct fulfillment helper", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "Case.User@Gmail.com",
         deliveryAddress: "400 Case Street, Searcy",
       }),
@@ -642,13 +646,78 @@ const mockStripe = (id: string) =>
     },
   }) as unknown as Stripe;
 
+describe("rental lengths in days", () => {
+  test.each([
+    [{ weeks: 1 }, 7, 1, 14_899, "Apartment Move · 1 week"],
+    [{ weeks: undefined, days: 14 }, 14, 2, 19_900, "Apartment Move · 2 weeks"],
+    [{ weeks: 4 }, 28, 4, 29_898, "Apartment Move · 4 weeks"],
+    [{ weeks: undefined, days: 30 }, 30, 4, 29_898, "Apartment Move · 30 days"],
+    [{ weeks: 4, days: 30 }, 30, 4, 29_898, "Apartment Move · 30 days"],
+  ] as const)(
+    "%o books %i days billed as %i weeks",
+    async (length, days, weeks, subtotalCents, product) => {
+      const names: string[] = [];
+      const startDate = future(300 + days);
+      const created = await createPendingCheckout({
+        db,
+        env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+        input: parsedBooking({
+          ...length,
+          email: `len-${days}-${weeks}-${length.days ?? 0}@example.invalid`,
+          startDate,
+          deliveryAddress: `${days}${length.weeks ?? 0} Length Ave, Searcy`,
+        }),
+        stripe: {
+          checkout: {
+            sessions: {
+              create: (params: Stripe.Checkout.SessionCreateParams) => {
+                names.push(
+                  params.line_items?.[0]?.price_data?.product_data?.name ?? ""
+                );
+                return Promise.resolve({
+                  id: `cs_test_len_${days}_${length.weeks ?? 0}`,
+                  url: "https://checkout.stripe.test/len",
+                });
+              },
+            },
+          },
+        } as unknown as Stripe,
+      });
+      expect(created.ok).toBe(true);
+      if (!created.ok) {
+        return;
+      }
+      const row = await db
+        .prepare(
+          "SELECT weeks,subtotal_cents AS subtotalCents,julianday(end_date)-julianday(start_date) AS days FROM pending_orders WHERE id=?"
+        )
+        .bind(created.body.orderId)
+        .first();
+      expect(row).toEqual({ weeks, subtotalCents, days });
+      expect(names).toEqual([`TEST ORDER · ${product}`]);
+    }
+  );
+
+  test("rejects lengths that are not offered or do not agree", () => {
+    for (const length of [
+      { weeks: 5 },
+      { weeks: undefined, days: 29 },
+      { weeks: undefined, days: 31 },
+      { weeks: 3, days: 28 },
+      { weeks: 2, days: 30 },
+    ]) {
+      expect(checkoutInput.safeParse(booking(length)).success).toBe(false);
+    }
+  });
+});
+
 describe("checkout expiry, payment guards, and retries", () => {
   test("does not reopen a legacy session without calculated tax", async () => {
     const options = {
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
       idempotencyKey: "legacy-tax-checkout",
-      input: booking({
+      input: parsedBooking({
         email: "legacy-tax@example.invalid",
         startDate: future(45),
       }),
@@ -673,7 +742,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "expire@example.com",
         deliveryAddress: "600 Expire Ave, Searcy",
       }),
@@ -691,7 +760,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const again = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "expire@example.com",
         deliveryAddress: "600 Expire Ave, Searcy",
       }),
@@ -702,7 +771,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const stale = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "stale@example.com",
         startDate: future(120),
         deliveryAddress: "700 Stale Ave, Searcy",
@@ -722,7 +791,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const restale = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "stale@example.com",
         startDate: future(120),
         deliveryAddress: "700 Stale Ave, Searcy",
@@ -741,7 +810,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       createPendingCheckout({
         db,
         env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-        input: booking({
+        input: parsedBooking({
           email: `${label}@example.com`,
           startDate,
           kit: "4br",
@@ -783,7 +852,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "unpaid@example.com",
         startDate: future(140),
         deliveryAddress: "800 Unpaid Ave, Searcy",
@@ -826,7 +895,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "cancelpay@example.com",
         deliveryAddress: "950 Cancel Pay Ave, Searcy",
         // Own week so this paid order does not use stock other tests expect.
@@ -905,7 +974,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const open = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "close@example.com",
         deliveryAddress: "960 Close Ave, Searcy",
         startDate: future(97),
@@ -928,7 +997,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const paid = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "late@example.com",
         deliveryAddress: "970 Late Ave, Searcy",
         startDate: future(104),
@@ -953,7 +1022,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email: "race@example.com",
         startDate: future(200),
         deliveryAddress: "900 Race Ave, Searcy",
@@ -1002,7 +1071,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY, PAYMENTS_MODE: "live" },
-      input: booking({
+      input: parsedBooking({
         email: "retrymail@example.com",
         startDate: future(220),
         deliveryAddress: "910 Mail Ave, Searcy",
@@ -1117,7 +1186,7 @@ describe("sandbox checkout on a live site", () => {
         ORIGIN,
         STRIPE_SECRET_KEY: ["rk", "live", "notarealkey"].join("_"),
       },
-      input: booking({
+      input: parsedBooking({
         email: "live-key@example.invalid",
         deliveryAddress: "1 Live Key Way, Searcy",
       }),
@@ -1137,7 +1206,7 @@ describe("sandbox checkout on a live site", () => {
     const created = await createPendingCheckout({
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
-      input: booking({
+      input: parsedBooking({
         email,
         startDate: future(240),
         deliveryAddress: "42 Sandbox Street, Searcy",

@@ -17,6 +17,7 @@ import {
   ADDON_PRICING,
   REPLACEMENT_FEES,
   formatPriceCompact,
+  formatRentalLength,
 } from "../lib/bundles";
 import { formatCurrency } from "../lib/tax";
 
@@ -121,7 +122,7 @@ export const BookingReviewStep = ({
             </span>
             <span>
               Pickup {formatReadableDate(pickupDate)} · {values.pickupWindow} (
-              {values.weeks} weeks)
+              {formatRentalLength(values.rentalDays)})
             </span>
           </RecapRow>
           <RecapRow
@@ -159,9 +160,14 @@ export const BookingReviewStep = ({
         </h3>
         <ol className="agreement-terms">
           <li>
-            <h4>Two-week rental and extensions</h4>
+            <h4>Rental period and extensions</h4>
             <p>
-              Your package includes a 14-day rental period with statewide
+              Your rental period is {formatRentalLength(values.rentalDays)} (
+              {values.rentalDays === 30
+                ? "priced as 4 weeks"
+                : `${values.rentalDays} days`}
+              ), from drop-off on {formatReadableDate(values.deliveryDate)} to
+              pickup on {formatReadableDate(pickupDate)}, with statewide
               delivery and pickup (subject to route availability). Extra weeks
               are {formatCurrency(ADDON_PRICING.extraWeek)} each.
             </p>
