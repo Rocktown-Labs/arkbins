@@ -146,7 +146,10 @@ export const SavedAddressPanel = () => {
                 inputMode={key === "zip" ? "numeric" : undefined}
                 value={draft[key]}
                 onChange={(e) => {
-                  setDraft({ ...draft, [key]: cleanField(key, e.target.value) });
+                  setDraft({
+                    ...draft,
+                    [key]: cleanField(key, e.target.value),
+                  });
                   setMessage("");
                 }}
               />
