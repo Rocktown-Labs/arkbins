@@ -26,6 +26,33 @@ declare global {
   }
 }
 
+// React never runs a <script> it renders inside the tree, so the Turnstile
+// script has to be added to the document by hand. One shared promise means
+// every widget on the page waits for the same load.
+let scriptLoad: Promise<void> | undefined;
+export const loadTurnstileScript = () => {
+  if (typeof window === "undefined") {
+    return Promise.reject(new Error("Turnstile needs a browser"));
+  }
+  if (window.turnstile) {
+    return Promise.resolve();
+  }
+  scriptLoad ??= new Promise<void>((resolve, reject) => {
+    const script = document.createElement("script");
+    script.id = SCRIPT_ID;
+    script.src = SCRIPT_SRC;
+    script.async = true;
+    script.addEventListener("load", () => resolve());
+    script.addEventListener("error", () => {
+      script.remove();
+      scriptLoad = undefined;
+      reject(new Error("Turnstile script failed to load"));
+    });
+    document.head.append(script);
+  });
+  return scriptLoad;
+};
+
 const viteSiteKey = () => {
   const value = import.meta.env.VITE_TURNSTILE_SITE_KEY;
   return typeof value === "string" ? value.trim() : "";
@@ -95,6 +122,28 @@ export const TurnstileWidget = ({
   }, [serverUrl]);
 
   useEffect(() => {
+    if (!siteKey || scriptReady) {
+      return;
+    }
+    let cancelled = false;
+    loadTurnstileScript().then(
+      () => {
+        if (!cancelled) {
+          setScriptReady(true);
+        }
+      },
+      () => {
+        if (!cancelled) {
+          onToken("");
+        }
+      }
+    );
+    return () => {
+      cancelled = true;
+    };
+  }, [onToken, scriptReady, siteKey]);
+
+  useEffect(() => {
     const container = containerRef.current;
     if (!siteKey || !container || typeof window === "undefined") {
       onToken("");
@@ -134,17 +183,5 @@ export const TurnstileWidget = ({
   if (!siteKey) {
     return null;
   }
-  return (
-    <>
-      <script
-        id={SCRIPT_ID}
-        src={SCRIPT_SRC}
-        async
-        defer
-        onLoad={() => setScriptReady(true)}
-        onError={() => onToken("")}
-      />
-      <div ref={containerRef} data-turnstile-action={action} />
-    </>
-  );
+  return <div ref={containerRef} data-turnstile-action={action} />;
 };
