@@ -6,7 +6,10 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Order } from "../../../../server/src/orders";
 import { AdminOverview } from "../../components/admin-overview";
 import { AdminShell } from "../../components/admin-shell";
-import { CustomerOverview } from "../../components/customer-overview";
+import {
+  CustomerOverview,
+  packedShare,
+} from "../../components/customer-overview";
 import { CustomerShell } from "../../components/customer-shell";
 
 vi.mock("@tanstack/react-router", () => ({
@@ -236,5 +239,27 @@ describe("restored customer panel", () => {
       />
     );
     expect(screen.queryByText(/Due/u)).toBeNull();
+  });
+});
+
+describe("packedShare", () => {
+  const row = (totes: number, packed: number) => ({
+    orderId: "o",
+    packed,
+    scanned: packed,
+    totes,
+  });
+  it("adds rows and rounds to a whole percent", () => {
+    expect(packedShare([row(10, 3), row(20, 5)])).toEqual({
+      packed: 8,
+      percent: 27,
+      totes: 30,
+    });
+  });
+  it("clamps packed to the order's totes", () => {
+    expect(packedShare([row(10, 14)]).packed).toBe(10);
+  });
+  it("is zero percent for an order with no totes", () => {
+    expect(packedShare([row(0, 0)]).percent).toBe(0);
   });
 });

@@ -207,6 +207,10 @@ export const PickLoadPage = ({ orderId }: { orderId: string }) => {
       setFeedback("That isn’t an ArkBins sticker code.");
       return;
     }
+    // One scan at a time: each reply replaces the list, so overlapping replies could drop a tote.
+    if (busy) {
+      return;
+    }
     setBusy(true);
     const result = await request<AddResult>(`/orders/${id}/bins`, "POST", {
       codes,
@@ -566,6 +570,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
     Boolean(dispatch.arrivedAt) && scanDone && (!contactless || photoDone);
   const step = async (next: "en_route" | "arrived") => {
     setBusy(true);
+    field.setError("");
     const result = await request<{ dispatch: Dispatch }>(
       `/admin/orders/${id}/dispatch`,
       "POST",
@@ -629,6 +634,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
   };
   const complete = async () => {
     setBusy(true);
+    field.setError("");
     const result = await request<{ dispatch: Dispatch }>(
       `/admin/orders/${id}/dropoff`,
       "POST",
@@ -1489,6 +1495,7 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
       .then((r) => {
         if (active) {
           if (r.ok) {
+            setError("");
             setList(r.body);
           } else {
             setError(failure(r, "Couldn’t load the fleet"));
@@ -1507,6 +1514,7 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
   };
   const cleaned = async () => {
     setBusy(true);
+    setError("");
     const result = await request<{ cleaned: string[] }>(
       "/admin/fleet/cleaned",
       "POST",

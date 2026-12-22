@@ -220,10 +220,10 @@ const KpiGrid = ({
         className="admin-kpi-card is-clickable-kpi"
       >
         <span>Wash Bay / Hold</span>
-        <strong>{tracked ? tracked.sanitizing + tracked.warranty : "—"}</strong>
+        <strong>{tracked ? tracked.sanitizing : "—"}</strong>
         <small>
           {tracked
-            ? `${tracked.sanitizing} cleaning · ${tracked.warranty} warranty`
+            ? `cleaning · ${tracked.warranty} on warranty hold`
             : "Register totes to track"}
         </small>
       </Link>

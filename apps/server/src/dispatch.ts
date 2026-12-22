@@ -225,7 +225,7 @@ const stepInput = z.strictObject({
 });
 const dropInput = z.strictObject({
   handoff: z.enum(["contactless", "handed"]),
-  verifiedCodes: z.array(z.string().max(40)).max(50),
+  verifiedCodes: z.array(z.string().max(40)).max(200),
   note: optionalText(500),
 });
 const intakeInput = z
@@ -490,7 +490,10 @@ export const dispatch = new Hono<OrdersEnv>()
     }
     const body = await readCapped(c.req.raw.body, MAX_PHOTO_BYTES);
     if (!body) {
-      return c.json({ error: "Photos must be 5 MB or smaller" }, 413);
+      return c.json(
+        { error: `Photos must be ${MAX_PHOTO_BYTES / (1024 * 1024)} MB or smaller` },
+        413
+      );
     }
     const type = sniffImage(body.subarray(0, 16));
     const claimed = (c.req.header("Content-Type") ?? "").split(";")[0]?.trim();
@@ -654,10 +657,10 @@ export const dispatch = new Hono<OrdersEnv>()
         db
           .prepare(
             `SELECT count(*) AS registered,
-             coalesce(sum(f.status='available' AND b.order_id IS NULL AND f.code LIKE 'BIN%'),0) AS inWarehouse,
-             coalesce(sum(f.status='available' AND b.order_id IS NULL AND f.code LIKE 'DON%'),0) AS donationInWarehouse,
+             coalesce(sum(f.status='available' AND (b.order_id IS NULL OR (r.status='booked' AND d.loaded_at IS NULL)) AND f.code LIKE 'BIN%'),0) AS inWarehouse,
+             coalesce(sum(f.status='available' AND (b.order_id IS NULL OR (r.status='booked' AND d.loaded_at IS NULL)) AND f.code LIKE 'DON%'),0) AS donationInWarehouse,
              coalesce(sum(r.status='booked' AND d.loaded_at IS NOT NULL),0) AS onTruck,
-             coalesce(sum(b.order_id IS NOT NULL AND NOT (r.status='booked' AND d.loaded_at IS NOT NULL)),0) AS withCustomers,
+             coalesce(sum(r.status='delivered'),0) AS withCustomers,
              coalesce(sum(f.status='sanitizing' AND b.order_id IS NULL),0) AS sanitizing,
              coalesce(sum(f.status='warranty' AND b.order_id IS NULL),0) AS warranty,
              coalesce(sum(f.status='retired'),0) AS retired

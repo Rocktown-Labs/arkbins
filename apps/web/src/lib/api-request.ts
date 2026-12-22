@@ -20,7 +20,8 @@ export const request = async <T>(
         body === undefined ? undefined : { "Content-Type": "application/json" },
       method,
     });
-    const parsed = (await response.json().catch(() => ({}))) as T & {
+    const raw: unknown = await response.json().catch(() => ({}));
+    const parsed = (raw && typeof raw === "object" ? raw : {}) as T & {
       error?: string;
     };
     return { body: parsed, ok: response.ok, status: response.status };

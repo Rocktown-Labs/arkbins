@@ -1767,6 +1767,7 @@ const useCrew = () => {
   const [version, setVersion] = useState(0);
   useEffect(() => {
     let active = true;
+    setCrewError("");
     const fail = () =>
       active && setCrewError("Couldn’t load drivers and fleet counts.");
     api.admin.fleet

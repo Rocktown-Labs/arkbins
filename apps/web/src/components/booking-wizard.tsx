@@ -4,7 +4,8 @@ import type { FormEvent } from "react";
 import { z } from "zod";
 
 import { formatFullAddressLine } from "../lib/address-lookup";
-import { authClient, baseURL } from "../lib/auth-client";
+import { request as apiRequest } from "../lib/api-request";
+import { authClient } from "../lib/auth-client";
 import {
   DELIVERY_WINDOWS,
   addDaysToIsoDate,
@@ -123,16 +124,26 @@ export const BookingWizard = ({
       return;
     }
     let active = true;
-    fetch(`${baseURL}/api/me/profile`, { credentials: "include" })
-      .then(async (r) => (r.ok ? r.json() : null))
-      .then((body: { profile?: SavedAddress } | null) => {
-        if (active && body?.profile) {
-          const saved = body.profile;
-          setValues((prev) => applySavedAddress(prev, saved));
-        }
-        return null;
-      })
-      .catch(() => null);
+    apiRequest<{ profile?: SavedAddress }>("/me/profile").then((r) => {
+      if (active && r.ok && r.body.profile) {
+        const saved = r.body.profile;
+        setValues((prev) => applySavedAddress(prev, saved));
+        // The fill replaces blank fields, so errors recorded for them no longer apply.
+        setErrors((prev) => {
+          const next = { ...prev };
+          for (const key of [
+            "phone",
+            "deliveryStreet",
+            "deliveryUnit",
+            "deliveryCity",
+            "deliveryZip",
+          ] as const) {
+            delete next[key];
+          }
+          return next;
+        });
+      }
+    });
     return () => {
       active = false;
     };

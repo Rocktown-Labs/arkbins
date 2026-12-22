@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import {
   DELIVERY_WINDOWS,
+  applySavedAddress,
   formatUsPhone,
   getFurthestValidStep,
   isValidArkansasZip,
@@ -405,5 +406,46 @@ describe("multi-step booking validation", () => {
     expect(direct.extraTenBins).toBe(6);
     expect(direct.donationBins).toBe(1);
     expect(direct.includeDonationTote).toBe(true);
+  });
+});
+
+describe("applySavedAddress", () => {
+  const saved = {
+    city: "Searcy",
+    phone: "5015550100",
+    street: "12 Demo Lane",
+    unit: "B",
+    zip: "72143",
+  };
+  const blank = makeValidValues({
+    deliveryCity: "",
+    deliveryStreet: "",
+    deliveryUnit: "",
+    deliveryZip: "",
+    phone: "",
+  });
+
+  it("fills blank fields, formats the phone and leaves the address unverified", () => {
+    const next = applySavedAddress(blank, saved);
+    expect(next.deliveryStreet).toBe("12 Demo Lane");
+    expect(next.deliveryCity).toBe("Searcy");
+    expect(next.deliveryZip).toBe("72143");
+    expect(next.phone).toBe(formatUsPhone("5015550100"));
+    expect(next.deliveryAddressVerified).toBe(false);
+  });
+
+  it("keeps an address the customer already started typing", () => {
+    const typed = { ...blank, deliveryStreet: "99 Other Rd", phone: "" };
+    const next = applySavedAddress(typed, saved);
+    expect(next.deliveryStreet).toBe("99 Other Rd");
+    expect(next.deliveryCity).toBe("");
+  });
+
+  it("never overwrites a phone number already entered", () => {
+    const next = applySavedAddress(
+      { ...blank, phone: "(870) 555-0111" },
+      saved
+    );
+    expect(next.phone).toBe("(870) 555-0111");
   });
 });
