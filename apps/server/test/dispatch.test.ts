@@ -294,6 +294,24 @@ describe("fleet", () => {
     expect(dup.alreadyRegistered).toEqual(["BIN-012"]);
 
     const order = await book();
+    // Scanned but not loaded: still on the shelf in both the card and the filtered list.
+    const staged = await call(admin, "POST", `/api/orders/${order.id}/bins`, {
+      codes: codes(order.totes),
+    });
+    expect(staged.status).toBe(200);
+    const shelf = await body<{ summary: FleetSummary; units: FleetUnit[] }>(
+      admin,
+      "GET",
+      "/api/admin/fleet?status=available"
+    );
+    expect(shelf.units).toHaveLength(shelf.summary.inWarehouse);
+    expect(shelf.summary.inWarehouse).toBe(13);
+    const out = await body<{ units: FleetUnit[] }>(
+      admin,
+      "GET",
+      "/api/admin/fleet?status=out"
+    );
+    expect(out.units).toEqual([]);
     await loadFully(order);
     let fleet = await body<{ summary: FleetSummary; units: FleetUnit[] }>(
       admin,

@@ -8,6 +8,7 @@ import type {
   OrderProgress,
 } from "../../../server/src/dispatch";
 import { failure, request } from "../lib/api-request";
+import { formatUsPhone, sanitizeZip } from "../lib/booking-validation";
 import type { ProgressMap } from "./customer-overview";
 
 // Packing progress keyed by order id. Stays undefined until loaded or when it cannot load.
@@ -59,6 +60,26 @@ const FIELDS: readonly [keyof Draft, string, number][] = [
   ["phone", "Phone", 20],
 ];
 
+const EMPTY_PROFILE: CustomerProfile = {
+  city: null,
+  phone: null,
+  street: null,
+  unit: null,
+  updatedAt: null,
+  zip: null,
+};
+
+// Same cleanup the booking form uses, so a saved value always passes the server check.
+const cleanField = (key: keyof Draft, value: string) => {
+  if (key === "zip") {
+    return sanitizeZip(value);
+  }
+  if (key === "phone") {
+    return formatUsPhone(value);
+  }
+  return value;
+};
+
 export const SavedAddressPanel = () => {
   const [draft, setDraft] = useState<Draft>();
   const [message, setMessage] = useState("");
@@ -70,19 +91,10 @@ export const SavedAddressPanel = () => {
         if (!active) {
           return null;
         }
-        if (r.ok && r.body.profile) {
-          setDraft(toDraft(r.body.profile));
+        // A failed read leaves the form hidden, so saving can't overwrite an address we never saw.
+        if (r.ok) {
+          setDraft(toDraft(r.body.profile ?? EMPTY_PROFILE));
         } else {
-          setDraft(
-            toDraft({
-              city: null,
-              phone: null,
-              street: null,
-              unit: null,
-              updatedAt: null,
-              zip: null,
-            })
-          );
           setMessage(failure(r, "Could not load your saved address"));
         }
         return null;
@@ -134,7 +146,7 @@ export const SavedAddressPanel = () => {
                 inputMode={key === "zip" ? "numeric" : undefined}
                 value={draft[key]}
                 onChange={(e) => {
-                  setDraft({ ...draft, [key]: e.target.value });
+                  setDraft({ ...draft, [key]: cleanField(key, e.target.value) });
                   setMessage("");
                 }}
               />

@@ -126,6 +126,11 @@ const dispatchColumns = `order_id AS orderId,driver_id AS driverId,loaded_at AS 
 const unitColumns = `f.code,f.status,f.turns,f.sticker_revision AS stickerRevision,f.receipt_ref AS receiptRef,
  f.purchased_on AS purchasedOn,f.note,f.updated_at AS updatedAt,b.order_id AS orderId,r.status AS orderStatus,
  (d.loaded_at IS NOT NULL AND r.status='booked') AS loaded`;
+// A tote scanned onto a booked order that hasn't been loaded is still physically on the shelf.
+// The summary cards and the list filters share these two predicates so their counts agree.
+const staged = "(r.status='booked' AND d.loaded_at IS NULL)";
+const onShelf = `(b.order_id IS NULL OR ${staged})`;
+
 const unitJoins = `FROM fleet_units f
  LEFT JOIN order_bins b ON b.code=f.code AND b.active=1
  LEFT JOIN rental_orders r ON r.id=b.order_id
@@ -637,7 +642,9 @@ export const dispatch = new Hono<OrdersEnv>()
       const where: string[] = [];
       const binds: string[] = [];
       if (status === "out") {
-        where.push("b.order_id IS NOT NULL");
+        where.push(`b.order_id IS NOT NULL AND NOT ${staged}`);
+      } else if (status === "available") {
+        where.push(`f.status='available' AND ${onShelf}`);
       } else if (status) {
         where.push("f.status=? AND b.order_id IS NULL");
         binds.push(status);
@@ -652,15 +659,15 @@ export const dispatch = new Hono<OrdersEnv>()
           : db
               .prepare(
                 `SELECT ${unitColumns} ${unitJoins} ${where.length ? `WHERE ${where.join(" AND ")}` : ""}
-                 ORDER BY f.code LIMIT 500`
+                 ORDER BY f.code LIMIT 501`
               )
               .bind(...binds)
               .all<UnitRow>(),
         db
           .prepare(
             `SELECT count(*) AS registered,
-             coalesce(sum(f.status='available' AND (b.order_id IS NULL OR (r.status='booked' AND d.loaded_at IS NULL)) AND f.code LIKE 'BIN%'),0) AS inWarehouse,
-             coalesce(sum(f.status='available' AND (b.order_id IS NULL OR (r.status='booked' AND d.loaded_at IS NULL)) AND f.code LIKE 'DON%'),0) AS donationInWarehouse,
+             coalesce(sum(f.status='available' AND ${onShelf} AND f.code LIKE 'BIN%'),0) AS inWarehouse,
+             coalesce(sum(f.status='available' AND ${onShelf} AND f.code LIKE 'DON%'),0) AS donationInWarehouse,
              coalesce(sum(r.status='booked' AND d.loaded_at IS NOT NULL),0) AS onTruck,
              coalesce(sum(r.status='delivered'),0) AS withCustomers,
              coalesce(sum(f.status='sanitizing' AND b.order_id IS NULL),0) AS sanitizing,
@@ -673,8 +680,8 @@ export const dispatch = new Hono<OrdersEnv>()
       return c.json(
         {
           summary: summary as FleetSummary,
-          truncated: units.results.length === 500,
-          units: units.results.map(toUnit),
+          truncated: units.results.length > 500,
+          units: units.results.slice(0, 500).map(toUnit),
         },
         200
       );

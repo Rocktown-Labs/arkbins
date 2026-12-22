@@ -100,7 +100,7 @@ export const RentalTicket = ({
             <span>{progressText(o)}</span>
             <span>{o.weeks === 1 ? "1 week" : `${o.weeks} weeks`}</span>
           </div>
-          {share && (
+          {share && share.totes > 0 && (
             <>
               {/* The count below says the same thing in words. */}
               <div className="entity-progress-track" aria-hidden="true">

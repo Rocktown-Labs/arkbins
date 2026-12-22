@@ -210,7 +210,9 @@ export const PickLoadPage = ({ orderId }: { orderId: string }) => {
       return;
     }
     // One scan at a time: each reply replaces the list, so overlapping replies could drop a tote.
+    // A camera scan has no draft to retry from, so say which codes still need scanning.
     if (busy) {
+      setFeedback(`Still saving the last scan. Scan ${codes.join(", ")} again.`);
       return;
     }
     setBusy(true);
@@ -1699,6 +1701,7 @@ export const DriverRoster = ({
       setError(failure(result, "Couldn’t update the driver"));
       return;
     }
+    setError("");
     onChanged();
   };
   return (

@@ -4021,6 +4021,12 @@ body.is-admin-body {
   color: #a8441c;
 }
 
+.status-chip.status-sanitizing {
+  background: #e8f1f8;
+  border-color: #c3d8ea;
+  color: #1d4f73;
+}
+
 .status-chip.status-warranty {
   background: #fdecec;
   border-color: #f3c4c0;
@@ -11220,4 +11226,52 @@ a.admin-kpi-card {
 .fleet-table th,
 .fleet-table td {
   white-space: nowrap;
+}
+
+/* Driver roster and the dolly checkbox on the phone field screens. */
+.driver-roster {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.driver-roster li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.driver-roster li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.driver-roster li.is-inactive {
+  opacity: 0.6;
+}
+
+.driver-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.driver-add-form .rapid-scan-input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
 }
