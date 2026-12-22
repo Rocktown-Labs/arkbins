@@ -1,0 +1,151 @@
+name: Production deploy
+
+# Auto-deploys arkbins-production (arkbins-web and arkbins-server) on push/merge
+# to master after verify passes, using the GitHub "production" environment.
+
+on:
+  push:
+    branches: [master]
+
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - name: Web tests, build, and typecheck
+        working-directory: apps/web
+        run: |
+          bun run test
+          bun run check-types
+      - name: Server typecheck, tests, and build
+        working-directory: apps/server
+        run: |
+          bun run check-types
+          # Keep independent workerd control pipes in separate Bun processes.
+          bun test test/orders.test.ts
+          bun test test/checkout.test.ts
+          bun test test/turnstile.test.ts
+          bun test test/tote-plan.test.ts
+          bun test test/moves.test.ts
+          bun test test/photos.test.ts
+          bun test test/dispatch.test.ts
+          bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts test/booking-time.test.ts
+          bun run build
+      - name: Infra typecheck and stage tests
+        working-directory: packages/infra
+        run: |
+          bun run check-types
+          bun test stage.test.ts
+
+  deploy-production:
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+        persist-credentials: false
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.3.10
+      - run: bun install --frozen-lockfile
+      - name: Resolve Cloudflare account and validate production env
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID || vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          RADAR_SECRET_KEY: ${{ secrets.RADAR_SECRET_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY || secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "CLOUDFLARE_API_TOKEN is not available to this workflow." >&2
+            exit 1
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            CLOUDFLARE_ACCOUNT_ID=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts" | jq -r '.result[0].id // empty')
+          fi
+          if [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "CLOUDFLARE_ACCOUNT_ID could not be resolved from secrets, vars, or the Cloudflare API." >&2
+            exit 1
+          fi
+          echo "::add-mask::$CLOUDFLARE_ACCOUNT_ID"
+          echo "CLOUDFLARE_ACCOUNT_ID=$CLOUDFLARE_ACCOUNT_ID" >> "$GITHUB_ENV"
+
+          missing=""
+          for name in BETTER_AUTH_SECRET RADAR_SECRET_KEY STRIPE_SECRET_KEY STRIPE_WEBHOOK_SECRET TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY; do
+            if [ -z "${!name:-}" ]; then
+              missing="$missing $name"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "Missing required production secrets/vars:$missing" >&2
+            exit 1
+          fi
+      - name: Check Cloudflare credentials
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        working-directory: packages/infra
+        run: bunx alchemy provider check-env --provider Cloudflare --no-input
+      - name: Deploy production
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ARKBINS_PRODUCTION_READY: "yes"
+          ARKBINS_PRODUCTION_DOMAINS: ${{ vars.ARKBINS_PRODUCTION_DOMAINS || secrets.ARKBINS_PRODUCTION_DOMAINS || 'custom' }}
+          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE || 'test' }}
+          BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
+          RADAR_SECRET_KEY: ${{ secrets.RADAR_SECRET_KEY }}
+          STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
+          TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY || secrets.TURNSTILE_SITE_KEY }}
+          TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+        working-directory: packages/infra
+        run: env -u GOOGLE_CLIENT_ID -u GOOGLE_CLIENT_SECRET bun run deploy:production -- --yes --no-input
+      - name: Smoke check production URLs
+        env:
+          ARKBINS_PRODUCTION_DOMAINS: ${{ vars.ARKBINS_PRODUCTION_DOMAINS || secrets.ARKBINS_PRODUCTION_DOMAINS || 'custom' }}
+          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE || 'test' }}
+        run: |
+          if [ "$ARKBINS_PRODUCTION_DOMAINS" = "workers-dev" ]; then
+            web="https://arkbins-web.rocktown-labs.workers.dev"
+            server="https://arkbins-server.rocktown-labs.workers.dev"
+          else
+            web="https://arkbins.com"
+            server="https://api.arkbins.com"
+          fi
+          for url in "$web" "$server" "$web/book"; do
+            ok=0
+            for _ in 1 2 3 4 5 6; do
+              code=$(curl -sS -o /dev/null -w '%{http_code}' "$url" || true)
+              if [ "$code" = "200" ]; then
+                ok=1
+                break
+              fi
+              sleep 5
+            done
+            if [ "$ok" -ne 1 ]; then
+              echo "Production URL did not return HTTP 200: $url" >&2
+              exit 1
+            fi
+          done
+          {
+            echo "### Production Deploy"
+            echo "- Web: $web"
+            echo "- Server: $server"
+            echo "- Domains mode: $ARKBINS_PRODUCTION_DOMAINS"
+            echo "- Payments mode: $ARKBINS_PAYMENTS_MODE"
+          } >> "$GITHUB_STEP_SUMMARY"
