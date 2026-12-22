@@ -99,13 +99,24 @@ Previews use the `auth`, `local`, or `pr-<number>` stages through `alchemy.run.t
 - `custom` attaches `arkbins.com` and `api.arkbins.com` and turns off the workers.dev URLs.
 - `workers-dev` leaves DNS untouched and serves from `arkbins-production-web.rocktown-labs.workers.dev` and `arkbins-production-api.rocktown-labs.workers.dev`.
 
+`ARKBINS_PAYMENTS_MODE` is also required for production and has no default:
+
+- `test` opens the public order flow against the Stripe sandbox. It needs an `sk_test_` or `rk_test_` key and the signing secret of a sandbox webhook endpoint. Every page shows a test-mode banner, the review step shows the Stripe test card, and orders are saved with `simulated=1`. They show as "Test order" in both dashboards, send no confirmation, reminder, or pickup emails, and never count as paid.
+- `live` charges real cards. It needs an `sk_live_` or `rk_live_` key and a live-mode webhook secret.
+
+The server enforces the same rule at runtime. A key from the other mode turns checkout off, and a webhook event from the other mode is refused, so a misplaced live key or a live event can't move money or mark a test order paid. Previews always run in `test`.
+
 ```bash
-cd packages/infra && ARKBINS_PRODUCTION_READY=yes ARKBINS_PRODUCTION_DOMAINS=workers-dev bun run deploy:production
+cd packages/infra && ARKBINS_PRODUCTION_READY=yes ARKBINS_PRODUCTION_DOMAINS=custom ARKBINS_PAYMENTS_MODE=test bun run deploy:production
 ```
 
 Moving from `workers-dev` to `custom` later keeps the same Workers, D1, and R2; only the routes change. Signed-in users sign in again on the new host, and the Stripe webhook endpoint URL must be updated when switching.
 
-The production deploy refuses to run unless the readiness flag is set and live `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, and `RADAR_SECRET_KEY` are supplied. Set the flag only after live payments, the Stripe webhook, and every launch check are verified.
+The production deploy refuses to run unless the readiness flag is set and `STRIPE_SECRET_KEY` (matching the payment mode), `STRIPE_WEBHOOK_SECRET`, `TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY`, and `RADAR_SECRET_KEY` are supplied.
+
+Online checkout opens only for cities with a verified tax rate (Searcy today). Other cities see a clear notice and are never charged a guessed rate, in either mode.
+
+Going live later: create a live-mode webhook endpoint for `https://api.arkbins.com/api/auth/stripe/webhook`, then redeploy with `ARKBINS_PAYMENTS_MODE=live` and the live key and secret. Test orders stay flagged in D1 and can be cancelled from the admin panel.
 
 ### Production sign-in
 

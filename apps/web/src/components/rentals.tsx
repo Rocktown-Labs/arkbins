@@ -319,6 +319,7 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
   const [state, setState] = useState<
     "loading" | "paid" | "pending" | "cancelled" | "expired" | "not_found"
   >(sessionId ? "loading" : "not_found");
+  const [simulated, setSimulated] = useState(false);
   useEffect(() => {
     if (!sessionId) {
       return;
@@ -328,8 +329,12 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
         const response = await fetch(
           `${baseURL}/api/checkout/status?session_id=${encodeURIComponent(sessionId)}`
         );
-        const body = (await response.json()) as { status?: string };
+        const body = (await response.json()) as {
+          status?: string;
+          simulated?: boolean;
+        };
         if (body.status === "paid") {
+          setSimulated(body.simulated === true);
           setState("paid");
           return;
         }
@@ -350,6 +355,24 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
   }, [sessionId]);
   if (state === "loading") {
     return <p>Checking your payment…</p>;
+  }
+  if (state === "paid" && simulated) {
+    return (
+      <>
+        <h1>Test booking confirmed</h1>
+        <p className="test-card-notice" role="note">
+          This was a test checkout. No real payment was taken, no email was
+          sent, and nothing will be delivered.
+        </p>
+        <p>
+          Sign in with the same email address to see this test order in your
+          dashboard.
+        </p>
+        <p>
+          <a href="/sign-in">Sign in</a> · <a href="/book">Book another test</a>
+        </p>
+      </>
+    );
   }
   if (state === "paid") {
     return (
@@ -1181,6 +1204,13 @@ const OverdueNote = ({
   </p>
 );
 
+const paymentLabel = (payment: Order["payment"]) => {
+  if (payment === "test") {
+    return "Test order · no payment taken";
+  }
+  return payment === "paid" ? "Paid" : "Unpaid";
+};
+
 const OrderPrice = ({ order: o }: { order: Order }) => (
   <p>
     <strong>
@@ -1188,7 +1218,7 @@ const OrderPrice = ({ order: o }: { order: Order }) => (
         ? `${money(o.subtotalCents)} + tax at confirmation`
         : money(o.totalCents)}
     </strong>{" "}
-    · {o.payment === "paid" ? "Paid" : "Unpaid"}
+    · {paymentLabel(o.payment)}
   </p>
 );
 
@@ -1218,6 +1248,9 @@ const OrderCard = ({
       <h2>
         {o.totes} totes · {humanize(o.status)}
         {overdue && <span> · Overdue</span>}
+        {o.payment === "test" && (
+          <span className="test-order-badge">Test order</span>
+        )}
       </h2>
       {overdue && <OverdueNote admin={admin} endDate={o.endDate} />}
       <p>

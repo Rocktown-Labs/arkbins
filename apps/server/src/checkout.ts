@@ -13,10 +13,12 @@ import {
   kits,
   orderInput,
   quote,
+  taxedCities,
   taxOn,
 } from "./order-policy";
 import {
   createStripeClient,
+  paymentsMode,
   stripeConfigured,
   webhookConfigured,
 } from "./stripe-client";
@@ -78,6 +80,8 @@ export interface PendingOrder {
   idempotencyKey: string | null;
   expiresAt: string;
   magicLinkSentAt: string | null;
+  // 1 when checkout ran against the Stripe sandbox: no money moved.
+  simulated: number;
 }
 
 const pendingColumns = `id,email,kit,weeks,totes,dollies,donation_totes AS donationTotes,city,
@@ -86,7 +90,7 @@ pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cen
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,amount_cents AS amountCents,status,
 stripe_checkout_session_id AS stripeCheckoutSessionId,stripe_customer_id AS stripeCustomerId,user_id AS userId,
 rental_order_id AS rentalOrderId,checkout_url AS checkoutUrl,idempotency_key AS idempotencyKey,
-expires_at AS expiresAt,magic_link_sent_at AS magicLinkSentAt`;
+expires_at AS expiresAt,magic_link_sent_at AS magicLinkSentAt,simulated`;
 
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -233,13 +237,18 @@ const openStripeCheckout = async (
 ) => {
   const stripe = options.stripe ?? createStripeClient(options.env);
   const kit = kits[options.input.kit];
+  const simulated = paymentsMode(options.env) === "test";
   try {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
       customer_email: email,
       customer_creation: "always",
       client_reference_id: id,
-      metadata: { orderId: id, kit: options.input.kit },
+      metadata: {
+        orderId: id,
+        kit: options.input.kit,
+        ...(simulated ? { simulated: "true" } : {}),
+      },
       success_url: `${options.env.ORIGIN}/book/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${options.env.ORIGIN}/book/cancel?order_id=${id}`,
       expires_at: Math.floor(Date.now() / 1000) + PENDING_TTL_MINUTES * 60,
@@ -250,7 +259,7 @@ const openStripeCheckout = async (
             currency: "usd",
             unit_amount: amountCents,
             product_data: {
-              name: `${kit.name} · ${options.input.weeks} week${options.input.weeks === 1 ? "" : "s"}`,
+              name: `${simulated ? "TEST ORDER · " : ""}${kit.name} · ${options.input.weeks} week${options.input.weeks === 1 ? "" : "s"}`,
             },
           },
         },
@@ -309,8 +318,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       ok: false as const,
       status: 422 as const,
       body: {
-        error:
-          "We can't calculate tax for this delivery city yet. Contact ArkBins for help.",
+        error: `Online checkout is open only where ArkBins has a verified tax rate (${taxedCities.join(", ")}). We don't guess tax for other cities, so contact ArkBins to book there.`,
       },
     };
   }
@@ -347,9 +355,9 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
     .prepare(
       `INSERT INTO pending_orders(id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
  delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,
- total_cents,amount_cents,status,idempotency_key,expires_at)
+ total_cents,amount_cents,status,idempotency_key,expires_at,simulated)
  SELECT ?4,?3,?5,?6,?7,?8,?9,?10,?1,date(?1,'+'||?2||' days'),
- ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'pending',?21,?22
+ ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'pending',?21,?22,?23
  FROM (${capacitySql}) cap
  WHERE ?7<=cap.freeTotes AND ?8<=cap.freeDollies
  AND (cap.freeDonationTotes IS NULL OR ?9<=cap.freeDonationTotes)
@@ -381,7 +389,8 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       quoted.totalCents,
       amountCents,
       options.idempotencyKey ?? null,
-      expiresAtFromNow()
+      expiresAtFromNow(),
+      paymentsMode(options.env) === "test" ? 1 : 0
     )
     .run();
 
@@ -474,8 +483,8 @@ const attachPaidOrder = async (
     await db
       .prepare(
         `INSERT INTO rental_orders(id,user_id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
- delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents,status,pending_order_id)
- VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'booked',?21)`
+ delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents,status,pending_order_id,simulated)
+ VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'booked',?21,?22)`
       )
       .bind(
         orderId,
@@ -498,7 +507,8 @@ const attachPaidOrder = async (
         pending.taxRateBps,
         pending.taxCents,
         pending.totalCents,
-        pending.id
+        pending.id,
+        pending.simulated ? 1 : 0
       )
       .run();
     return orderId;
@@ -549,7 +559,8 @@ const maybeSendMagicLink = async (
   pending: PendingOrder,
   email: string
 ) => {
-  if (pending.magicLinkSentAt) {
+  // A test checkout emails nobody: the tester signs in from the site instead.
+  if (pending.magicLinkSentAt || pending.simulated) {
     return;
   }
   await sendCheckoutMagicLink(auth, origin, email);
@@ -565,7 +576,7 @@ const sendPaidOrderConfirmation = async (
     pending: PendingOrder;
   }
 ) => {
-  if (!env) {
+  if (!env || input.pending.simulated) {
     return;
   }
   await sendOrderConfirmationEmail(env, {
@@ -769,6 +780,7 @@ export const checkoutStatus = async (db: D1Database, sessionId: string) => {
       status: "paid" as const,
       orderId: pending.rentalOrderId,
       email: pending.email,
+      simulated: Boolean(pending.simulated),
     };
   }
   if (pending.status === "pending") {
@@ -804,6 +816,15 @@ export const verifyStripeEvent = async (options: {
       options.signature,
       options.env.STRIPE_WEBHOOK_SECRET ?? ""
     );
+    // A sandbox deployment refuses live events and a live one refuses
+    // sandbox events, so a misrouted webhook can never mark an order paid.
+    if (Boolean(event.livemode) !== (paymentsMode(options.env) === "live")) {
+      return {
+        ok: false as const,
+        status: 400 as const,
+        body: { error: "Stripe event mode does not match this deployment" },
+      };
+    }
     return { ok: true as const, event };
   } catch {
     return {

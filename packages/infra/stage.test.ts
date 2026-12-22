@@ -4,7 +4,9 @@ import {
   assertAllowedStage,
   deploymentTarget,
   isAllowedStage,
+  paymentsModeFrom,
   stageResourceNames,
+  stripeKeyMatchesMode,
 } from "./stage";
 
 test("auth, local, and pr-<number> stages are allowed", () => {
@@ -99,4 +101,28 @@ test("previews never attach custom domains", () => {
   expect(deploymentTarget("local", false).webOrigin).toBe(
     "http://localhost:3001"
   );
+});
+
+test("production must choose a payment mode; previews always use the sandbox", () => {
+  expect(paymentsModeFrom(false)).toBe("test");
+  expect(paymentsModeFrom(false, "live")).toBe("test");
+  expect(paymentsModeFrom(true, " test ")).toBe("test");
+  expect(paymentsModeFrom(true, "live")).toBe("live");
+  for (const value of [undefined, "", "Live", "sandbox", "true"]) {
+    expect(() => paymentsModeFrom(true, value)).toThrow(
+      "Set ARKBINS_PAYMENTS_MODE to test or live for production"
+    );
+  }
+});
+
+test("Stripe keys must match the payment mode", () => {
+  const live = ["sk", "live", "notarealkey"].join("_");
+  const restrictedLive = ["rk", "live", "notarealkey"].join("_");
+  expect(stripeKeyMatchesMode("sk_test_notarealkey", "test")).toBe(true);
+  expect(stripeKeyMatchesMode("rk_test_notarealkey", "test")).toBe(true);
+  expect(stripeKeyMatchesMode(live, "test")).toBe(false);
+  expect(stripeKeyMatchesMode(restrictedLive, "test")).toBe(false);
+  expect(stripeKeyMatchesMode(live, "live")).toBe(true);
+  expect(stripeKeyMatchesMode("sk_test_notarealkey", "live")).toBe(false);
+  expect(stripeKeyMatchesMode("", "test")).toBe(false);
 });

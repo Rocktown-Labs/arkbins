@@ -15,9 +15,10 @@ import {
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "../src/checkout";
+import { dispatchScheduledEmails } from "../src/email-dispatch";
 import { app } from "../src/index";
 import { capacitySql } from "../src/order-ops";
-import { stripeConfigured } from "../src/stripe-client";
+import { paymentsMode, stripeConfigured } from "../src/stripe-client";
 import { statements } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
@@ -189,7 +190,7 @@ describe("unauthenticated guest checkout", () => {
     expect(response.status).toBe(422);
     expect(await response.json()).toMatchObject({
       error: expect.stringContaining(
-        "can't calculate tax for this delivery city"
+        "verified tax rate (Searcy). We don't guess tax"
       ),
     });
     expect(await capacity()).toBe(before);
@@ -358,9 +359,10 @@ describe("checkout.session.completed webhook", () => {
   ])("fulfills signed %s only once", async (eventType) => {
     const tag = eventType.endsWith("completed") ? "paid" : "delayed";
     const email = `${tag}.renter@gmail.com`;
+    // A live-mode order, so fulfillment sends the sign-in link.
     const created = await createPendingCheckout({
       db,
-      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY, PAYMENTS_MODE: "live" },
       input: booking({
         email,
         startDate: future(tag === "paid" ? 3 : 60),
@@ -999,7 +1001,7 @@ describe("checkout expiry, payment guards, and retries", () => {
   test("retries the magic-link email after a failed send", async () => {
     const created = await createPendingCheckout({
       db,
-      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY, PAYMENTS_MODE: "live" },
       input: booking({
         email: "retrymail@example.com",
         startDate: future(220),
@@ -1089,5 +1091,209 @@ describe("checkout expiry, payment guards, and retries", () => {
       ),
     });
     expect([201, 503]).toContain(res.status);
+  });
+});
+
+describe("sandbox checkout on a live site", () => {
+  test("only an explicit live setting takes real money, and keys must match the mode", () => {
+    expect(paymentsMode({})).toBe("test");
+    expect(paymentsMode({ PAYMENTS_MODE: "LIVE" })).toBe("test");
+    expect(paymentsMode({ PAYMENTS_MODE: " live " })).toBe("live");
+    const liveShaped = ["sk", "live", "notarealkey"].join("_");
+    expect(stripeConfigured({ STRIPE_SECRET_KEY: STRIPE_KEY })).toBe(true);
+    expect(stripeConfigured({ STRIPE_SECRET_KEY: liveShaped })).toBe(false);
+    expect(
+      stripeConfigured({ STRIPE_SECRET_KEY: STRIPE_KEY, PAYMENTS_MODE: "live" })
+    ).toBe(false);
+    expect(
+      stripeConfigured({ STRIPE_SECRET_KEY: liveShaped, PAYMENTS_MODE: "live" })
+    ).toBe(true);
+  });
+
+  test("a live key in test mode turns checkout off instead of charging", async () => {
+    const result = await createPendingCheckout({
+      db,
+      env: {
+        ORIGIN,
+        STRIPE_SECRET_KEY: ["rk", "live", "notarealkey"].join("_"),
+      },
+      input: booking({
+        email: "live-key@example.invalid",
+        deliveryAddress: "1 Live Key Way, Searcy",
+      }),
+    });
+    expect(result.status).toBe(503);
+    expect(
+      await db
+        .prepare("SELECT COUNT(*) AS n FROM pending_orders WHERE email=?")
+        .bind("live-key@example.invalid")
+        .first("n")
+    ).toBe(0);
+  });
+
+  test("a test checkout is flagged, labelled at Stripe, and emails nobody", async () => {
+    const email = "sandbox.renter@example.invalid";
+    let sent: Stripe.Checkout.SessionCreateParams | undefined;
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: booking({
+        email,
+        startDate: future(240),
+        deliveryAddress: "42 Sandbox Street, Searcy",
+      }),
+      stripe: {
+        checkout: {
+          sessions: {
+            create: (params: Stripe.Checkout.SessionCreateParams) => {
+              sent = params;
+              return Promise.resolve({
+                id: "cs_test_sandbox",
+                url: "https://checkout.stripe.com/c/pay/cs_test_sandbox",
+              });
+            },
+          },
+        },
+      } as unknown as Stripe,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    expect(sent?.metadata).toMatchObject({ simulated: "true" });
+    expect(sent?.line_items?.[0]?.price_data?.product_data?.name).toStartWith(
+      "TEST ORDER · "
+    );
+    const emailed: string[] = [];
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+      RESEND_API_KEY: "re_test_key",
+    });
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.includes("api.resend.com")) {
+        emailed.push(url);
+        return Promise.resolve(Response.json({ id: "email_ok" }));
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    try {
+      await fulfillCheckoutSession({
+        db,
+        auth,
+        origin: ORIGIN,
+        emailEnv: { RESEND_API_KEY: "re_test_key", EMAIL_PROVIDER: "resend" },
+        session: {
+          id: "cs_test_sandbox",
+          mode: "payment",
+          payment_status: "paid",
+          livemode: false,
+          client_reference_id: created.body.orderId,
+          metadata: { orderId: created.body.orderId, simulated: "true" },
+          customer: "cus_sandbox",
+          customer_email: email,
+          customer_details: { email, name: "Sandbox Renter" },
+        } as unknown as Stripe.Checkout.Session,
+      });
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(emailed).toEqual([]);
+    const pending = await db
+      .prepare(
+        "SELECT status,simulated,magic_link_sent_at AS sent,rental_order_id AS orderId FROM pending_orders WHERE id=?"
+      )
+      .bind(created.body.orderId)
+      .first<{
+        status: string;
+        simulated: number;
+        sent: string | null;
+        orderId: string;
+      }>();
+    expect(pending).toMatchObject({ status: "paid", simulated: 1, sent: null });
+    expect(
+      await db
+        .prepare("SELECT simulated FROM rental_orders WHERE id=?")
+        .bind(pending?.orderId)
+        .first("simulated")
+    ).toBe(1);
+    expect(await checkoutStatus(db, "cs_test_sandbox")).toMatchObject({
+      status: "paid",
+      simulated: true,
+    });
+  });
+
+  test("delivery reminders skip test orders", async () => {
+    const email = "sandbox.renter@example.invalid";
+    await db
+      .prepare(
+        "UPDATE rental_orders SET start_date=?1 WHERE email=?2 AND simulated=1"
+      )
+      .bind(future(1), email)
+      .run();
+    const recipients: string[] = [];
+    const originalFetch = globalThis.fetch;
+    globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("api.resend.com")) {
+        recipients.push(String(init?.body ?? ""));
+        return Promise.resolve(Response.json({ id: "email_ok" }));
+      }
+      return originalFetch(input, init);
+    }) as typeof fetch;
+    try {
+      await dispatchScheduledEmails(
+        { DB: db, RESEND_API_KEY: "re_test_key", EMAIL_PROVIDER: "resend" },
+        "sandbox-reminders"
+      );
+    } finally {
+      globalThis.fetch = originalFetch;
+    }
+    expect(recipients.some((body) => body.includes(email))).toBe(false);
+  });
+
+  test("a test deployment refuses live Stripe events, even with a valid signature", async () => {
+    const payload = JSON.stringify({
+      id: "evt_live_misrouted",
+      object: "event",
+      livemode: true,
+      type: "checkout.session.completed",
+      data: { object: { id: "cs_live_misrouted", object: "checkout.session" } },
+    });
+    const signature = await new Stripe(
+      STRIPE_KEY
+    ).webhooks.generateTestHeaderStringAsync({
+      payload,
+      secret: WEBHOOK_SECRET,
+    });
+    const refused = await request("/api/auth/stripe/webhook", {
+      method: "POST",
+      origin: null,
+      headers: { "stripe-signature": signature },
+      body: payload,
+    });
+    expect(refused.status).toBe(400);
+    expect(await refused.json()).toEqual({
+      error: "Stripe event mode does not match this deployment",
+    });
+    const live = await verifyStripeEvent({
+      env: { STRIPE_WEBHOOK_SECRET: WEBHOOK_SECRET, PAYMENTS_MODE: "live" },
+      payload: payload.replace('"livemode":true', '"livemode":false'),
+      signature: await new Stripe(
+        STRIPE_KEY
+      ).webhooks.generateTestHeaderStringAsync({
+        payload: payload.replace('"livemode":true', '"livemode":false'),
+        secret: WEBHOOK_SECRET,
+      }),
+    });
+    expect(live.ok).toBe(false);
+  });
+
+  test("the server reports its payment mode for the site banner", async () => {
+    const res = await request("/");
+    expect(await res.json()).toMatchObject({ paymentsMode: "test" });
   });
 });

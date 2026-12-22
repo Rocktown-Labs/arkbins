@@ -45,6 +45,7 @@ import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookingReviewStep } from "./booking-review-step";
 import { RentalCalendar } from "./rental-calendar";
+import { TestCardNotice } from "./test-mode-banner";
 import { TurnstileWidget } from "./turnstile-widget";
 
 const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
@@ -553,7 +554,7 @@ export const BookingWizard = ({
             {step === 5 && !taxKnown && (
               <div className="wizard-error-banner" role="alert">
                 {ready
-                  ? "Online checkout is unavailable because tax could not be calculated for this delivery city. Contact ArkBins for help."
+                  ? "Online checkout is open only where ArkBins has a verified tax rate (Searcy for now). We don't guess tax for other cities, so contact ArkBins to book this address."
                   : "Return to Details to verify your delivery address before checkout."}
               </div>
             )}
@@ -1108,6 +1109,8 @@ export const BookingWizard = ({
                 </div>
               </div>
             )}
+
+            {step === 5 && <TestCardNotice />}
 
             {step === 5 && (
               <BookingReviewStep

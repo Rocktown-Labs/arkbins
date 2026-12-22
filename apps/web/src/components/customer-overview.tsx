@@ -40,6 +40,9 @@ const paidText = (o: Order) => {
   if (o.totalCents === null || o.status === "cancelled") {
     return "—";
   }
+  if (o.payment === "test") {
+    return "Test order · no charge";
+  }
   return o.payment === "paid" ? formatCents(o.totalCents) : "Due";
 };
 

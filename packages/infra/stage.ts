@@ -45,6 +45,31 @@ const PRODUCTION_NAMES = {
 const workersDevUrl = (name: string) =>
   `https://${name}.rocktown-labs.workers.dev`;
 
+export type PaymentsMode = "test" | "live";
+// Production must also say whether checkout takes real money. "test" runs the
+// public order flow against the Stripe sandbox; "live" charges cards. Previews
+// are always "test". Like the domains, there is no default for production.
+export const paymentsModeFrom = (
+  production: boolean,
+  value?: string
+): PaymentsMode => {
+  if (!production) {
+    return "test";
+  }
+  const mode = value?.trim();
+  if (mode === "test" || mode === "live") {
+    return mode;
+  }
+  throw new Error("Set ARKBINS_PAYMENTS_MODE to test or live for production");
+};
+
+const STRIPE_KEY_FOR_MODE: Record<PaymentsMode, RegExp> = {
+  live: /^(?:sk|rk)_live_\S+$/u,
+  test: /^(?:sk|rk)_test_\S+$/u,
+};
+export const stripeKeyMatchesMode = (key: string, mode: PaymentsMode) =>
+  STRIPE_KEY_FOR_MODE[mode].test(key.trim());
+
 export const deploymentTarget = (
   stage: string,
   production: boolean,
