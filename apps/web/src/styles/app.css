@@ -11018,3 +11018,117 @@ body:has(.move-dialog[open]) {
 .tote-ledger-note[data-tone="bad"] {
   color: #9b1c1c;
 }
+
+/* Restored admin and customer panels: live order cards and forms inside the
+   original shells. */
+.status-chip.status-cancelled {
+  background: #f1ece6;
+  color: #6b5d50;
+  border-color: #ddd2c6;
+}
+fieldset.ledger-filters {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+}
+.ops-filter-bar .rapid-scan-form {
+  flex: 1 1 auto;
+}
+/* Only unclassed live markup gets these defaults; :where() keeps them at zero
+   specificity so component styles (move setup, tote ledger) always win. */
+.panel-live {
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+}
+:where(.panel-live) :where(article:not([class])) {
+  display: grid;
+  gap: 0.6rem;
+  min-width: 0;
+}
+:where(.panel-live) :where(article:not([class]) h2:not([class])) {
+  margin: 0;
+  font-size: 1.05rem;
+  text-transform: capitalize;
+}
+:where(.panel-live) :where(article:not([class]) p:not([class])) {
+  margin: 0;
+}
+:where(.panel-live) :where(form:not([class]), fieldset:not([class])) {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+:where(.panel-live) :where(fieldset:not([class])) {
+  border: 1px solid var(--border, #d9d3c8);
+  border-radius: 0.9rem;
+  padding: 0.9rem;
+}
+:where(.panel-live) :where(form:not([class]) label:not([class])) {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 600;
+}
+:where(.panel-live)
+  :where(
+    input:not([class]):not([type="checkbox"]):not([type="radio"]),
+    select:not([class]),
+    textarea:not([class])
+  ) {
+  width: 100%;
+  min-height: 44px;
+  padding: 0.55rem 0.7rem;
+  border: 1px solid #c9c1b4;
+  border-radius: 0.7rem;
+  font: inherit;
+  background: #fff;
+  color: #103f36;
+}
+:where(.panel-live) :where(button:not([class])) {
+  justify-self: start;
+  background: #103f36;
+  color: #fff;
+  padding: 0.6rem 1rem;
+  min-height: 44px;
+  border-radius: 0.8rem;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+  border: 1px solid #103f36;
+}
+:where(.panel-live) :where(button:not([class]):disabled) {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+:where(.panel-live) :where([role="alert"]:not([class])),
+.panel-live-alert {
+  background: #ffe0cc;
+  color: #702500;
+  padding: 0.85rem 1rem;
+  border-radius: 0.8rem;
+}
+.panel-live .order-dispatch-card {
+  display: grid;
+  gap: 0.9rem;
+}
+.admin-col-order {
+  width: 108px;
+}
+.admin-kit-inline {
+  margin-left: 8px;
+}
+.min-w-0 {
+  min-width: 0;
+}
+@media (max-width: 860px) {
+  .ops-shell .admin-sidebar.open {
+    display: flex;
+  }
+}
+/* The demo used buttons for these cards; as links they must not underline. */
+a.rental-ticket-main,
+a.past-move-row,
+a.admin-kpi-card {
+  color: inherit;
+  text-decoration: none;
+}

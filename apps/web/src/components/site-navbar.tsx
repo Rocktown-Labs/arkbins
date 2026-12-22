@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { useEffect, useState } from "react";
 
-import { authClient } from "./rentals";
+import { authClient } from "../lib/auth-client";
 
 const BrandMark = ({ overHero }: { overHero: boolean }) =>
   overHero ? (

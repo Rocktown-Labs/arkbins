@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { z } from "zod";
 
 import { formatFullAddressLine } from "../lib/address-lookup";
+import { authClient } from "../lib/auth-client";
 import {
   DELIVERY_WINDOWS,
   addDaysToIsoDate,
@@ -41,7 +42,6 @@ import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookingReviewStep } from "./booking-review-step";
 import { RentalCalendar } from "./rental-calendar";
-import { authClient } from "./rentals";
 import { TurnstileWidget } from "./turnstile-widget";
 
 const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
