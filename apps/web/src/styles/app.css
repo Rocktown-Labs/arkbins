@@ -11275,3 +11275,44 @@ a.admin-kpi-card {
   gap: 8px;
   min-height: 40px;
 }
+
+/* Test mode: the public flow runs on the Stripe sandbox. */
+.test-mode-banner {
+  background: #fff4d6;
+  border-bottom: 1px solid #e7c55a;
+  color: #4a3a05;
+  font-size: 0.875rem;
+  line-height: 1.4;
+  padding: 0.5rem 1rem;
+  text-align: center;
+}
+.test-card-notice {
+  background: #fff8e5;
+  border: 1px solid #e7c55a;
+  border-radius: 12px;
+  color: #3d3004;
+  margin: 0 0 1rem;
+  padding: 0.875rem 1rem;
+}
+.test-card-notice p {
+  margin: 0;
+}
+.test-card-notice ul {
+  margin: 0.5rem 0 0;
+  padding-left: 1.25rem;
+}
+.test-card-notice code {
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.test-order-badge {
+  background: #fff4d6;
+  border: 1px solid #e7c55a;
+  border-radius: 999px;
+  color: #4a3a05;
+  font-size: 0.75rem;
+  font-weight: 700;
+  margin-left: 0.5rem;
+  padding: 0.125rem 0.5rem;
+  vertical-align: middle;
+}

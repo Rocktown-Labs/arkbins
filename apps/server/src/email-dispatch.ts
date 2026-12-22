@@ -58,7 +58,7 @@ export const dispatchScheduledEmails = async (
   const deliveryRows = await env.DB.prepare(
     `SELECT id,email,start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,
  delivery_address AS deliveryAddress,pickup_address AS pickupAddress
- FROM rental_orders WHERE status='booked' AND start_date=?1`
+ FROM rental_orders WHERE status='booked' AND simulated=0 AND start_date=?1`
   )
     .bind(tomorrow)
     .all<ReminderOrder>();
@@ -84,7 +84,7 @@ export const dispatchScheduledEmails = async (
   const pickupRows = await env.DB.prepare(
     `SELECT id,email,start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,
  delivery_address AS deliveryAddress,pickup_address AS pickupAddress
- FROM rental_orders WHERE status='delivered' AND end_date<=?1`
+ FROM rental_orders WHERE status='delivered' AND simulated=0 AND end_date<=?1`
   )
     .bind(chicagoToday)
     .all<ReminderOrder>();

@@ -4,7 +4,9 @@ import {
   assertAllowedStage,
   deploymentTarget,
   isAllowedStage,
+  paymentsModeFrom,
   stageResourceNames,
+  stripeKeyMatchesMode,
 } from "./stage";
 
 test("auth, local, and pr-<number> stages are allowed", () => {
@@ -48,17 +50,79 @@ test("pr-6 deploys isolated preview workers, never production names", () => {
   expect(stageResourceNames("pr-6").server).not.toBe("arkbins-server");
 });
 
+const PRODUCTION_NAMES = {
+  database: "arkbins-production-db",
+  photos: "arkbins-production-bin-photos",
+  server: "arkbins-production-api",
+  web: "arkbins-production-web",
+};
+
 test("production uses its own stack target and cannot be selected by previews", () => {
   expect(() => deploymentTarget("production", false)).toThrow();
-  expect(() => deploymentTarget("pr-13", true)).toThrow();
-  expect(deploymentTarget("production", true)).toEqual({
-    names: {
-      database: "arkbins-production-db",
-      photos: "arkbins-production-bin-photos",
-      server: "arkbins-production-api",
-      web: "arkbins-production-web",
-    },
+  expect(() => deploymentTarget("pr-13", true, "custom")).toThrow(
+    "The production stack requires the production stage"
+  );
+  expect(deploymentTarget("production", true, "custom")).toEqual({
+    names: PRODUCTION_NAMES,
     webOrigin: "https://arkbins.com",
     authUrl: "https://api.arkbins.com",
+    customDomains: true,
   });
+});
+
+test("production refuses to guess whether to connect the domains", () => {
+  for (const value of [undefined, "", " ", "Custom", "workers.dev", "none"]) {
+    expect(() => deploymentTarget("production", true, value)).toThrow(
+      "Set ARKBINS_PRODUCTION_DOMAINS to custom or workers-dev for production"
+    );
+  }
+});
+
+test("workers-dev production keeps production resources and leaves DNS alone", () => {
+  const target = deploymentTarget("production", true, " workers-dev ");
+  expect(target).toEqual({
+    names: PRODUCTION_NAMES,
+    webOrigin: "https://arkbins-production-web.rocktown-labs.workers.dev",
+    authUrl: "https://arkbins-production-api.rocktown-labs.workers.dev",
+    customDomains: false,
+  });
+  // Checkout treats an origin containing "pr-" as a preview; production must not.
+  expect(target.webOrigin.includes("pr-")).toBe(false);
+  expect(`${target.webOrigin}${target.authUrl}`).not.toContain("arkbins.com");
+});
+
+test("previews never attach custom domains", () => {
+  expect(deploymentTarget("pr-6", false, "custom")).toEqual({
+    names: stageResourceNames("pr-6"),
+    webOrigin: "https://arkbins-web-pr-6.rocktown-labs.workers.dev",
+    authUrl: "https://arkbins-server-pr-6.rocktown-labs.workers.dev",
+    customDomains: false,
+  });
+  expect(deploymentTarget("local", false).webOrigin).toBe(
+    "http://localhost:3001"
+  );
+});
+
+test("production must choose a payment mode; previews always use the sandbox", () => {
+  expect(paymentsModeFrom(false)).toBe("test");
+  expect(paymentsModeFrom(false, "live")).toBe("test");
+  expect(paymentsModeFrom(true, " test ")).toBe("test");
+  expect(paymentsModeFrom(true, "live")).toBe("live");
+  for (const value of [undefined, "", "Live", "sandbox", "true"]) {
+    expect(() => paymentsModeFrom(true, value)).toThrow(
+      "Set ARKBINS_PAYMENTS_MODE to test or live for production"
+    );
+  }
+});
+
+test("Stripe keys must match the payment mode", () => {
+  const live = ["sk", "live", "notarealkey"].join("_");
+  const restrictedLive = ["rk", "live", "notarealkey"].join("_");
+  expect(stripeKeyMatchesMode("sk_test_notarealkey", "test")).toBe(true);
+  expect(stripeKeyMatchesMode("rk_test_notarealkey", "test")).toBe(true);
+  expect(stripeKeyMatchesMode(live, "test")).toBe(false);
+  expect(stripeKeyMatchesMode(restrictedLive, "test")).toBe(false);
+  expect(stripeKeyMatchesMode(live, "live")).toBe(true);
+  expect(stripeKeyMatchesMode("sk_test_notarealkey", "live")).toBe(false);
+  expect(stripeKeyMatchesMode("", "test")).toBe(false);
 });

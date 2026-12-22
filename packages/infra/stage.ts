@@ -20,29 +20,83 @@ export const stageResourceNames = (stage: string) => {
   };
 };
 
-export const deploymentTarget = (stage: string, production: boolean) => {
+export type ProductionDomains = "custom" | "workers-dev";
+
+// Production must say how it is reached. "custom" attaches arkbins.com and
+// api.arkbins.com; "workers-dev" leaves DNS alone and serves from workers.dev.
+// There is no default, so a deploy can never connect the domains by accident.
+export const productionDomainsFrom = (value?: string): ProductionDomains => {
+  const domains = value?.trim();
+  if (domains === "custom" || domains === "workers-dev") {
+    return domains;
+  }
+  throw new Error(
+    "Set ARKBINS_PRODUCTION_DOMAINS to custom or workers-dev for production"
+  );
+};
+
+const PRODUCTION_NAMES = {
+  database: "arkbins-production-db",
+  photos: "arkbins-production-bin-photos",
+  server: "arkbins-production-api",
+  web: "arkbins-production-web",
+};
+
+const workersDevUrl = (name: string) =>
+  `https://${name}.rocktown-labs.workers.dev`;
+
+export type PaymentsMode = "test" | "live";
+// Production must also say whether checkout takes real money. "test" runs the
+// public order flow against the Stripe sandbox; "live" charges cards. Previews
+// are always "test". Like the domains, there is no default for production.
+export const paymentsModeFrom = (
+  production: boolean,
+  value?: string
+): PaymentsMode => {
+  if (!production) {
+    return "test";
+  }
+  const mode = value?.trim();
+  if (mode === "test" || mode === "live") {
+    return mode;
+  }
+  throw new Error("Set ARKBINS_PAYMENTS_MODE to test or live for production");
+};
+
+const STRIPE_KEY_FOR_MODE: Record<PaymentsMode, RegExp> = {
+  live: /^(?:sk|rk)_live_\S+$/u,
+  test: /^(?:sk|rk)_test_\S+$/u,
+};
+export const stripeKeyMatchesMode = (key: string, mode: PaymentsMode) =>
+  STRIPE_KEY_FOR_MODE[mode].test(key.trim());
+
+export const deploymentTarget = (
+  stage: string,
+  production: boolean,
+  domains?: string
+) => {
   if (production) {
     if (stage !== "production") {
       throw new Error("The production stack requires the production stage");
     }
+    const customDomains = productionDomainsFrom(domains) === "custom";
     return {
-      names: {
-        database: "arkbins-production-db",
-        photos: "arkbins-production-bin-photos",
-        server: "arkbins-production-api",
-        web: "arkbins-production-web",
-      },
-      webOrigin: "https://arkbins.com",
-      authUrl: "https://api.arkbins.com",
+      names: PRODUCTION_NAMES,
+      webOrigin: customDomains
+        ? "https://arkbins.com"
+        : workersDevUrl(PRODUCTION_NAMES.web),
+      authUrl: customDomains
+        ? "https://api.arkbins.com"
+        : workersDevUrl(PRODUCTION_NAMES.server),
+      customDomains,
     };
   }
   const names = stageResourceNames(stage);
   return {
     names,
     webOrigin:
-      stage === "local"
-        ? "http://localhost:3001"
-        : `https://${names.web}.rocktown-labs.workers.dev`,
-    authUrl: `https://${names.server}.rocktown-labs.workers.dev`,
+      stage === "local" ? "http://localhost:3001" : workersDevUrl(names.web),
+    authUrl: workersDevUrl(names.server),
+    customDomains: false,
   };
 };

@@ -10,6 +10,7 @@ import {
 import { Footer } from "../components/Footer";
 import { Rentals } from "../components/rentals";
 import { Navbar } from "../components/site-navbar";
+import { TestModeBanner } from "../components/test-mode-banner";
 
 import appCss from "../styles/app.css?url";
 
@@ -131,6 +132,7 @@ const RootDocument = () => {
         <a href="#main-content" className="skip-link">
           Skip to main content
         </a>
+        <TestModeBanner />
         {!interactive && <Navbar />}
         <main id="main-content">
           {interactive ? <Rentals key={pathname} /> : <Outlet />}

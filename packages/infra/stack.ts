@@ -5,7 +5,12 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Redacted from "effect/Redacted";
 
-import { deploymentTarget } from "./stage";
+import {
+  deploymentTarget,
+  paymentsModeFrom,
+  stripeKeyMatchesMode,
+} from "./stage";
+import type { PaymentsMode } from "./stage";
 
 const bindingValue = (
   option: Option.Option<Redacted.Redacted<string> | string>
@@ -16,15 +21,16 @@ const bindingValue = (
   });
 
 const validateProductionIntegrations = (
+  paymentsMode: PaymentsMode,
   stripeSecretKey: Option.Option<Redacted.Redacted<string>>,
   stripeWebhookSecret: Option.Option<Redacted.Redacted<string>>,
   turnstileSiteKey: Option.Option<string>,
   turnstileSecretKey: Option.Option<Redacted.Redacted<string>>
 ) => {
   const invalid = [
-    /^(?:sk|rk)_live_\S+$/u.test(bindingValue(stripeSecretKey))
+    stripeKeyMatchesMode(bindingValue(stripeSecretKey), paymentsMode)
       ? ""
-      : "STRIPE_SECRET_KEY (live key)",
+      : `STRIPE_SECRET_KEY (${paymentsMode} key)`,
     /^whsec_\S+$/u.test(bindingValue(stripeWebhookSecret))
       ? ""
       : "STRIPE_WEBHOOK_SECRET",
@@ -38,7 +44,7 @@ const validateProductionIntegrations = (
   }
 };
 
-const integrationBindings = (production: boolean) =>
+const integrationBindings = (production: boolean, paymentsMode: PaymentsMode) =>
   Effect.gen(function* loadBindings() {
     // Stripe, Turnstile, and email stay optional so pr-* previews boot before
     // those services are connected. Missing values become runtime checks,
@@ -69,6 +75,7 @@ const integrationBindings = (production: boolean) =>
     );
     if (production) {
       validateProductionIntegrations(
+        paymentsMode,
         stripeSecretKey,
         stripeWebhookSecret,
         turnstileSiteKey,
@@ -123,7 +130,15 @@ export const arkbinsStack = (production = false) =>
     },
     Effect.gen(function* arkbins() {
       const stage = yield* Alchemy.Stage;
-      const { names, webOrigin, authUrl } = deploymentTarget(stage, production);
+      const { names, webOrigin, authUrl, customDomains } = deploymentTarget(
+        stage,
+        production,
+        process.env.ARKBINS_PRODUCTION_DOMAINS
+      );
+      const paymentsMode = paymentsModeFrom(
+        production,
+        process.env.ARKBINS_PAYMENTS_MODE
+      );
       if (production && process.env.ARKBINS_PRODUCTION_READY !== "yes") {
         throw new Error(
           "Production readiness must be verified before deployment"
@@ -166,8 +181,10 @@ export const arkbinsStack = (production = false) =>
           "Google sign-in is preview-only; unset GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for production"
         );
       }
-      const { payments, turnstileSiteKey } =
-        yield* integrationBindings(production);
+      const { payments, turnstileSiteKey } = yield* integrationBindings(
+        production,
+        paymentsMode
+      );
       const emailBinding = yield* Cloudflare.Email.SendEmail("EMAIL");
       const db = yield* Cloudflare.D1.Database("sandbox", {
         name: names.database,
@@ -189,7 +206,7 @@ export const arkbinsStack = (production = false) =>
       }).pipe(Alchemy.RemovalPolicy.protect(production));
       const server = yield* Cloudflare.Worker("server", {
         name: names.server,
-        ...(production
+        ...(customDomains
           ? { domain: new URL(authUrl).hostname, workersDev: false }
           : {}),
         main: "../../apps/server/src/index.ts",
@@ -215,6 +232,8 @@ export const arkbinsStack = (production = false) =>
               }
             : {}),
           AUTH_URL: authUrl,
+          // The server refuses keys and webhook events from the other mode.
+          PAYMENTS_MODE: paymentsMode,
           // Bind the trimmed value that passed validation, not the raw input.
           ...(bindingValue(radarKey)
             ? { RADAR_SECRET_KEY: Redacted.make(bindingValue(radarKey)) }
@@ -226,7 +245,7 @@ export const arkbinsStack = (production = false) =>
       }).pipe(Alchemy.RemovalPolicy.protect(production));
       const web = yield* Cloudflare.Website.Vite("web", {
         name: names.web,
-        ...(production
+        ...(customDomains
           ? { domain: new URL(webOrigin).hostname, workersDev: false }
           : {}),
         rootDir: "../../apps/web",
@@ -239,6 +258,7 @@ export const arkbinsStack = (production = false) =>
         },
         env: {
           VITE_SERVER_URL: production ? authUrl : server.url.as<string>(),
+          VITE_PAYMENTS_MODE: paymentsMode,
           ...(Option.isSome(turnstileSiteKey)
             ? { VITE_TURNSTILE_SITE_KEY: turnstileSiteKey.value }
             : {}),

@@ -240,6 +240,18 @@ describe("restored customer panel", () => {
     );
     expect(screen.queryByText(/Due/u)).toBeNull();
   });
+
+  it("labels a sandbox order as a test, never as paid", () => {
+    render(
+      <CustomerOverview
+        orders={[order({ status: "picked_up", payment: "test" })]}
+        name="Qa"
+        today="2026-12-21"
+        ready
+      />
+    );
+    expect(screen.getByText(/Test order · no charge/u)).toBeTruthy();
+  });
 });
 
 const row = (totes: number, packed: number) => ({

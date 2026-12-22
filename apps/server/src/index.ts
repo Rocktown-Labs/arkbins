@@ -54,7 +54,11 @@ import {
   allowRadar,
   routeQuote,
 } from "./radar-route";
-import { createStripeClient, stripeConfigured } from "./stripe-client";
+import {
+  createStripeClient,
+  paymentsMode,
+  stripeConfigured,
+} from "./stripe-client";
 import {
   readTurnstileToken,
   turnstileSiteKey,
@@ -165,6 +169,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       mode: "auth-preview",
       google: Boolean(googleProvider(c.env).google),
       payments: stripeConfigured(c.env),
+      paymentsMode: paymentsMode(c.env),
       turnstileSiteKey: turnstileSiteKey(c.env),
       testAccountSignIn: isTestAccountStage(c.env.ARKBINS_STAGE),
       dispatch: false,

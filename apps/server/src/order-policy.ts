@@ -51,6 +51,7 @@ export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
 // Other cities are destination-sourced and get tax at confirmation, never a guessed rate.
 // A Map, not an object: free-text city names like "constructor" must not hit Object.prototype.
 const taxRateBps = new Map<string, number>([["Searcy", 1125]]);
+export const taxedCities = [...taxRateBps.keys()];
 // Bookings accept any US city name. Free text that names a service city in another case or
 // spacing, or with an Arkansas suffix ("Searcy, AR"), is stored under the canonical name so the
 // Searcy tax rate still applies. quote() runs the same function, so lookup and storage agree.
