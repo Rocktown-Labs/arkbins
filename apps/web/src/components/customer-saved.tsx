@@ -120,7 +120,7 @@ export const SavedAddressPanel = () => {
       {draft ? (
         <form className="admin-stack" onSubmit={handleSubmit}>
           {FIELDS.map(([key, label, max]) => (
-            <label key={key} className="table-sub">
+            <label key={key} className="table-sub saved-field">
               {label}
               <input
                 className="rapid-scan-input"
