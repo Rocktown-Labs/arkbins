@@ -35,11 +35,13 @@ export const productionDomainsFrom = (value?: string): ProductionDomains => {
   );
 };
 
+const ARKBINS_DOMAIN = "arkbins.com";
+
 const PRODUCTION_NAMES = {
   database: "arkbins-production-db",
   photos: "arkbins-production-bin-photos",
-  server: "arkbins-production-api",
-  web: "arkbins-production-web",
+  server: "arkbins-server",
+  web: "arkbins-web",
 };
 
 const workersDevUrl = (name: string) =>
@@ -83,15 +85,23 @@ export const deploymentTarget = (
     return {
       names: PRODUCTION_NAMES,
       webOrigin: customDomains
-        ? "https://arkbins.com"
+        ? `https://${ARKBINS_DOMAIN}`
         : workersDevUrl(PRODUCTION_NAMES.web),
       authUrl: customDomains
-        ? "https://api.arkbins.com"
+        ? `https://api.${ARKBINS_DOMAIN}`
         : workersDevUrl(PRODUCTION_NAMES.server),
       customDomains,
     };
   }
   const names = stageResourceNames(stage);
+  if (PREVIEW_STAGE.test(stage)) {
+    return {
+      names,
+      webOrigin: `https://${stage}.${ARKBINS_DOMAIN}`,
+      authUrl: `https://${stage}-api.${ARKBINS_DOMAIN}`,
+      customDomains: true,
+    };
+  }
   return {
     names,
     webOrigin:

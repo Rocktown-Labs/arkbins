@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   ADDON_PRICING,
@@ -328,5 +328,19 @@ describe("homepage structured data", () => {
     expect(answerFor("Do you deliver outside")).toContain(
       `$${ADDON_PRICING.outOfTownMove} long-distance pickup fee`
     );
+  });
+
+  it("marks preview stage public pages as noindex,nofollow", () => {
+    vi.stubEnv("VITE_ARKBINS_STAGE", "pr-31");
+    try {
+      const head = publicPageHead({
+        title: "ArkBins",
+        description: "Test",
+        path: "/",
+      });
+      expect(metaMap(head.meta).robots).toBe("noindex,nofollow");
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
