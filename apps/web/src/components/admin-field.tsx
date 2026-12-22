@@ -1583,6 +1583,8 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
               key={value || "all"}
               to="/admin"
               search={{ fleet: value || undefined, tab: "inventory" }}
+              // Without exact, the router marks "All" active on every filter because its search is a subset.
+              activeOptions={{ exact: true }}
               aria-current={filter === value ? "true" : undefined}
               className={`member-chip sm${filter === value ? " active" : ""}`}
             >
