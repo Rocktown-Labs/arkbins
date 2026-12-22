@@ -11143,3 +11143,6 @@ a.admin-kpi-card {
   color: inherit;
   text-decoration: none;
 }
+
+.saved-field{display:flex;flex-direction:column;gap:4px}
+.saved-field .rapid-scan-input{width:100%;max-width:420px}
