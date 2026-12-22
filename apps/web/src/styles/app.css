@@ -11215,3 +11215,9 @@ a.admin-kpi-card {
 .field-status {
   display: block;
 }
+
+/* Keep tote codes and status chips on one line; the wrapper scrolls sideways on phones. */
+.fleet-table th,
+.fleet-table td {
+  white-space: nowrap;
+}
