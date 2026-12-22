@@ -112,6 +112,19 @@ export const ADDON_PRICING = {
   outOfTownMove: 100,
 } as const;
 
+export const REPLACEMENT_FEES = {
+  bin: 25,
+  dolly: 40,
+  blanket: 15,
+} as const;
+
+/**
+ * Miles included before the long-distance pickup fee applies. Display copy
+ * only: the authoritative check is `routeFee` in
+ * apps/server/src/radar-route.ts — keep both values in sync.
+ */
+export const LONG_DISTANCE_FREE_MILES = 50;
+
 export const isPackageKey = (value: unknown): value is PackageKey =>
   value === "mini" ||
   value === "apartment" ||

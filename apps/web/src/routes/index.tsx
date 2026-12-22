@@ -8,6 +8,15 @@ import {
   HowItWorksBand,
   StatewideAndFaq,
 } from "../components/statewide-and-faq";
+import {
+  SITE_DESCRIPTION,
+  SITE_SOCIAL_DESCRIPTION,
+  SITE_TITLE,
+  STARTING_PRICE_LABEL,
+  jsonLdMeta,
+  publicPageHead,
+} from "../lib/seo";
+import { homeStructuredData } from "../lib/structured-data";
 
 const HomePage = () => (
   <>
@@ -28,8 +37,8 @@ const HomePage = () => (
             place.
           </p>
           <p className="hero-price-line">
-            <strong>From $129.99</strong> for two weeks · Delivery and pickup
-            included
+            <strong>From {STARTING_PRICE_LABEL}</strong> for two weeks ·
+            Delivery and pickup included
           </p>
 
           <div className="hero-actions">
@@ -69,4 +78,18 @@ const HomePage = () => (
   </>
 );
 
-export const Route = createFileRoute("/")({ component: HomePage });
+export const Route = createFileRoute("/")({
+  head: () => {
+    const page = publicPageHead({
+      title: SITE_TITLE,
+      description: SITE_DESCRIPTION,
+      socialDescription: SITE_SOCIAL_DESCRIPTION,
+      path: "/",
+    });
+    return {
+      meta: [...page.meta, jsonLdMeta(homeStructuredData)],
+      links: page.links,
+    };
+  },
+  component: HomePage,
+});

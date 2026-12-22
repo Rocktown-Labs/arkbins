@@ -1,9 +1,19 @@
 import { Link, createFileRoute } from '@tanstack/react-router'
+import {
+  ADDON_PRICING,
+  REPLACEMENT_FEES,
+  formatPriceCompact,
+} from '../lib/bundles'
+import { publicPageHead } from '../lib/seo'
 
 export const Route = createFileRoute('/terms')({
-  head: () => ({
-    meta: [{ title: 'Terms of Service — ArkBins Arkansas' }],
-  }),
+  head: () =>
+    publicPageHead({
+      title: 'Terms of Service — ArkBins Arkansas',
+      description:
+        'ArkBins rental terms covering packages, two-week rental windows, payment, cancellations, delivery, pickup, and bin care.',
+      path: '/terms',
+    }),
   component: TermsPage,
 })
 
@@ -28,7 +38,7 @@ function TermsPage() {
               Every ArkBins rental package includes a 14-day rental period starting on your selected delivery date, nested 27-gallon heavy-duty moving bins, rolling dollies as listed in your package, statewide Arkansas delivery, and scheduled pickup.
             </p>
             <p>
-              Need more time if a closing or move-in date shifts? You may extend your rental at <strong>$49.99 per additional week</strong> before your scheduled pickup window.
+              Need more time if a closing or move-in date shifts? You may extend your rental at <strong>{formatPriceCompact(ADDON_PRICING.extraWeek)} per additional week</strong> before your scheduled pickup window.
             </p>
           </section>
 
@@ -58,9 +68,9 @@ function TermsPage() {
               Normal moving scuffs and scratches are expected and never billed. You are responsible only for equipment that is lost, unreturned, or damaged beyond normal wear (such as paint spills, burn marks, or broken bases from improper use):
             </p>
             <ul>
-              <li>Unreturned or destroyed 27-gallon moving bin: <strong>$25 each</strong></li>
-              <li>Unreturned or destroyed rolling dolly: <strong>$40 each</strong></li>
-              <li>Unreturned moving blanket: <strong>$15 each</strong></li>
+              <li>Unreturned or destroyed 27-gallon moving bin: <strong>{formatPriceCompact(REPLACEMENT_FEES.bin)} each</strong></li>
+              <li>Unreturned or destroyed rolling dolly: <strong>{formatPriceCompact(REPLACEMENT_FEES.dolly)} each</strong></li>
+              <li>Unreturned moving blanket: <strong>{formatPriceCompact(REPLACEMENT_FEES.blanket)} each</strong></li>
             </ul>
           </section>
 

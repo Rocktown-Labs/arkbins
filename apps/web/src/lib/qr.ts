@@ -1,5 +1,7 @@
 import { encode } from "uqr";
 
+import { PRODUCTION_ORIGIN } from "./site";
+
 export interface QrMatrix {
   size: number;
   data: boolean[][];
@@ -10,7 +12,6 @@ export type QrEcc = "L" | "M" | "Q" | "H";
 // Bounded: the sticker page encodes up to 120 new URLs per keystroke in its code field.
 const QR_CACHE_LIMIT = 500;
 const qrCache = new Map<string, QrMatrix>();
-export const PRODUCTION_ORIGIN = "https://arkbins.com";
 
 export const getCanonicalStickerUrl = (code: string): string =>
   `${PRODUCTION_ORIGIN}/q/${code.trim().toUpperCase()}`;

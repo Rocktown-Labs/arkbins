@@ -31,12 +31,14 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   REFUNDABLE_DEPOSIT,
   RENTAL_WEEKS_OPTIONS,
   formatOrderLabel,
   formatPackagePickerMeta,
+  formatPriceCompact,
 } from "../lib/bundles";
 import type { PackageKey, RentalWeeks } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
@@ -45,7 +47,7 @@ import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookingReviewStep } from "./booking-review-step";
 import { RentalCalendar } from "./rental-calendar";
-import { TestCardNotice } from "./test-mode-banner";
+import { TestCardNotice } from "./test-card-notice";
 import { TurnstileWidget } from "./turnstile-widget";
 
 const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
@@ -896,7 +898,7 @@ export const BookingWizard = ({
                         ? `${route.miles.toFixed(1)} driving miles. `
                         : "") +
                       (route.travel
-                        ? "$100 pickup fee included for routes over 50 miles."
+                        ? `${formatPriceCompact(ADDON_PRICING.outOfTownMove)} pickup fee included for routes over ${LONG_DISTANCE_FREE_MILES} miles.`
                         : "No long-distance fee.")
                     : (request && routeError) ||
                       (request
@@ -1089,7 +1091,10 @@ export const BookingWizard = ({
                   </div>
 
                   {values.outOfTownMove && (
-                    <p>Long-distance pickup · $100 included</p>
+                    <p>
+                      Long-distance pickup ·{" "}
+                      {formatPriceCompact(ADDON_PRICING.outOfTownMove)} included
+                    </p>
                   )}
                 </div>
                 <div className="stripe-promo-hint">

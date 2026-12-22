@@ -1,5 +1,6 @@
 import { useEffect } from 'react'
 import { createFileRoute, useNavigate } from '@tanstack/react-router'
+import { privatePageHead } from '../lib/seo'
 
 interface MyMoveSearch {
   scan?: string
@@ -9,9 +10,7 @@ export const Route = createFileRoute('/my-move')({
   validateSearch: (search: Record<string, unknown>): MyMoveSearch => ({
     scan: typeof search.scan === 'string' ? search.scan : undefined,
   }),
-  head: () => ({
-    meta: [{ title: 'Customer Dashboard — ArkBins' }],
-  }),
+  head: () => privatePageHead('Customer Dashboard — ArkBins'),
   component: MyMoveRedirectPage,
 })
 

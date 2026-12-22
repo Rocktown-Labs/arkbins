@@ -101,7 +101,7 @@ Previews use the `auth`, `local`, or `pr-<number>` stages through `alchemy.run.t
 
 `ARKBINS_PAYMENTS_MODE` is also required for production and has no default:
 
-- `test` opens the public order flow against the Stripe sandbox. It needs an `sk_test_` or `rk_test_` key and the signing secret of a sandbox webhook endpoint. Every page shows a test-mode banner, the review step shows the Stripe test card, and orders are saved with `simulated=1`. They show as "Test order" in both dashboards, send no confirmation, reminder, or pickup emails, and never count as paid.
+- `test` opens the public order flow against the Stripe sandbox. It needs an `sk_test_` or `rk_test_` key and the signing secret of a sandbox webhook endpoint. The public site has no site-wide test banner; the booking review step clearly flags the test checkout, shows the Stripe test card, and orders are saved with `simulated=1`. They show as "Test order" in both dashboards, send no confirmation, reminder, or pickup emails, and never count as paid.
 - `live` charges real cards. It needs an `sk_live_` or `rk_live_` key and a live-mode webhook secret.
 
 The server enforces the same rule at runtime. A key from the other mode turns checkout off, and a webhook event from the other mode is refused, so a misplaced live key or a live event can't move money or mark a test order paid. Previews always run in `test`.

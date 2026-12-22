@@ -1,5 +1,6 @@
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   type PackageKey,
   type RentalWeeks,
@@ -215,7 +216,7 @@ export function calculateOrderPricing(input: OrderPricingInput): OrderPricingBre
   if (outOfTownPrice > 0) {
     lineItems.push({
       id: 'out-of-town',
-      label: 'Long-distance pickup (>50 mi)',
+      label: `Long-distance pickup (>${LONG_DISTANCE_FREE_MILES} mi)`,
       detail: 'Cross-city / cross-state return trip',
       amount: outOfTownPrice,
     })

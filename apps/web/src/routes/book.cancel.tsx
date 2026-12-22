@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { CheckoutCancel } from "../components/rentals";
+import { privatePageHead } from "../lib/seo";
 
 const CancelPage = () => {
   const { order_id: orderId } = Route.useSearch();
@@ -17,8 +18,6 @@ export const Route = createFileRoute("/book/cancel")({
   validateSearch: (search: Record<string, unknown>) => ({
     order_id: typeof search.order_id === "string" ? search.order_id : undefined,
   }),
-  head: () => ({
-    meta: [{ title: "Checkout cancelled — ArkBins" }],
-  }),
+  head: () => privatePageHead("Checkout cancelled — ArkBins"),
   component: CancelPage,
 });

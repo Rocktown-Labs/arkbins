@@ -11276,16 +11276,7 @@ a.admin-kpi-card {
   min-height: 40px;
 }
 
-/* Test mode: the public flow runs on the Stripe sandbox. */
-.test-mode-banner {
-  background: #fff4d6;
-  border-bottom: 1px solid #e7c55a;
-  color: #4a3a05;
-  font-size: 0.875rem;
-  line-height: 1.4;
-  padding: 0.5rem 1rem;
-  text-align: center;
-}
+/* Test mode: the checkout review step flags Stripe sandbox payments. */
 .test-card-notice {
   background: #fff8e5;
   border: 1px solid #e7c55a;

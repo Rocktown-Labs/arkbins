@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 
 import { CheckoutSuccess } from "../components/rentals";
+import { privatePageHead } from "../lib/seo";
 
 const SuccessPage = () => {
   const { session_id: sessionId } = Route.useSearch();
@@ -18,8 +19,6 @@ export const Route = createFileRoute("/book/success")({
     session_id:
       typeof search.session_id === "string" ? search.session_id : undefined,
   }),
-  head: () => ({
-    meta: [{ title: "Checkout status — ArkBins" }],
-  }),
+  head: () => privatePageHead("Checkout status — ArkBins"),
   component: SuccessPage,
 });

@@ -1,7 +1,7 @@
 // Sticker sheet maths: which codes to print and where each QR points. No React, no network.
 // bin-code.ts is dependency-free on purpose: it is the one code scheme for server and web.
 import { canonicalBinCode } from "../../../server/src/bin-code";
-import { PRODUCTION_ORIGIN } from "./qr";
+import { PRODUCTION_ORIGIN } from "./site";
 
 export const MAX_SHEET_STICKERS = 120;
 

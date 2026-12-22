@@ -1,55 +1,17 @@
 import { Link } from "@tanstack/react-router";
 import { useState } from "react";
 
+import {
+  ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
+  formatPriceCompact,
+} from "../lib/bundles";
+import { FAQ_ITEMS } from "../lib/faq";
+import { STARTING_PRICE_LABEL } from "../lib/seo";
 import { ARKANSAS_REGIONS } from "../lib/service-area";
 
-interface FaqItem {
-  q: string;
-  a: string;
-}
-
-const FAQ_ITEMS: FaqItem[] = [
-  {
-    q: "Can you deliver on my move date?",
-    a: "You can schedule online for same-day delivery if you book before 8 AM, otherwise starting tomorrow, and up to 180 days out. Choose a 2-hour delivery window subject to route availability.",
-  },
-  {
-    q: "What is included with every rental?",
-    a: "Every package includes heavy-duty 27-gallon bins, rolling dollies, statewide Arkansas delivery and pickup, a full two-week (14-day) rental, built-in QR bin tracking in ArkBins, and 1 free red-lid donation bin. Apartment, Small Home, and Large Home packages also include moving blankets. All rentals include priority scheduling. ArkBins rents and transports the bins; we are not a household moving crew.",
-  },
-  {
-    q: "What if I need extra time beyond two weeks?",
-    a: "Extra weeks are $49.99 each. You can add a 3rd or 4th week during booking or extend from your ArkBins account before your scheduled pickup window if a closing or move-in date shifts.",
-  },
-  {
-    q: "How do payments and deposits work?",
-    a: "You pay your full order total (including estimated Arkansas sales and short-term rental tax) at Stripe Checkout to lock in your bins and delivery slot. There is no separate refundable security deposit ($0 refundable deposit).",
-  },
-  {
-    q: "What is your cancellation and rescheduling policy?",
-    a: "Because we hold bin inventory and schedule a truck specifically for your date, confirmed bookings are non-refundable. You can reschedule your delivery date at no extra charge with at least 48 hours’ notice, subject to calendar availability.",
-  },
-  {
-    q: "What happens if a bin is damaged or missing?",
-    a: "Normal moving scuffs and scratches are expected and never billed. Replacement fees apply only to items that are lost, unreturned, or destroyed beyond normal wear: $25 per 27-gallon bin, $40 per rolling dolly, and $15 per moving blanket.",
-  },
-  {
-    q: "How does the free red-lid donation bin work?",
-    a: "Every rental includes one red-lid donation bin at no cost, and you can add extra red-lid bins for $10 each at checkout. Fill it with clean, gently used, non-hazardous clothing, books, or household items, set it out with your empty moving bins at pickup, and we drop the contents off at a local Arkansas charity. ArkBins does not issue tax appraisal receipts.",
-  },
-  {
-    q: "Do you deliver outside Little Rock and Northwest Arkansas?",
-    a: "Yes. We deliver and pick up anywhere in Arkansas, including Little Rock, Conway, Bentonville, Fayetteville, Rogers, Jonesboro, Fort Smith, Hot Springs, Texarkana, and surrounding towns, subject to route availability. If your pickup address is more than 50 driving miles from your delivery address, a $100 long-distance pickup fee applies.",
-  },
-  {
-    q: "Are the bins sanitized between moves?",
-    a: "Yes. Every bin and snap-shut lid is washed, sanitized, dried, and inspected between rentals before it goes out on another move.",
-  },
-  {
-    q: "Can I use ArkBins with movers or a rental truck?",
-    a: "Yes. ArkBins supplies and transports the bins, and you move them yourself or with any moving company or rental truck you choose. Movers like them because the rigid handles, uniform stacks, and rolling dollies load faster than cardboard.",
-  },
-];
+const LONG_DISTANCE_FEE = formatPriceCompact(ADDON_PRICING.outOfTownMove);
+const EXTRA_DONATION_BIN = formatPriceCompact(ADDON_PRICING.extraDonationBin);
 
 export const HowItWorksBand = () => (
   <section className="band band-soft" id="how-it-works">
@@ -109,8 +71,8 @@ export const StatewideAndFaq = () => {
               We deliver to your door and pick up at your new Arkansas address
               across all 75 counties. Delivery and pickup dates are scheduled in
               2-hour windows, subject to route availability. Moves with pickup
-              more than 50 miles from delivery add a $100 long-distance pickup
-              fee at checkout.
+              more than {LONG_DISTANCE_FREE_MILES} miles from delivery add a{" "}
+              {LONG_DISTANCE_FEE} long-distance pickup fee at checkout.
             </p>
 
             <div className="region-grid">
@@ -142,11 +104,11 @@ export const StatewideAndFaq = () => {
               </h3>
               <p>
                 Every rental includes one red-lid donation bin at $0 (extra
-                red-lid bins are $10 each at checkout). Fill it with clean,
-                gently used, non-hazardous clothes, books, or household goods,
-                set it out with your empty bins at pickup, and we drop the
-                contents off at a local Arkansas charity. ArkBins does not issue
-                tax appraisal receipts.
+                red-lid bins are {EXTRA_DONATION_BIN} each at checkout). Fill it
+                with clean, gently used, non-hazardous clothes, books, or
+                household goods, set it out with your empty bins at pickup, and
+                we drop the contents off at a local Arkansas charity. ArkBins
+                does not issue tax appraisal receipts.
               </p>
               <div className="donation-cta">
                 <Link to="/book" className="btn btn-accent">
@@ -180,6 +142,7 @@ export const StatewideAndFaq = () => {
                     type="button"
                     className="faq-trigger"
                     aria-expanded={isOpen}
+                    aria-controls={`faq-answer-${idx}`}
                     onClick={() => setOpenIndex(isOpen ? null : idx)}
                   >
                     <span>{item.q}</span>
@@ -187,7 +150,13 @@ export const StatewideAndFaq = () => {
                       {isOpen ? "−" : "+"}
                     </span>
                   </button>
-                  {isOpen && <p className="faq-answer">{item.a}</p>}
+                  <p
+                    className="faq-answer"
+                    id={`faq-answer-${idx}`}
+                    hidden={!isOpen}
+                  >
+                    {item.a}
+                  </p>
                 </div>
               );
             })}
@@ -200,9 +169,9 @@ export const StatewideAndFaq = () => {
           <div>
             <h2>Ready to move without cardboard?</h2>
             <p>
-              Pick your package starting at $129.99 for two weeks. Statewide
-              Arkansas delivery, pickup, rolling dollies, QR bin tracking, and 1
-              free red-lid donation bin are included.
+              Pick your package starting at {STARTING_PRICE_LABEL} for two
+              weeks. Statewide Arkansas delivery, pickup, rolling dollies, QR
+              bin tracking, and 1 free red-lid donation bin are included.
             </p>
           </div>
           <Link to="/book" className="btn btn-primary btn-lg">

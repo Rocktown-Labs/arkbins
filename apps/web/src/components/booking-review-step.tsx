@@ -13,7 +13,11 @@ import type {
   BookingStep,
   FieldErrors,
 } from "../lib/booking-validation";
-import { ADDON_PRICING } from "../lib/bundles";
+import {
+  ADDON_PRICING,
+  REPLACEMENT_FEES,
+  formatPriceCompact,
+} from "../lib/bundles";
 import { formatCurrency } from "../lib/tax";
 
 /** Wizard panels the recap rows send the customer back to. */
@@ -179,9 +183,11 @@ export const BookingReviewStep = ({
             <h4>Equipment care</h4>
             <p>
               Normal moving scuffs are expected and never billed. Lost,
-              unreturned, or destroyed bins ($25 each), dollies ($40 each), or
-              moving blankets ($15 each) are billed only if missing or damaged
-              beyond normal wear after pickup.
+              unreturned, or destroyed bins (
+              {formatPriceCompact(REPLACEMENT_FEES.bin)} each), dollies (
+              {formatPriceCompact(REPLACEMENT_FEES.dolly)} each), or moving
+              blankets ({formatPriceCompact(REPLACEMENT_FEES.blanket)} each) are
+              billed only if missing or damaged beyond normal wear after pickup.
             </p>
           </li>
         </ol>
