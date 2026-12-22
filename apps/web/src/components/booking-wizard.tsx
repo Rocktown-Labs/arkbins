@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { z } from "zod";
 
 import { formatFullAddressLine } from "../lib/address-lookup";
+import { request as apiRequest } from "../lib/api-request";
 import { authClient } from "../lib/auth-client";
 import {
   DELIVERY_WINDOWS,
@@ -11,6 +12,7 @@ import {
   deliveryWindowCode,
   getAvailableDeliveryWindows,
   reconcileDeliveryTiming,
+  applySavedAddress,
   createInitialBookingValues,
   formatReadableDate,
   formatUsPhone,
@@ -25,6 +27,7 @@ import type {
   BookingFormValues,
   BookingStep,
   FieldErrors,
+  SavedAddress,
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
@@ -114,6 +117,37 @@ export const BookingWizard = ({
     createInitialBookingValues(initialPackage)
   );
   const [errors, setErrors] = useState<FieldErrors>({});
+  // A signed-in customer's saved address fills the blank contact fields once.
+  const sessionId = session?.id;
+  useEffect(() => {
+    if (!sessionId) {
+      return;
+    }
+    let active = true;
+    apiRequest<{ profile?: SavedAddress }>("/me/profile")
+      .then((r) => {
+        if (active && r.ok && r.body.profile) {
+          const saved = r.body.profile;
+          setValues((prev) => applySavedAddress(prev, saved));
+          // The fill replaces blank fields, so errors recorded for them no longer apply.
+          setErrors(
+            ({
+              phone: _phone,
+              deliveryStreet: _street,
+              deliveryUnit: _unit,
+              deliveryCity: _city,
+              deliveryZip: _zip,
+              ...rest
+            }) => rest
+          );
+        }
+        return null;
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [sessionId]);
   // Ticks every minute so same-day windows and the calendar roll over in an open tab.
   const now = useNow();
   const [timingNotice, setTimingNotice] = useState("");

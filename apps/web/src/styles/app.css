@@ -4021,6 +4021,12 @@ body.is-admin-body {
   color: #a8441c;
 }
 
+.status-chip.status-sanitizing {
+  background: #e8f1f8;
+  border-color: #c3d8ea;
+  color: #1d4f73;
+}
+
 .status-chip.status-warranty {
   background: #fdecec;
   border-color: #f3c4c0;
@@ -9398,10 +9404,10 @@ select,
   background: #edf5ef;
 }
 
-/* Overview real-data stat strip (3-up on desktop and mobile) */
+/* Overview real-data stat strip (4-up on desktop, 2x2 on mobile) */
 .customer-stat-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -9442,6 +9448,7 @@ select,
 
 @media (max-width: 760px) {
   .customer-stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
   }
 
@@ -11120,10 +11127,20 @@ fieldset.ledger-filters {
 .min-w-0 {
   min-width: 0;
 }
-@media (max-width: 860px) {
+@media (max-width: 1040px) {
   .ops-shell .admin-sidebar.open {
     display: flex;
+    overflow-y: auto;
   }
+}
+@media (max-width: 860px) {
+  /* The drawer stops above the bottom tab bar (60px) plus a 16px gap, so Sign out stays tappable. */
+  .ops-shell .admin-sidebar.open {
+    bottom: calc(76px + env(safe-area-inset-bottom));
+  }
+}
+#register-totes {
+  scroll-margin-top: 72px;
 }
 /* The demo used buttons for these cards; as links they must not underline. */
 a.rental-ticket-main,
@@ -11131,4 +11148,130 @@ a.past-move-row,
 a.admin-kpi-card {
   color: inherit;
   text-decoration: none;
+}
+
+.saved-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.saved-field .rapid-scan-input {
+  width: 100%;
+  max-width: 420px;
+}
+
+/* Driver picker on dispatch cards and rows. */
+.driver-select {
+  appearance: none;
+  min-height: 40px;
+  width: 100%;
+  max-width: 260px;
+  padding: 8px 34px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: #fffaf0
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8' viewBox='0 0 12 8'%3E%3Cpath d='M1 1l5 5 5-5' fill='none' stroke='%23103f36' stroke-width='1.6'/%3E%3C/svg%3E")
+    no-repeat right 12px center;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+}
+
+/* Keep the drop-off slider above the phone tab bar. */
+@media (max-width: 860px) {
+  .field-complete {
+    bottom: calc(64px + env(safe-area-inset-bottom));
+  }
+}
+
+/* Recorded drop-off summary. */
+.field-proof {
+  display: grid;
+  grid-template-columns: max-content 1fr;
+  gap: 8px 16px;
+  margin: 14px 0;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.field-proof dt {
+  color: var(--ink-muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+
+.field-proof dd {
+  margin: 0;
+  color: var(--ink);
+}
+
+.field-proof + .field-photo-preview,
+.admin-panel > .field-photo-preview {
+  margin-bottom: 14px;
+}
+
+.saved-message {
+  display: block;
+}
+
+.field-status {
+  display: block;
+}
+
+/* Keep tote codes and status chips on one line; the wrapper scrolls sideways on phones. */
+.fleet-table th,
+.fleet-table td {
+  white-space: nowrap;
+}
+
+/* Driver roster and the dolly checkbox on the phone field screens. */
+.driver-roster {
+  list-style: none;
+  margin: 0 0 12px;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.driver-roster li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.driver-roster li > div {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.driver-roster li.is-inactive {
+  opacity: 0.6;
+}
+
+.driver-add-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.driver-add-form .rapid-scan-input {
+  flex: 1 1 160px;
+  min-width: 0;
+}
+
+.field-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
 }

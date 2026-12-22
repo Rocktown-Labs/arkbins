@@ -5,6 +5,14 @@ import { useState } from "react";
 import type { ReactNode } from "react";
 
 import { initials } from "../lib/order-display";
+import { STICKER_SHEET_DEFAULTS } from "../lib/stickers";
+import {
+  AlertIcon,
+  BinIcon,
+  ClipboardIcon,
+  GridIcon,
+  QrIcon,
+} from "./panel-icons";
 
 export type AdminTab = "overview" | "orders" | "issues" | "inventory";
 
@@ -14,86 +22,6 @@ export const ADMIN_TAB_LABEL: Record<AdminTab, string> = {
   issues: "Issue Queue",
   inventory: "Inventory Ledger",
 };
-
-const GridIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    aria-hidden="true"
-  >
-    <rect x="3" y="3" width="7" height="7" rx="1.5" />
-    <rect x="14" y="3" width="7" height="7" rx="1.5" />
-    <rect x="3" y="14" width="7" height="7" rx="1.5" />
-    <rect x="14" y="14" width="7" height="7" rx="1.5" />
-  </svg>
-);
-
-const ClipboardIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    aria-hidden="true"
-  >
-    <path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2" />
-    <rect x="9" y="3" width="6" height="4" rx="1" />
-    <path d="M9 12h6M9 16h4" />
-  </svg>
-);
-
-const AlertIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    aria-hidden="true"
-  >
-    <path d="M12 3 2 20h20L12 3Z" />
-    <path d="M12 10v4M12 17h.01" />
-  </svg>
-);
-
-const BinIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    aria-hidden="true"
-  >
-    <path d="M4 7h16l-1.3 11.2A2 2 0 0 1 16.7 20H7.3a2 2 0 0 1-2-1.8L4 7Z" />
-    <path d="M3 7l1.2-3h15.6L21 7" />
-  </svg>
-);
-
-const QrIcon = ({ size = 16 }: { size?: number }) => (
-  <svg
-    viewBox="0 0 24 24"
-    width={size}
-    height={size}
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.9"
-    aria-hidden="true"
-  >
-    <rect x="3" y="3" width="6" height="6" rx="1" />
-    <rect x="15" y="3" width="6" height="6" rx="1" />
-    <rect x="3" y="15" width="6" height="6" rx="1" />
-    <path d="M15 15h2v2h-2zM19 19h2v2h-2zM19 15h2M15 19v2" />
-  </svg>
-);
 
 const navClass = (active: boolean) =>
   `admin-nav-item${active ? " active" : ""}`;
@@ -106,6 +34,8 @@ interface AdminShellProps {
   email: string;
   activeOrders?: number;
   openIssues?: number;
+  // Replaces the tab name in the top bar on detail pages (pick & load, drop-off, a tote).
+  breadcrumb?: string;
   onSignOut: () => void;
   children: ReactNode;
 }
@@ -116,6 +46,7 @@ export const AdminShell = ({
   email,
   activeOrders,
   openIssues,
+  breadcrumb,
   onSignOut,
   children,
 }: AdminShellProps) => {
@@ -182,10 +113,15 @@ export const AdminShell = ({
               <span className="admin-nav-count">{openIssues}</span>
             )}
           </Link>
-          <a href="/stickers" className="admin-nav-item">
+          <Link
+            to="/stickers"
+            search={STICKER_SHEET_DEFAULTS}
+            className="admin-nav-item"
+            onClick={close}
+          >
             <QrIcon />
             <span>Add Totes &amp; Stickers</span>
-          </a>
+          </Link>
           <Link
             to="/admin"
             search={{ tab: "inventory" }}
@@ -199,10 +135,10 @@ export const AdminShell = ({
 
         <div className="admin-nav-group">
           <span className="admin-nav-label">Shortcuts</span>
-          <Link to="/" className="admin-nav-item">
+          <Link to="/" className="admin-nav-item" onClick={close}>
             <span>← Public Website</span>
           </Link>
-          <Link to="/book" className="admin-nav-item">
+          <Link to="/book" className="admin-nav-item" onClick={close}>
             <span>New Booking</span>
           </Link>
         </div>
@@ -239,13 +175,20 @@ export const AdminShell = ({
               {sidebarOpen ? "Close" : "Menu"}
             </button>
             <span className="admin-breadcrumb">
-              Admin / <strong>{ADMIN_TAB_LABEL[activeTab]}</strong>
+              Admin /{" "}
+              <strong>{breadcrumb ?? ADMIN_TAB_LABEL[activeTab]}</strong>
             </span>
           </div>
           <div className="admin-topbar-right">
-            <a href="/stickers" className="btn btn-primary btn-sm">
+            <Link
+              to="/admin"
+              search={{ tab: "inventory" }}
+              hash="register-totes"
+              onClick={close}
+              className="btn btn-primary btn-sm"
+            >
               + Add Totes
-            </a>
+            </Link>
           </div>
         </header>
 
@@ -271,10 +214,14 @@ export const AdminShell = ({
             <ClipboardIcon size={18} />
             <span>Orders</span>
           </Link>
-          <a href="/stickers" className="admin-mobile-tab is-center-scan">
+          <Link
+            to="/stickers"
+            search={STICKER_SHEET_DEFAULTS}
+            className="admin-mobile-tab is-center-scan"
+          >
             <QrIcon size={20} />
             <span>Stickers</span>
-          </a>
+          </Link>
           <Link to="/admin/issues" className={tabClass(activeTab === "issues")}>
             <AlertIcon size={18} />
             <span>Issues</span>

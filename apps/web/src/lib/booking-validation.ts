@@ -610,6 +610,40 @@ export const validateFullBooking = (
   };
 };
 
+// A saved address only fills blank fields and is never treated as verified:
+// the customer still confirms it with the address lookup before checkout.
+export interface SavedAddress {
+  street: string | null;
+  unit: string | null;
+  city: string | null;
+  zip: string | null;
+  phone: string | null;
+}
+
+// Keeps what the customer already typed; a blank field takes the saved value.
+const fill = (current: string, next: string | null) =>
+  current.trim() ? current : (next ?? "");
+
+export const applySavedAddress = (
+  values: BookingFormValues,
+  saved: SavedAddress
+): BookingFormValues => {
+  const touched = Boolean(values.deliveryStreet.trim());
+  return {
+    ...values,
+    phone: formatUsPhone(fill(values.phone, saved.phone)),
+    ...(touched
+      ? {}
+      : {
+          deliveryAddressVerified: false,
+          deliveryCity: fill(values.deliveryCity, saved.city),
+          deliveryStreet: saved.street ?? "",
+          deliveryUnit: fill(values.deliveryUnit, saved.unit),
+          deliveryZip: fill(values.deliveryZip, saved.zip),
+        }),
+  };
+};
+
 export const createInitialBookingValues = (
   pkg?: PackageKey
 ): BookingFormValues => ({

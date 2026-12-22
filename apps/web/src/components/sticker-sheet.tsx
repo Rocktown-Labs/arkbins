@@ -5,6 +5,7 @@ import { getQrMatrix } from "../lib/qr";
 import type { StickerSpec } from "../lib/stickers";
 import {
   MAX_SHEET_STICKERS,
+  STICKER_SHEET_DEFAULTS,
   chunk,
   clampCount,
   stickerRun,
@@ -193,10 +194,19 @@ const numberFrom = (value: unknown, fallback: number) => {
 export const stickerSettings = (
   search: Record<string, unknown>
 ): StickerSettings => ({
-  count: clampCount(numberFrom(search.count, 10), MAX_SHEET_STICKERS),
-  don: clampCount(numberFrom(search.don, 2), MAX_SHEET_STICKERS),
-  start: typeof search.start === "string" ? search.start : "BIN-001",
-  target: search.target === "here" ? "here" : "live",
+  count: clampCount(
+    numberFrom(search.count, STICKER_SHEET_DEFAULTS.count),
+    MAX_SHEET_STICKERS
+  ),
+  don: clampCount(
+    numberFrom(search.don, STICKER_SHEET_DEFAULTS.don),
+    MAX_SHEET_STICKERS
+  ),
+  start:
+    typeof search.start === "string"
+      ? search.start
+      : STICKER_SHEET_DEFAULTS.start,
+  target: search.target === "here" ? "here" : STICKER_SHEET_DEFAULTS.target,
 });
 
 // The page origin never changes while mounted; the server render has none (null) so hydration

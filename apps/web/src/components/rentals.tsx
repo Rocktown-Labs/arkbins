@@ -25,12 +25,21 @@ import {
 import { createFreshOrderWorkspace } from "../lib/move-store";
 import type { OrderMoveWorkspace } from "../lib/move-store";
 import { customerStatus, isActiveOrder, kitName } from "../lib/order-display";
+import { STICKER_SHEET_DEFAULTS } from "../lib/stickers";
 import { useNow } from "../lib/use-now";
+import {
+  DropOffPage,
+  FleetPanel,
+  FleetUnitPage,
+  PickLoadPage,
+  fleetFilterFrom,
+} from "./admin-field";
 import { AdminOverview } from "./admin-overview";
 import { AdminShell } from "./admin-shell";
 import type { AdminTab } from "./admin-shell";
 import { BookingWizard } from "./booking-wizard";
 import { CustomerOverview, MoveLists, splitMoves } from "./customer-overview";
+import { SavedAddressPanel, useProgress } from "./customer-saved";
 import { CustomerShell } from "./customer-shell";
 import type { CustomerTab } from "./customer-shell";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
@@ -1735,7 +1744,105 @@ const useAdminOverview = () => {
       active = false;
     };
   }, []);
-  return { stops, ready, error, health, inventory };
+  const crew = useCrew();
+  return { stops, ready, error, health, inventory, ...crew };
+};
+
+type FleetSummaryBody = InferResponseType<
+  typeof api.admin.fleet.$get,
+  200
+>["summary"];
+type StaffBody = InferResponseType<typeof api.admin.staff.$get, 200>["staff"];
+type DispatchRow = InferResponseType<
+  typeof api.admin.dispatch.$get,
+  200
+>["dispatch"][number];
+
+// Fleet counts, the driver roster and each open order's dispatch row for the overview.
+const useCrew = () => {
+  const [fleet, setFleet] = useState<FleetSummaryBody>();
+  const [staff, setStaff] = useState<StaffBody>([]);
+  const [dispatch, setDispatch] = useState<Record<string, DispatchRow>>({});
+  const [crewError, setCrewError] = useState("");
+  const [version, setVersion] = useState(0);
+  useEffect(() => {
+    let active = true;
+    // A reload after a staff change skips the browser cache.
+    const init = { init: { cache: version ? "reload" : "no-store" } } as const;
+    const fail = () =>
+      active && setCrewError("Couldn’t load drivers and fleet counts.");
+    api.admin.fleet
+      .$get({ query: { view: "summary" } }, init)
+      .then(async (r) => {
+        if (r.status !== 200) {
+          return fail();
+        }
+        const body = await r.json();
+        return active && setFleet(body.summary);
+      })
+      .catch(fail);
+    api.admin.staff
+      .$get(undefined, init)
+      .then(async (r) => {
+        if (r.status !== 200) {
+          return fail();
+        }
+        const body = await r.json();
+        return active && setStaff(body.staff);
+      })
+      .catch(fail);
+    api.admin.dispatch
+      .$get(undefined, init)
+      .then(async (r) => {
+        if (r.status !== 200) {
+          return fail();
+        }
+        const body = await r.json();
+        return (
+          active &&
+          setDispatch(
+            Object.fromEntries(body.dispatch.map((d) => [d.orderId, d]))
+          )
+        );
+      })
+      .catch(fail);
+    return () => {
+      active = false;
+    };
+  }, [version]);
+  const reloadCrew = useCallback(() => {
+    setCrewError("");
+    setVersion((v) => v + 1);
+  }, []);
+  const assign = useCallback(
+    async (orderId: string, driverId: string | null) => {
+      try {
+        const r = await api.admin.orders[":id"].driver.$put({
+          json: { driverId },
+          param: { id: orderId },
+        });
+        if (r.status !== 200) {
+          const body = (await r.json()) as { error?: string };
+          setCrewError(body.error ?? "Couldn’t assign the driver.");
+          return;
+        }
+        const body = await r.json();
+        setCrewError("");
+        setDispatch((current) => ({ ...current, [orderId]: body.dispatch }));
+      } catch {
+        setCrewError("Couldn’t assign the driver.");
+      }
+    },
+    []
+  );
+  return {
+    crewError,
+    dispatch,
+    fleet,
+    handleAssign: assign,
+    handleStaffChanged: reloadCrew,
+    staff,
+  };
 };
 
 // Keyed by the URL search so a dispatch link (?q=) starts a fresh filtered feed.
@@ -1758,11 +1865,41 @@ const AdminOrders = ({ initialSearch }: { initialSearch: string }) => {
   );
 };
 
+// Full-page admin screens under /admin: a tote's record and an order's field steps.
+type AdminPage =
+  | { kind: "bin"; id: string }
+  | { kind: "scan" | "drop"; id: string }
+  | null;
+export const adminPageFrom = (path: string): AdminPage => {
+  const match =
+    /^\/admin\/(?:bins\/(?<bin>[^/]+)|orders\/(?<order>[^/]+)\/(?<step>scan|drop))\/?$/u.exec(
+      path
+    );
+  try {
+    if (match?.groups?.bin) {
+      return { id: decodeURIComponent(match.groups.bin), kind: "bin" };
+    }
+    if (match?.groups?.order && match.groups.step) {
+      return {
+        id: decodeURIComponent(match.groups.order),
+        kind: match.groups.step as "scan" | "drop",
+      };
+    }
+  } catch {
+    return null;
+  }
+  return null;
+};
+
+const PAGE_CRUMB = { bin: "Inventory", drop: "Drop-Off", scan: "Pick & Load" };
+
 const AdminWorkspace = ({ profile }: { profile: Profile }) => {
   const path = location.pathname;
   const search = useRouterState({ select: (s) => s.location.search });
   const navigate = useNavigate();
-  const tab = adminTabFrom(path, search.tab);
+  const page = adminPageFrom(path);
+  const tab =
+    page?.kind === "bin" ? "inventory" : adminTabFrom(path, search.tab);
   const initialSearch =
     orderIdFromPath(path) ||
     (typeof search.q === "string" ? search.q.trim() : "");
@@ -1771,6 +1908,7 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
   return (
     <AdminShell
       activeTab={tab}
+      breadcrumb={page ? `${PAGE_CRUMB[page.kind]} / ${page.id}` : undefined}
       name={profile.name}
       email={profile.email}
       activeOrders={overview.ready ? overview.stops.length : undefined}
@@ -1778,24 +1916,34 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
       onSignOut={() => signOut(setError)}
     >
       <PanelError text={error} />
-      {tab === "overview" && <PanelError text={overview.error} />}
-      {tab === "overview" && (
+      {page?.kind === "scan" && <PickLoadPage orderId={page.id} />}
+      {page?.kind === "drop" && <DropOffPage orderId={page.id} />}
+      {page?.kind === "bin" && <FleetUnitPage binId={page.id} />}
+      {!page && tab === "overview" && (
+        <PanelError text={overview.error || overview.crewError} />
+      )}
+      {!page && tab === "overview" && (
         <AdminOverview
           orders={overview.stops}
           capacity={overview.inventory?.today ?? undefined}
           flow={overview.inventory?.totes}
           health={overview.health}
+          fleet={overview.fleet}
+          staff={overview.staff}
+          dispatch={overview.dispatch}
           today={chicagoToday()}
           ready={overview.ready}
           onLocate={(q) =>
             navigate({ to: "/admin", search: { tab: "orders", q } })
           }
+          onAssign={overview.handleAssign}
+          onStaffChanged={overview.handleStaffChanged}
         />
       )}
-      {tab === "orders" && (
+      {!page && tab === "orders" && (
         <AdminOrders key={initialSearch} initialSearch={initialSearch} />
       )}
-      {tab === "issues" && (
+      {!page && tab === "issues" && (
         <div className="admin-stack panel-live">
           <div className="admin-page-head">
             <h1>Issue queue</h1>
@@ -1805,16 +1953,24 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
           </div>
         </div>
       )}
-      {tab === "inventory" && (
+      {!page && tab === "inventory" && (
         <div className="admin-stack panel-live">
           <div className="admin-page-head">
             <h1>Inventory Ledger</h1>
             <div className="admin-head-actions">
-              <a href="/stickers" className="btn btn-outline-clean btn-sm">
+              <Link
+                to="/stickers"
+                search={STICKER_SHEET_DEFAULTS}
+                className="btn btn-outline-clean btn-sm"
+              >
                 Print stickers
-              </a>
+              </Link>
             </div>
           </div>
+          <FleetPanel
+            key={fleetFilterFrom(search.fleet)}
+            filter={fleetFilterFrom(search.fleet)}
+          />
           <div className="admin-panel">
             <AdminToteLedger admin />
           </div>
@@ -1994,6 +2150,7 @@ const AccountTab = ({
         </button>
       </div>
     </div>
+    <SavedAddressPanel />
     <div className="admin-panel">
       <div className="admin-panel-head">
         <h2>Moves I’m helping with</h2>
@@ -2067,6 +2224,7 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
   const feed = useOrderFeed("");
   const [error, setError] = useState("");
   const { active } = splitMoves(feed.orders);
+  const progress = useProgress(tab === "overview" && active.length > 0);
   const onSignOut = () => signOut(setError);
   return (
     <CustomerShell
@@ -2084,6 +2242,7 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
           name={profile.name}
           today={chicagoToday()}
           ready={feed.ready}
+          progress={progress}
         />
       )}
       {tab === "rentals" && !orderId && <CustomerRentals />}

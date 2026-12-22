@@ -5,6 +5,19 @@ import { PRODUCTION_ORIGIN } from "./qr";
 
 export const MAX_SHEET_STICKERS = 120;
 
+// The /stickers page's search params when opened from the panels (route search is required).
+export const STICKER_SHEET_DEFAULTS = {
+  count: 10,
+  don: 2,
+  start: "BIN-001",
+  target: "live",
+} as const satisfies {
+  count: number;
+  don: number;
+  start: string;
+  target: "here" | "live";
+};
+
 export interface StickerSpec {
   code: string;
   kind: "tote" | "donation";
