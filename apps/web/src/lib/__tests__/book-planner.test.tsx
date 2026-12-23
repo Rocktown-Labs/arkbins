@@ -8,19 +8,19 @@ import {
   shortWindow,
 } from "../../components/book-planner";
 import { createInitialBookingValues } from "../booking-validation";
-import type { BookingFormValues } from "../booking-validation";
+import type { BookingFormValues, FieldErrors } from "../booking-validation";
 import { getPackagePrice } from "../bundles";
 import type { RentalDays } from "../bundles";
 import { formatCurrency } from "../tax";
 
 afterEach(cleanup);
 
-const renderPlanner = (values: BookingFormValues) => {
+const renderPlanner = (values: BookingFormValues, errors: FieldErrors = {}) => {
   const onField = vi.fn();
   render(
     <BookPlanner
       values={values}
-      errors={{}}
+      errors={errors}
       now={new Date("2026-12-23T15:00:00Z")}
       pickupDate={values.deliveryDate}
       deliveryWindowOptions={["8:00 AM – 10:00 AM", "10:00 AM – 12:00 PM"]}
@@ -75,5 +75,13 @@ describe("book planner", () => {
     expect(shortWindow("8:00 AM – 10:00 AM")).toBe("8–10 AM");
     expect(shortWindow("10:00 AM – 12:00 PM")).toBe("10 AM–12 PM");
     expect(shortWindow("Anytime")).toBe("Anytime");
+  });
+
+  it("shows a blocking pickup error even while the Times section is closed", () => {
+    renderPlanner(createInitialBookingValues("apartment", 14), {
+      pickupWindow: "Choose a 2-hour pickup window.",
+    });
+    expect(screen.getByText("Choose a 2-hour pickup window.")).toBeTruthy();
+    expect(screen.queryByLabelText("Pickup time")).toBeNull();
   });
 });

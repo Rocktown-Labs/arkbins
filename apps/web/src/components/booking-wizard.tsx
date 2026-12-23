@@ -389,7 +389,8 @@ export const BookingWizard = ({
 
   const handlePrevStep = () => {
     setErrors({});
-    if (step <= 3) {
+    // Details returns to the planner (internal steps 1 and 2 share one screen).
+    if (step === 3) {
       setStep(1);
       scrollToStepTop();
       return;
@@ -551,7 +552,7 @@ export const BookingWizard = ({
           <nav className="wizard-stepper" aria-label="Booking progress">
             {STEP_META.map((item, index) => {
               const isActive = item.id === shownStep;
-              const isDone = item.id < step && item.id < furthestValidStep;
+              const isDone = item.id < shownStep && item.id < furthestValidStep;
               const canJump = item.id <= furthestValidStep;
               return (
                 <button

@@ -11550,8 +11550,14 @@ a.admin-kpi-card {
   border: 0;
   background: transparent;
   color: var(--ink);
+  font: inherit;
   text-align: left;
   cursor: pointer;
+}
+
+/* The section clips overflow, so draw the focus ring inside the header. */
+.book-acc-head:focus-visible {
+  outline-offset: -3px;
 }
 
 .book-acc-num {
@@ -11592,8 +11598,15 @@ a.admin-kpi-card {
   padding: 4px 14px 16px;
 }
 
+fieldset.book-acc-body {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
 .book-acc-hint {
   margin: 0 0 10px;
+  padding: 0;
   color: var(--ink-muted);
   font-size: 13px;
 }
@@ -11616,6 +11629,7 @@ a.admin-kpi-card {
   border-radius: 12px;
   background: var(--surface, #fff);
   color: var(--ink);
+  font: inherit;
   cursor: pointer;
 }
 

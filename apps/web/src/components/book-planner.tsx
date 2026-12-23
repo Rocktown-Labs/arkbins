@@ -2,7 +2,7 @@
 // 1 Length, 2 Bins (priced for that length), 3 Date, 4 Times.
 // Finishing a section opens the next one. The wizard's Continue button validates
 // package and dates together before Details.
-import { useId, useState } from "react";
+import { useState } from "react";
 
 import {
   DELIVERY_WINDOWS,
@@ -14,6 +14,7 @@ import {
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   RENTAL_DAYS_OPTIONS,
+  extraWeeksFor,
   formatPackagePickerMeta,
   formatRentalLength,
   getPackagePrice,
@@ -45,7 +46,7 @@ const lengthNote = (days: RentalDays) => {
   if (days === 30) {
     return "2 days free";
   }
-  return `+${formatCurrency(ADDON_PRICING.extraWeek * (days / 7 - 2))}`;
+  return `+${formatCurrency(extraWeeksFor(days) * ADDON_PRICING.extraWeek)}`;
 };
 
 /** "10:00 AM – 12:00 PM" → "10 AM–12 PM", "8:00 AM – 10:00 AM" → "8–10 AM" (display only). */
@@ -68,16 +69,23 @@ export const plannerLengths = (current: RentalDays) =>
 
 type Section = 1 | 2 | 3 | 4;
 
+// Steps 1 and 2 of the wizard validate these; any of them can block Continue.
+const PLANNER_ERROR_FIELDS = [
+  "pkg",
+  "rentalDays",
+  "deliveryDate",
+  "deliveryWindow",
+  "pickupWindow",
+] as const;
+
 const useAccordion = () => {
   const [open, setOpen] = useState<Section>(1);
   const [touched, setTouched] = useState<Set<Section>>(() => new Set());
-  const baseId = useId();
-  const panelId = (s: Section) => `${baseId}-panel-${s}`;
   const done = (s: Section, next: Section) => {
     setTouched((prev) => new Set(prev).add(s));
     setOpen(next);
   };
-  return { done, open, panelId, setOpen, touched };
+  return { done, open, setOpen, touched };
 };
 
 type Accordion = ReturnType<typeof useAccordion>;
@@ -100,7 +108,6 @@ const AccordionHead = ({
       type="button"
       className="book-acc-head"
       aria-expanded={open === section}
-      aria-controls={accordion.panelId(section)}
       onClick={() => setOpen(section)}
     >
       <span className={`book-acc-num${isDone ? " is-done" : ""}`}>
@@ -129,14 +136,16 @@ export const BookPlanner = ({
 
   return (
     <div className="book-acc">
-      {/* Date errors and automatic timing notes stay visible whichever section is open. */}
-      {errors.deliveryDate && (
-        <p className="field-error">{errors.deliveryDate}</p>
+      {/* Errors and automatic timing notes stay visible whichever section is open. */}
+      {PLANNER_ERROR_FIELDS.map(
+        (field) =>
+          errors[field] && (
+            <p key={field} className="field-error">
+              {errors[field]}
+            </p>
+          )
       )}
       {timingNotice && <output className="field-hint">{timingNotice}</output>}
-      {errors.deliveryWindow && open !== 4 && (
-        <p className="field-error">{errors.deliveryWindow}</p>
-      )}
 
       <section className={`book-acc-sec${open === 1 ? " is-open" : ""}`}>
         <AccordionHead
@@ -146,8 +155,10 @@ export const BookPlanner = ({
           summary={formatRentalLength(values.rentalDays)}
         />
         {open === 1 && (
-          <div id={accordion.panelId(1)} className="book-acc-body">
-            <p className="book-acc-hint">How long do you need the bins?</p>
+          <fieldset className="book-acc-body">
+            <legend className="book-acc-hint">
+              How long do you need the bins?
+            </legend>
             <div className={`book-length-pills cols-${lengths.length}`}>
               {lengths.map((d) => (
                 <button
@@ -165,7 +176,7 @@ export const BookPlanner = ({
                 </button>
               ))}
             </div>
-          </div>
+          </fieldset>
         )}
       </section>
 
@@ -177,10 +188,10 @@ export const BookPlanner = ({
           summary={`${pkg.name} · ${formatCurrency(getPackagePrice(values.pkg, values.rentalDays))}`}
         />
         {open === 2 && (
-          <div id={accordion.panelId(2)} className="book-acc-body">
-            <p className="book-acc-hint">
+          <fieldset className="book-acc-body">
+            <legend className="book-acc-hint">
               Prices for {formatRentalLength(values.rentalDays)}
-            </p>
+            </legend>
             <div className="pkg-radio-list">
               {PACKAGE_ORDER.map((key) => {
                 const p = MOVE_PACKAGES[key];
@@ -211,7 +222,7 @@ export const BookPlanner = ({
                 );
               })}
             </div>
-          </div>
+          </fieldset>
         )}
       </section>
 
@@ -223,7 +234,7 @@ export const BookPlanner = ({
           summary={`${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`}
         />
         {open === 3 && (
-          <div id={accordion.panelId(3)} className="book-acc-body">
+          <div className="book-acc-body">
             <RentalCalendar
               deliveryDate={values.deliveryDate}
               rentalDays={values.rentalDays}
@@ -245,14 +256,17 @@ export const BookPlanner = ({
           summary={`Delivery ${shortWindow(values.deliveryWindow)} · pickup ${shortWindow(values.pickupWindow)}`}
         />
         {open === 4 && (
-          <div id={accordion.panelId(4)} className="book-acc-body">
+          <div className="book-acc-body">
             <div className="book-times">
               <div className="field-group">
                 <label htmlFor="delivery-window">Delivery time</label>
                 <select
                   id="delivery-window"
                   value={values.deliveryWindow}
-                  onChange={(e) => onField("deliveryWindow", e.target.value)}
+                  onChange={(e) => {
+                    onField("deliveryWindow", e.target.value);
+                    done(4, 4);
+                  }}
                 >
                   {deliveryWindowOptions.map((w) => (
                     <option key={w} value={w}>
@@ -260,16 +274,16 @@ export const BookPlanner = ({
                     </option>
                   ))}
                 </select>
-                {errors.deliveryWindow && (
-                  <p className="field-error">{errors.deliveryWindow}</p>
-                )}
               </div>
               <div className="field-group">
                 <label htmlFor="pickup-window">Pickup time</label>
                 <select
                   id="pickup-window"
                   value={values.pickupWindow}
-                  onChange={(e) => onField("pickupWindow", e.target.value)}
+                  onChange={(e) => {
+                    onField("pickupWindow", e.target.value);
+                    done(4, 4);
+                  }}
                 >
                   {DELIVERY_WINDOWS.map((w) => (
                     <option key={w} value={w}>
