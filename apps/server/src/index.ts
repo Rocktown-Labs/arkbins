@@ -140,6 +140,12 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       latencyMs: Date.now() - start,
     });
   })
+  .use("*", async (c, proceed) => {
+    await proceed();
+    if (c.env.ARKBINS_STAGE !== "production") {
+      c.header("X-Robots-Tag", "noindex, nofollow");
+    }
+  })
   .use("*", (c, n) =>
     cors({
       origin: c.env.ORIGIN,

@@ -53,8 +53,8 @@ test("pr-6 deploys isolated preview workers, never production names", () => {
 const PRODUCTION_NAMES = {
   database: "arkbins-production-db",
   photos: "arkbins-production-bin-photos",
-  server: "arkbins-production-api",
-  web: "arkbins-production-web",
+  server: "arkbins-server",
+  web: "arkbins-web",
 };
 
 test("production uses its own stack target and cannot be selected by previews", () => {
@@ -82,8 +82,8 @@ test("workers-dev production keeps production resources and leaves DNS alone", (
   const target = deploymentTarget("production", true, " workers-dev ");
   expect(target).toEqual({
     names: PRODUCTION_NAMES,
-    webOrigin: "https://arkbins-production-web.rocktown-labs.workers.dev",
-    authUrl: "https://arkbins-production-api.rocktown-labs.workers.dev",
+    webOrigin: "https://arkbins-web.rocktown-labs.workers.dev",
+    authUrl: "https://arkbins-server.rocktown-labs.workers.dev",
     customDomains: false,
   });
   // Checkout treats an origin containing "pr-" as a preview; production must not.
@@ -91,16 +91,25 @@ test("workers-dev production keeps production resources and leaves DNS alone", (
   expect(`${target.webOrigin}${target.authUrl}`).not.toContain("arkbins.com");
 });
 
-test("previews never attach custom domains", () => {
+test("pr-* previews attach single-level custom subdomains; local and auth stay off custom domains", () => {
   expect(deploymentTarget("pr-6", false, "custom")).toEqual({
     names: stageResourceNames("pr-6"),
-    webOrigin: "https://arkbins-web-pr-6.rocktown-labs.workers.dev",
-    authUrl: "https://arkbins-server-pr-6.rocktown-labs.workers.dev",
+    webOrigin: "https://pr-6.arkbins.com",
+    authUrl: "https://pr-6-api.arkbins.com",
+    customDomains: true,
+  });
+  expect(deploymentTarget("auth", false)).toEqual({
+    names: stageResourceNames("auth"),
+    webOrigin: "https://arkbins-web-auth.rocktown-labs.workers.dev",
+    authUrl: "https://arkbins-server-auth.rocktown-labs.workers.dev",
     customDomains: false,
   });
-  expect(deploymentTarget("local", false).webOrigin).toBe(
-    "http://localhost:3001"
-  );
+  expect(deploymentTarget("local", false)).toEqual({
+    names: stageResourceNames("local"),
+    webOrigin: "http://localhost:3001",
+    authUrl: "https://arkbins-server-local.rocktown-labs.workers.dev",
+    customDomains: false,
+  });
 });
 
 test("production must choose a payment mode; previews always use the sandbox", () => {

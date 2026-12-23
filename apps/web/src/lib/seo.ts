@@ -56,6 +56,11 @@ export const socialMeta = (title: string, description: string) => [
   { name: "twitter:image:alt", content: OG_IMAGE_ALT },
 ];
 
+const isPreviewBuild = () => {
+  const stage = import.meta.env.VITE_ARKBINS_STAGE;
+  return Boolean(stage) && stage !== "production";
+};
+
 export const publicPageHead = ({
   title,
   description,
@@ -72,7 +77,12 @@ export const publicPageHead = ({
     meta: [
       { title },
       { name: "description", content: description },
-      { name: "robots", content: "index,follow,max-image-preview:large" },
+      {
+        name: "robots",
+        content: isPreviewBuild()
+          ? "noindex,nofollow"
+          : "index,follow,max-image-preview:large",
+      },
       { property: "og:url", content: url },
       ...socialMeta(title, socialDescription),
     ],

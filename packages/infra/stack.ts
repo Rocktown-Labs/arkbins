@@ -257,7 +257,9 @@ export const arkbinsStack = (production = false) =>
           flags: ["nodejs_compat", "global_fetch_strictly_public"],
         },
         env: {
-          VITE_SERVER_URL: production ? authUrl : server.url.as<string>(),
+          VITE_ARKBINS_STAGE: stage,
+          VITE_SERVER_URL:
+            production || customDomains ? authUrl : server.url.as<string>(),
           VITE_PAYMENTS_MODE: paymentsMode,
           ...(Option.isSome(turnstileSiteKey)
             ? { VITE_TURNSTILE_SITE_KEY: turnstileSiteKey.value }
@@ -265,7 +267,7 @@ export const arkbinsStack = (production = false) =>
         },
         dev: { port: 3001 },
       }).pipe(Alchemy.RemovalPolicy.protect(production));
-      return production
+      return production || customDomains
         ? { server: authUrl, web: webOrigin }
         : { server: server.url, web: web.url };
     })
