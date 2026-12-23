@@ -3,7 +3,7 @@
 // Question: how should a customer pick bins, rental length and dates so the price
 // they see is always the price for the length they chose?
 // Downstream steps (Details, Extras, Sign & Pay) and checkout stay the real ones.
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import {
   DELIVERY_WINDOWS,
@@ -31,7 +31,7 @@ import type { PrototypeVariant } from "./prototype-switcher";
 export type BookVariant = "A" | "B" | "C";
 
 export const BOOK_VARIANTS: PrototypeVariant<BookVariant>[] = [
-  { key: "A", name: "Unified: length, bins & calendar on one step" },
+  { key: "A", name: "Guided steps: length, bins, date, times" },
   { key: "B", name: "Dates first, then exact prices" },
   { key: "C", name: "Express configurator (accordion)" },
 ];
@@ -90,18 +90,30 @@ const DateErrors = ({
   </>
 );
 
+/** "10:00 AM – 12:00 PM" → "10 AM–12 PM", "8:00 AM – 10:00 AM" → "8–10 AM" (display only). */
+const shortWindow = (label: string) => {
+  const [from = "", to = ""] = label.replaceAll(":00", "").split(" – ");
+  const [fromHour, fromPart] = from.split(" ");
+  return fromPart === to.split(" ")[1] ? `${fromHour}–${to}` : `${from}–${to}`;
+};
+
 const WindowSelects = ({
   values,
   errors,
   deliveryWindowOptions,
   onField,
+  sideBySide = false,
 }: Pick<
   PlannerProps,
   "values" | "errors" | "deliveryWindowOptions" | "onField"
->) => (
-  <div className="field-grid-2 proto-windows">
+> & { sideBySide?: boolean }) => (
+  <div
+    className={`field-grid-2 proto-windows${sideBySide ? " proto-windows-pair" : ""}`}
+  >
     <div className="field-group">
-      <label htmlFor="delivery-window">Delivery time window</label>
+      <label htmlFor="delivery-window">
+        {sideBySide ? "Delivery time" : "Delivery time window"}
+      </label>
       <select
         id="delivery-window"
         value={values.deliveryWindow}
@@ -109,7 +121,7 @@ const WindowSelects = ({
       >
         {deliveryWindowOptions.map((w) => (
           <option key={w} value={w}>
-            {w}
+            {sideBySide ? shortWindow(w) : w}
           </option>
         ))}
       </select>
@@ -118,7 +130,9 @@ const WindowSelects = ({
       )}
     </div>
     <div className="field-group">
-      <label htmlFor="pickup-window">Pickup time window</label>
+      <label htmlFor="pickup-window">
+        {sideBySide ? "Pickup time" : "Pickup time window"}
+      </label>
       <select
         id="pickup-window"
         value={values.pickupWindow}
@@ -126,7 +140,7 @@ const WindowSelects = ({
       >
         {DELIVERY_WINDOWS.map((w) => (
           <option key={w} value={w}>
-            {w}
+            {sideBySide ? shortWindow(w) : w}
           </option>
         ))}
       </select>
@@ -134,68 +148,183 @@ const WindowSelects = ({
   </div>
 );
 
-/** A: one step, top to bottom: length pills, packages priced for that length, calendar. */
-export const VariantA = (props: PlannerProps) => {
-  const { values, now, onField } = props;
+/** A's length choices: 4 weeks already covers a 30-day move, so 30 days is left out here. */
+const A_LENGTHS = RENTAL_DAYS_OPTIONS.filter((d) => d !== 30);
+
+type Section = 1 | 2 | 3 | 4;
+
+/** Shared accordion state: one open section, and which ones the customer has finished. */
+const useAccordion = () => {
+  const [open, setOpen] = useState<Section>(1);
+  const [touched, setTouched] = useState<Set<Section>>(() => new Set());
+  const done = (s: Section, next: Section) => {
+    setTouched((prev) => new Set(prev).add(s));
+    setOpen(next);
+  };
+  return { done, open, setOpen, touched };
+};
+
+type Accordion = ReturnType<typeof useAccordion>;
+
+const AccordionHead = ({
+  accordion,
+  section,
+  title,
+  summary,
+}: {
+  accordion: Accordion;
+  section: Section;
+  title: string;
+  summary: string;
+}) => {
+  const { open, setOpen, touched } = accordion;
+  const isDone = touched.has(section);
   return (
-    <div className="proto-a">
-      <h3 className="proto-section-label">How long do you need the bins?</h3>
-      <div className="proto-pills">
-        {RENTAL_DAYS_OPTIONS.map((d) => (
-          <button
-            key={d}
-            type="button"
-            aria-pressed={values.rentalDays === d}
-            className={`proto-pill${values.rentalDays === d ? " is-on" : ""}`}
-            onClick={() => onField("rentalDays", d)}
-          >
-            <strong>{formatRentalLength(d)}</strong>
-            <small>{lengthNote(d)}</small>
-          </button>
-        ))}
-      </div>
+    <button
+      type="button"
+      className="proto-c-head"
+      aria-expanded={open === section}
+      onClick={() => setOpen(section)}
+    >
+      <span className={`proto-c-num${isDone ? " is-done" : ""}`}>
+        {isDone ? "✓" : section}
+      </span>
+      <span className="proto-c-title">{title}</span>
+      <span className="proto-c-summary">{summary}</span>
+      <span className="proto-c-edit">{open === section ? "" : "Edit"}</span>
+    </button>
+  );
+};
 
-      <h3 className="proto-section-label">
-        Pick your bins{" "}
-        <span>prices for {formatRentalLength(values.rentalDays)}</span>
-      </h3>
-      <div className="pkg-radio-list">
-        {PACKAGE_ORDER.map((key) => {
-          const pkg = MOVE_PACKAGES[key];
-          const selected = values.pkg === key;
-          return (
-            <button
-              key={key}
-              type="button"
-              aria-pressed={selected}
-              className={`pkg-radio-row${selected ? " selected" : ""}`}
-              onClick={() => onField("pkg", key)}
-            >
-              <span className="pkg-radio-dot" aria-hidden="true" />
-              <span className="pkg-radio-copy">
-                <span className="pkg-radio-title">{pkg.name}</span>
-                <span className="pkg-radio-meta">
-                  {formatPackagePickerMeta(pkg)}
-                </span>
-              </span>
-              <span className="pkg-radio-price proto-price-stack">
-                {formatCurrency(getPackagePrice(key, values.rentalDays))}
-                <small>{formatRentalLength(values.rentalDays)}</small>
-              </span>
-            </button>
-          );
-        })}
-      </div>
+/** A: guided accordion, top to bottom: 1 Length, 2 Bins (priced for that length), 3 Date, 4 Times. */
+export const VariantA = (props: PlannerProps) => {
+  const { values, now, pickupDate, onField } = props;
+  const accordion = useAccordion();
+  const { open, done } = accordion;
+  const pkg = MOVE_PACKAGES[values.pkg];
 
-      <h3 className="proto-section-label">Pick your delivery day</h3>
-      <RentalCalendar
-        deliveryDate={values.deliveryDate}
-        rentalDays={values.rentalDays}
-        now={now}
-        onSelectDeliveryDate={(iso) => onField("deliveryDate", iso)}
-      />
-      <DateErrors {...props} />
-      <WindowSelects {...props} />
+  // A 30-day rental (from a link or another variant) shows here as 4 weeks, same price.
+  useEffect(() => {
+    if (values.rentalDays === 30) {
+      onField("rentalDays", 28);
+    }
+  }, [values.rentalDays, onField]);
+
+  return (
+    <div className="proto-c proto-a">
+      <section className={`proto-c-sec${open === 1 ? " is-open" : ""}`}>
+        <AccordionHead
+          accordion={accordion}
+          section={1}
+          title="Length"
+          summary={formatRentalLength(values.rentalDays)}
+        />
+        {open === 1 && (
+          <div className="proto-c-body">
+            <p className="proto-a-hint">How long do you need the bins?</p>
+            <div className="proto-pills proto-pills-4">
+              {A_LENGTHS.map((d) => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-pressed={values.rentalDays === d}
+                  className={`proto-pill${values.rentalDays === d ? " is-on" : ""}`}
+                  onClick={() => {
+                    onField("rentalDays", d);
+                    done(1, 2);
+                  }}
+                >
+                  <strong>{formatRentalLength(d)}</strong>
+                  <small>{lengthNote(d)}</small>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className={`proto-c-sec${open === 2 ? " is-open" : ""}`}>
+        <AccordionHead
+          accordion={accordion}
+          section={2}
+          title="Bins"
+          summary={`${pkg.name} · ${formatCurrency(getPackagePrice(values.pkg, values.rentalDays))}`}
+        />
+        {open === 2 && (
+          <div className="proto-c-body">
+            <p className="proto-a-hint">
+              Prices for {formatRentalLength(values.rentalDays)}
+            </p>
+            <div className="pkg-radio-list">
+              {PACKAGE_ORDER.map((key) => {
+                const p = MOVE_PACKAGES[key];
+                const selected = values.pkg === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={selected}
+                    className={`pkg-radio-row${selected ? " selected" : ""}`}
+                    onClick={() => {
+                      onField("pkg", key);
+                      done(2, 3);
+                    }}
+                  >
+                    <span className="pkg-radio-dot" aria-hidden="true" />
+                    <span className="pkg-radio-copy">
+                      <span className="pkg-radio-title">{p.name}</span>
+                      <span className="pkg-radio-meta">
+                        {formatPackagePickerMeta(p)}
+                      </span>
+                    </span>
+                    <span className="pkg-radio-price proto-price-stack">
+                      {formatCurrency(getPackagePrice(key, values.rentalDays))}
+                      <small>{formatRentalLength(values.rentalDays)}</small>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </section>
+
+      <section className={`proto-c-sec${open === 3 ? " is-open" : ""}`}>
+        <AccordionHead
+          accordion={accordion}
+          section={3}
+          title="Date"
+          summary={`${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`}
+        />
+        {open === 3 && (
+          <div className="proto-c-body">
+            <RentalCalendar
+              deliveryDate={values.deliveryDate}
+              rentalDays={values.rentalDays}
+              now={now}
+              onSelectDeliveryDate={(iso) => {
+                onField("deliveryDate", iso);
+                done(3, 4);
+              }}
+            />
+            <DateErrors {...props} />
+          </div>
+        )}
+      </section>
+
+      <section className={`proto-c-sec${open === 4 ? " is-open" : ""}`}>
+        <AccordionHead
+          accordion={accordion}
+          section={4}
+          title="Times"
+          summary={`Delivery ${shortWindow(values.deliveryWindow)} · pickup ${shortWindow(values.pickupWindow)}`}
+        />
+        {open === 4 && (
+          <div className="proto-c-body">
+            <WindowSelects {...props} sideBySide />
+          </div>
+        )}
+      </section>
     </div>
   );
 };
@@ -311,40 +440,23 @@ export const VariantB = (props: PlannerProps) => {
   );
 };
 
-type Section = 1 | 2 | 3 | 4;
-
 /** C: one workspace; each choice collapses to a summary line and opens the next. */
 export const VariantC = (props: PlannerProps) => {
   const { values, now, pickupDate, onField, onContinue } = props;
-  const [open, setOpen] = useState<Section>(1);
-  const [touched, setTouched] = useState<Set<Section>>(() => new Set());
-  const done = (s: Section, next: Section) => {
-    setTouched((prev) => new Set(prev).add(s));
-    setOpen(next);
-  };
+  const accordion = useAccordion();
+  const { open, done } = accordion;
   const lengthIndex = RENTAL_DAYS_OPTIONS.indexOf(values.rentalDays);
   const pkg = MOVE_PACKAGES[values.pkg];
-
-  const header = (s: Section, title: string, summary: string) => (
-    <button
-      type="button"
-      className="proto-c-head"
-      aria-expanded={open === s}
-      onClick={() => setOpen(s)}
-    >
-      <span className={`proto-c-num${touched.has(s) ? " is-done" : ""}`}>
-        {touched.has(s) ? "✓" : s}
-      </span>
-      <span className="proto-c-title">{title}</span>
-      <span className="proto-c-summary">{summary}</span>
-      <span className="proto-c-edit">{open === s ? "" : "Edit"}</span>
-    </button>
-  );
 
   return (
     <div className="proto-c">
       <section className={`proto-c-sec${open === 1 ? " is-open" : ""}`}>
-        {header(1, "Bins", `${pkg.name} · ${pkg.bins} bins`)}
+        <AccordionHead
+          accordion={accordion}
+          section={1}
+          title="Bins"
+          summary={`${pkg.name} · ${pkg.bins} bins`}
+        />
         {open === 1 && (
           <div className="proto-c-body proto-c-tiles">
             {PACKAGE_ORDER.map((key) => {
@@ -374,7 +486,12 @@ export const VariantC = (props: PlannerProps) => {
       </section>
 
       <section className={`proto-c-sec${open === 2 ? " is-open" : ""}`}>
-        {header(2, "Length", formatRentalLength(values.rentalDays))}
+        <AccordionHead
+          accordion={accordion}
+          section={2}
+          title="Length"
+          summary={formatRentalLength(values.rentalDays)}
+        />
         {open === 2 && (
           <div className="proto-c-body">
             <input
@@ -424,11 +541,12 @@ export const VariantC = (props: PlannerProps) => {
       </section>
 
       <section className={`proto-c-sec${open === 3 ? " is-open" : ""}`}>
-        {header(
-          3,
-          "Dates",
-          `${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`
-        )}
+        <AccordionHead
+          accordion={accordion}
+          section={3}
+          title="Dates"
+          summary={`${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`}
+        />
         {open === 3 && (
           <div className="proto-c-body">
             <RentalCalendar
@@ -446,11 +564,12 @@ export const VariantC = (props: PlannerProps) => {
       </section>
 
       <section className={`proto-c-sec${open === 4 ? " is-open" : ""}`}>
-        {header(
-          4,
-          "Times",
-          `Drop-off ${values.deliveryWindow} · pickup ${values.pickupWindow}`
-        )}
+        <AccordionHead
+          accordion={accordion}
+          section={4}
+          title="Times"
+          summary={`Drop-off ${values.deliveryWindow} · pickup ${values.pickupWindow}`}
+        />
         {open === 4 && (
           <div className="proto-c-body">
             <WindowSelects {...props} />

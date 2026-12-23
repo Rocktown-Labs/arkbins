@@ -11996,3 +11996,55 @@ a.admin-kpi-card {
     grid-column: 1 / -1;
   }
 }
+
+/* PROTOTYPE A (rev 2): guided accordion, Length → Bins → Date → Times */
+.proto-a-hint {
+  margin: 0 0 10px;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.proto-pills.proto-pills-4 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+}
+
+.proto-windows.proto-windows-pair {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.proto-windows-pair .field-group {
+  min-width: 0;
+}
+
+.proto-windows-pair select {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .proto-pills.proto-pills-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .proto-windows.proto-windows-pair {
+    gap: 8px;
+  }
+
+  .proto-windows-pair label {
+    font-size: 13px;
+  }
+
+  .proto-windows-pair select {
+    padding-right: 26px;
+    padding-left: 10px;
+    background-position: right 8px center;
+  }
+}
+
+@media (max-width: 359px) {
+  .proto-windows.proto-windows-pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
