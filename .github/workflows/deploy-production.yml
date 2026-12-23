@@ -102,7 +102,55 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         working-directory: packages/infra
         run: bunx alchemy provider check-env --provider Cloudflare --no-input
+      - name: Cut over legacy production worker names if still present
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          ARKBINS_PRODUCTION_DOMAINS: ${{ vars.ARKBINS_PRODUCTION_DOMAINS || secrets.ARKBINS_PRODUCTION_DOMAINS || 'custom' }}
+        working-directory: packages/infra
+        run: |
+          set -euo pipefail
+
+          detach_domain_if_service() {
+            local hostname="$1"
+            local legacy_service="$2"
+            local env_flag="$3"
+            local resp domain_id
+            resp=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains?hostname=$hostname")
+            domain_id=$(printf '%s' "$resp" | jq -r --arg h "$hostname" --arg s "$legacy_service" '[.result[]? | select(.hostname == $h and .service == $s) | .id][0] // empty')
+            if [ -n "$domain_id" ]; then
+              echo "Detaching $hostname from legacy worker $legacy_service"
+              curl -fsS -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains/$domain_id" >/dev/null
+              echo "$env_flag=true" >> "$GITHUB_ENV"
+            fi
+          }
+
+          state_entries=$(bunx alchemy state list --backend cloudflare --no-input "arkbins-production/production")
+
+          drop_legacy_worker_state() {
+            local resource="$1"
+            local legacy_name="$2"
+            if ! printf '%s\n' "$state_entries" | grep -Fxq "arkbins-production/production/$resource"; then
+              return 0
+            fi
+            local state_json current_name
+            state_json=$(bunx alchemy state read --backend cloudflare --no-input "arkbins-production/production/$resource")
+            current_name=$(printf '%s' "$state_json" | jq -r '.props.name // .attr.workerName // empty')
+            if [ "$current_name" = "$legacy_name" ]; then
+              echo "Removing protected legacy state entry arkbins-production/production/$resource ($legacy_name)"
+              bunx alchemy state delete --backend cloudflare --no-input "arkbins-production/production/$resource"
+            fi
+          }
+
+          if [ "$ARKBINS_PRODUCTION_DOMAINS" = "custom" ]; then
+            detach_domain_if_service "api.arkbins.com" "arkbins-production-api" "DETACHED_API_DOMAIN"
+            detach_domain_if_service "arkbins.com" "arkbins-production-web" "DETACHED_WEB_DOMAIN"
+          fi
+          drop_legacy_worker_state "server" "arkbins-production-api"
+          drop_legacy_worker_state "web" "arkbins-production-web"
       - name: Deploy production
+        id: deploy
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ARKBINS_PRODUCTION_READY: "yes"
@@ -116,6 +164,43 @@ jobs:
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
         working-directory: packages/infra
         run: env -u GOOGLE_CLIENT_ID -u GOOGLE_CLIENT_SECRET bun run deploy:production -- --yes --no-input
+      - name: Re-attach legacy custom domains if deploy failed
+        if: (failure() || cancelled()) && (env.DETACHED_API_DOMAIN == 'true' || env.DETACHED_WEB_DOMAIN == 'true')
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          zone_id=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+            "https://api.cloudflare.com/client/v4/zones?name=arkbins.com" | jq -r '.result[0].id // empty')
+          if [ -z "$zone_id" ]; then
+            echo "Could not resolve arkbins.com zone_id to restore domains" >&2
+            exit 1
+          fi
+          reattach() {
+            local hostname="$1"
+            local service="$2"
+            local existing_id
+            existing_id=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains?hostname=$hostname" \
+              | jq -r --arg h "$hostname" '[.result[]? | select(.hostname == $h) | .id][0] // empty')
+            if [ -n "$existing_id" ]; then
+              curl -fsS -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+                "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains/$existing_id" >/dev/null
+            fi
+            echo "Restoring $hostname -> $service"
+            curl -fsS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              -H "Content-Type: application/json" \
+              -d "{\"zone_id\":\"$zone_id\",\"hostname\":\"$hostname\",\"service\":\"$service\",\"environment\":\"production\"}" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/domains" >/dev/null
+          }
+          failed=0
+          if [ "${DETACHED_API_DOMAIN:-}" = "true" ]; then
+            reattach "api.arkbins.com" "arkbins-production-api" || failed=1
+          fi
+          if [ "${DETACHED_WEB_DOMAIN:-}" = "true" ]; then
+            reattach "arkbins.com" "arkbins-production-web" || failed=1
+          fi
+          exit "$failed"
       - name: Smoke check production URLs
         env:
           ARKBINS_PRODUCTION_DOMAINS: ${{ vars.ARKBINS_PRODUCTION_DOMAINS || secrets.ARKBINS_PRODUCTION_DOMAINS || 'custom' }}
@@ -150,3 +235,21 @@ jobs:
             echo "- Domains mode: $ARKBINS_PRODUCTION_DOMAINS"
             echo "- Payments mode: $ARKBINS_PAYMENTS_MODE"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Delete legacy production workers after verified cutover
+        if: env.DETACHED_API_DOMAIN == 'true' || env.DETACHED_WEB_DOMAIN == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          set -euo pipefail
+          delete_legacy_worker() {
+            local name="$1"
+            echo "Deleting retired worker $name"
+            curl -fsS -X DELETE -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" \
+              "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/$name" >/dev/null || true
+          }
+          if [ "${DETACHED_API_DOMAIN:-}" = "true" ]; then
+            delete_legacy_worker "arkbins-production-api"
+          fi
+          if [ "${DETACHED_WEB_DOMAIN:-}" = "true" ]; then
+            delete_legacy_worker "arkbins-production-web"
+          fi
