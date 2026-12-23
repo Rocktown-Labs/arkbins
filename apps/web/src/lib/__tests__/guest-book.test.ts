@@ -6,7 +6,7 @@ const readSource = (relativePath: string) =>
   readFileSync(new URL(relativePath, import.meta.url), "utf-8");
 
 describe("unauthenticated /book guest checkout", () => {
-  it("renders the 5-step wizard, return routes, and checkout guards", () => {
+  it("renders the 4-step wizard, return routes, and checkout guards", () => {
     const wizard = readSource("../../components/booking-wizard.tsx");
     const book = readSource("../../routes/book.tsx");
     const index = readSource("../../routes/book.index.tsx");
@@ -16,8 +16,8 @@ describe("unauthenticated /book guest checkout", () => {
     const packages = readSource("../../components/packages-and-sizing.tsx");
     expect(book).toContain("Outlet");
     expect(index).toContain("BookingWizard");
-    expect(wizard).toContain("Choose your package");
-    expect(wizard).toContain("Pick your delivery day");
+    expect(wizard).toContain("Choose bins & dates");
+    expect(wizard).toContain("<BookPlanner");
     expect(wizard).toContain("Review & sign agreement");
     expect(wizard).toContain("/api/checkout");
     expect(wizard).toContain("Idempotency-Key");

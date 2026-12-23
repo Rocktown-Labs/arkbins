@@ -7,7 +7,6 @@ import { formatFullAddressLine } from "../lib/address-lookup";
 import { request as apiRequest } from "../lib/api-request";
 import { authClient } from "../lib/auth-client";
 import {
-  DELIVERY_WINDOWS,
   addDaysToIsoDate,
   deliveryWindowCode,
   getAvailableDeliveryWindows,
@@ -33,44 +32,28 @@ import {
   ADDON_PRICING,
   LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
-  PACKAGE_ORDER,
   REFUNDABLE_DEPOSIT,
-  RENTAL_DAYS_OPTIONS,
   formatOrderLabel,
-  formatPackagePickerMeta,
   formatPriceCompact,
   formatRentalLength,
-  getPackagePrice,
-  rentalLengthOptionLabel,
 } from "../lib/bundles";
 import type { PackageKey, RentalDays } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
+import { BookPlanner } from "./book-planner";
 import { BookingReviewStep } from "./booking-review-step";
-import { BookPlanner } from "./prototype/book-flow-variants";
-import type { BookVariant, PlannerStage } from "./prototype/book-flow-variants";
-import { RentalCalendar } from "./rental-calendar";
 import { TestCardNotice } from "./test-card-notice";
 import { TurnstileWidget } from "./turnstile-widget";
 
+// Validation keeps five internal steps (1 package, 2 dates, 3 details, 4 extras,
+// 5 sign & pay). The customer sees four: package and dates share one planner step.
 const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
-  { id: 1, shortLabel: "Package", title: "Choose your package" },
-  { id: 2, shortLabel: "Dates", title: "Pick your delivery day" },
+  { id: 1, shortLabel: "Bins & dates", title: "Choose bins & dates" },
   { id: 3, shortLabel: "Details", title: "Where should we deliver?" },
   { id: 4, shortLabel: "Extras", title: "Optional add-ons" },
   { id: 5, shortLabel: "Sign & Pay", title: "Review & sign agreement" },
-];
-
-// PROTOTYPE: with a ?variant, steps 1 and 2 merge into one "Bins & dates" step.
-const MERGED_STEP_META: {
-  id: BookingStep;
-  shortLabel: string;
-  title: string;
-}[] = [
-  { id: 1, shortLabel: "Bins & dates", title: "Choose bins & dates" },
-  ...STEP_META.slice(2),
 ];
 
 const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
@@ -93,23 +76,7 @@ interface BookingWizardProps {
   initialStep?: BookingStep;
   embeddedInDashboard?: boolean;
   onCompletedInDashboard?: (orderRef: string) => void;
-  /** PROTOTYPE: merged first-step layout. Undefined keeps the original 5 steps. */
-  variant?: BookVariant;
 }
-
-const rentalLengthHint = (days: RentalDays) => {
-  const extraWeek = formatCurrency(ADDON_PRICING.extraWeek);
-  if (days === 7) {
-    return `Your 1-week rental is 7 days. Need more time? Extend from your Customer Dashboard for ${extraWeek} a week.`;
-  }
-  if (days === 14) {
-    return `Your package includes two full weeks. Extra weeks are ${extraWeek} each, and you can extend anytime from your Customer Dashboard.`;
-  }
-  if (days === 30) {
-    return `Your 30-day rental is priced the same as 4 weeks, so days 29 and 30 are free. You can extend anytime from your Customer Dashboard for ${extraWeek} a week.`;
-  }
-  return `Your ${formatRentalLength(days)} rental includes the extra weeks in the price below. You can extend anytime from your Customer Dashboard for ${extraWeek} a week.`;
-};
 
 const focusFirstError = (fieldErrors: FieldErrors) => {
   const firstKey = Object.keys(fieldErrors)[0] as
@@ -137,10 +104,7 @@ export const BookingWizard = ({
   initialRentalDays,
   initialStep,
   embeddedInDashboard = false,
-  variant,
 }: BookingWizardProps) => {
-  const merged = Boolean(variant);
-  const [plannerStage, setPlannerStage] = useState<PlannerStage>("when");
   const formTopRef = useRef<HTMLDivElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
@@ -395,25 +359,12 @@ export const BookingWizard = ({
   };
 
   const handleNextStep = () => {
-    if (merged && step <= 2) {
-      if (variant === "B" && plannerStage === "when") {
-        const dates = validateStep(2, values);
-        if (!dates.valid) {
-          setErrors(dates.errors);
-          return;
-        }
-        setErrors({});
-        setPlannerStage("what");
-        scrollToStepTop();
-        return;
-      }
+    // The planner covers package (1) and dates (2): check both before Details.
+    if (step <= 2) {
       for (const s of [1, 2] as BookingStep[]) {
         const check = validateStep(s, values);
         if (!check.valid) {
           setErrors(check.errors);
-          if (variant === "B" && s === 2) {
-            setPlannerStage("when");
-          }
           return;
         }
       }
@@ -438,10 +389,7 @@ export const BookingWizard = ({
 
   const handlePrevStep = () => {
     setErrors({});
-    if (merged && step <= 3) {
-      if (step <= 2 && variant === "B") {
-        setPlannerStage("when");
-      }
+    if (step <= 3) {
       setStep(1);
       scrollToStepTop();
       return;
@@ -572,20 +520,13 @@ export const BookingWizard = ({
     setFailure("");
     void submitBooking(body, attempt.current.key);
   };
-  const stepMeta = merged ? MERGED_STEP_META : STEP_META;
-  const shownStep = merged && step <= 2 ? 1 : step;
-  const shownIndex = stepMeta.findIndex((m) => m.id === shownStep);
-  const currentStepMeta = stepMeta[shownIndex];
-  const showPlanner = merged && step <= 2;
-  let nextLabel = STEP_META[Math.min(step, 4)].shortLabel;
-  if (showPlanner) {
-    nextLabel =
-      variant === "B" && plannerStage === "when" ? "Choose bins" : "Details";
-  }
-  const showBack = merged
-    ? step > 2 || (variant === "B" && plannerStage === "what")
-    : step > 1;
-  const ownCta = showPlanner && variant !== "A";
+  const showPlanner = step <= 2;
+  const shownStep = showPlanner ? 1 : step;
+  const shownIndex = STEP_META.findIndex((m) => m.id === shownStep);
+  const currentStepMeta = STEP_META[shownIndex];
+  const nextLabel =
+    STEP_META[Math.min(shownIndex + 1, STEP_META.length - 1)].shortLabel;
+  const showBack = !showPlanner;
   const errorCount = Object.values(errors).filter(Boolean).length;
   return (
     <div
@@ -607,11 +548,8 @@ export const BookingWizard = ({
             </div>
           )}
           {failure && <p role="alert">{failure}</p>}
-          <nav
-            className={`wizard-stepper${merged ? " proto-stepper-4" : ""}`}
-            aria-label="Booking progress"
-          >
-            {stepMeta.map((item, index) => {
+          <nav className="wizard-stepper" aria-label="Booking progress">
+            {STEP_META.map((item, index) => {
               const isActive = item.id === shownStep;
               const isDone = item.id < step && item.id < furthestValidStep;
               const canJump = item.id <= furthestValidStep;
@@ -639,7 +577,7 @@ export const BookingWizard = ({
                 {shownIndex + 1}. {currentStepMeta.title}
               </h2>
               <span className="wizard-step-counter">
-                Step {shownIndex + 1} of {stepMeta.length}
+                Step {shownIndex + 1} of {STEP_META.length}
               </span>
             </div>
 
@@ -660,165 +598,17 @@ export const BookingWizard = ({
               </div>
             )}
 
-            {showPlanner && variant && (
+            {showPlanner && (
               <div className="wizard-body">
                 <BookPlanner
-                  variant={variant}
                   values={values}
                   errors={errors}
                   now={now}
                   pickupDate={pickupDate}
                   deliveryWindowOptions={deliveryWindowOptions}
                   timingNotice={timingNotice}
-                  stage={plannerStage}
-                  onStage={setPlannerStage}
                   onField={updateField}
-                  onContinue={handleNextStep}
                 />
-              </div>
-            )}
-
-            {!merged && step === 1 && (
-              <div className="wizard-body">
-                <div
-                  className="pkg-radio-list"
-
-                  aria-label="Choose package"
-                >
-                  {PACKAGE_ORDER.map((key) => {
-                    const pkg = MOVE_PACKAGES[key];
-                    const selected = values.pkg === key;
-                    return (
-                      <button
-                        key={key}
-                        type="button"
-
-                        aria-pressed={selected}
-                        className={`pkg-radio-row${selected ? " selected" : ""}`}
-                        onClick={() => updateField("pkg", key)}
-                      >
-                        <span className="pkg-radio-dot" aria-hidden="true" />
-                        <span className="pkg-radio-copy">
-                          <span className="pkg-radio-title">{pkg.name}</span>
-                          <span className="pkg-radio-meta">
-                            {formatPackagePickerMeta(pkg)}
-                          </span>
-                        </span>
-                        <span className="pkg-radio-price">
-                          {formatCurrency(
-                            getPackagePrice(key, values.rentalDays)
-                          )}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-                <p className="field-hint">
-                  Prices shown are for a {formatRentalLength(values.rentalDays)}{" "}
-                  rental. You can change the length on the next step. Every
-                  package includes priority scheduling, delivery and pickup, QR
-                  bin tracking in ArkBins, and 1 free red-lid donation bin.
-                  Extra weeks: {formatCurrency(ADDON_PRICING.extraWeek)} each.
-                </p>
-              </div>
-            )}
-
-            {!merged && step === 2 && (
-              <div className="wizard-body">
-                <div className="field-group" style={{ marginBottom: 18 }}>
-                  <label htmlFor="rental-weeks">
-                    How long do you need the bins?{" "}
-                    <span className="req-star" aria-hidden="true">
-                      *
-                    </span>
-                  </label>
-                  <select
-                    id="rental-weeks"
-                    value={values.rentalDays}
-                    onChange={(e) =>
-                      updateField(
-                        "rentalDays",
-                        Number(e.target.value) as RentalDays
-                      )
-                    }
-                  >
-                    {RENTAL_DAYS_OPTIONS.map((d) => (
-                      <option key={d} value={d}>
-                        {rentalLengthOptionLabel(values.pkg, d)}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <RentalCalendar
-                  deliveryDate={values.deliveryDate}
-                  rentalDays={values.rentalDays}
-                  now={now}
-                  onSelectDeliveryDate={(iso) =>
-                    updateField("deliveryDate", iso)
-                  }
-                />
-                {errors.deliveryDate && (
-                  <p className="field-error" style={{ marginTop: 8 }}>
-                    {errors.deliveryDate}
-                  </p>
-                )}
-                {timingNotice && (
-                  <output className="field-hint">{timingNotice}</output>
-                )}
-
-                <div className="field-grid-2" style={{ marginTop: 18 }}>
-                  <div className="field-group">
-                    <label htmlFor="delivery-window">
-                      Delivery time window{" "}
-                      <span className="req-star" aria-hidden="true">
-                        *
-                      </span>
-                    </label>
-                    <select
-                      id="delivery-window"
-                      value={values.deliveryWindow}
-                      onChange={(e) =>
-                        updateField("deliveryWindow", e.target.value)
-                      }
-                    >
-                      {deliveryWindowOptions.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
-                    </select>
-                    {errors.deliveryWindow && (
-                      <p className="field-error">{errors.deliveryWindow}</p>
-                    )}
-                  </div>
-
-                  <div className="field-group">
-                    <label htmlFor="pickup-window">
-                      Pickup time window{" "}
-                      <span className="req-star" aria-hidden="true">
-                        *
-                      </span>
-                    </label>
-                    <select
-                      id="pickup-window"
-                      value={values.pickupWindow}
-                      onChange={(e) =>
-                        updateField("pickupWindow", e.target.value)
-                      }
-                    >
-                      {DELIVERY_WINDOWS.map((w) => (
-                        <option key={w} value={w}>
-                          {w}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-
-                <p className="field-hint">
-                  {rentalLengthHint(values.rentalDays)}
-                </p>
               </div>
             )}
 
@@ -1252,9 +1042,7 @@ export const BookingWizard = ({
               />
             )}
 
-            <div
-              className={`wizard-nav-row${ownCta ? " proto-nav-back-only" : ""}`}
-            >
+            <div className="wizard-nav-row">
               {showBack ? (
                 <button
                   type="button"
