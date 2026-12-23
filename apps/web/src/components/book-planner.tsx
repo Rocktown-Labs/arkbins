@@ -81,11 +81,12 @@ const PLANNER_ERROR_FIELDS = [
 const useAccordion = () => {
   const [open, setOpen] = useState<Section>(1);
   const [touched, setTouched] = useState<Set<Section>>(() => new Set());
+  const touch = (s: Section) => setTouched((prev) => new Set(prev).add(s));
   const done = (s: Section, next: Section) => {
-    setTouched((prev) => new Set(prev).add(s));
+    touch(s);
     setOpen(next);
   };
-  return { done, open, setOpen, touched };
+  return { done, open, setOpen, touch, touched };
 };
 
 type Accordion = ReturnType<typeof useAccordion>;
@@ -130,21 +131,24 @@ export const BookPlanner = ({
   onField,
 }: BookPlannerProps) => {
   const accordion = useAccordion();
-  const { open, done } = accordion;
+  const { open, done, touch } = accordion;
+  // With Times open, its window errors show under the selects instead.
+  const topErrors = PLANNER_ERROR_FIELDS.filter(
+    (field) =>
+      errors[field] &&
+      !(open === 4 && (field === "deliveryWindow" || field === "pickupWindow"))
+  );
   const pkg = MOVE_PACKAGES[values.pkg];
   const lengths = plannerLengths(values.rentalDays);
 
   return (
     <div className="book-acc">
       {/* Errors and automatic timing notes stay visible whichever section is open. */}
-      {PLANNER_ERROR_FIELDS.map(
-        (field) =>
-          errors[field] && (
-            <p key={field} className="field-error">
-              {errors[field]}
-            </p>
-          )
-      )}
+      {topErrors.map((field) => (
+        <p key={field} className="field-error">
+          {errors[field]}
+        </p>
+      ))}
       {timingNotice && <output className="field-hint">{timingNotice}</output>}
 
       <section className={`book-acc-sec${open === 1 ? " is-open" : ""}`}>
@@ -263,9 +267,13 @@ export const BookPlanner = ({
                 <select
                   id="delivery-window"
                   value={values.deliveryWindow}
+                  aria-invalid={Boolean(errors.deliveryWindow)}
+                  aria-describedby={
+                    errors.deliveryWindow ? "delivery-window-error" : undefined
+                  }
                   onChange={(e) => {
                     onField("deliveryWindow", e.target.value);
-                    done(4, 4);
+                    touch(4);
                   }}
                 >
                   {deliveryWindowOptions.map((w) => (
@@ -274,15 +282,24 @@ export const BookPlanner = ({
                     </option>
                   ))}
                 </select>
+                {errors.deliveryWindow && (
+                  <p id="delivery-window-error" className="field-error">
+                    {errors.deliveryWindow}
+                  </p>
+                )}
               </div>
               <div className="field-group">
                 <label htmlFor="pickup-window">Pickup time</label>
                 <select
                   id="pickup-window"
                   value={values.pickupWindow}
+                  aria-invalid={Boolean(errors.pickupWindow)}
+                  aria-describedby={
+                    errors.pickupWindow ? "pickup-window-error" : undefined
+                  }
                   onChange={(e) => {
                     onField("pickupWindow", e.target.value);
-                    done(4, 4);
+                    touch(4);
                   }}
                 >
                   {DELIVERY_WINDOWS.map((w) => (
@@ -291,6 +308,11 @@ export const BookPlanner = ({
                     </option>
                   ))}
                 </select>
+                {errors.pickupWindow && (
+                  <p id="pickup-window-error" className="field-error">
+                    {errors.pickupWindow}
+                  </p>
+                )}
               </div>
             </div>
           </div>

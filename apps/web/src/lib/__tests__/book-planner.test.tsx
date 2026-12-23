@@ -84,4 +84,17 @@ describe("book planner", () => {
     expect(screen.getByText("Choose a 2-hour pickup window.")).toBeTruthy();
     expect(screen.queryByLabelText("Pickup time")).toBeNull();
   });
+
+  it("moves time errors next to the selects when Times is open", () => {
+    renderPlanner(createInitialBookingValues("apartment", 14), {
+      pickupWindow: "Choose a 2-hour pickup window.",
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Times/u }));
+    const pickup = screen.getByLabelText("Pickup time");
+    expect(pickup.getAttribute("aria-invalid")).toBe("true");
+    expect(screen.getAllByText("Choose a 2-hour pickup window.")).toHaveLength(
+      1
+    );
+    expect(pickup.getAttribute("aria-describedby")).toBe("pickup-window-error");
+  });
 });
