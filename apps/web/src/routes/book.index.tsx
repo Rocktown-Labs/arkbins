@@ -1,6 +1,16 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useCallback } from "react";
 
 import { BookingWizard } from "../components/booking-wizard";
+import {
+  BOOK_VARIANTS,
+  isBookVariant,
+} from "../components/prototype/book-flow-variants";
+import type { BookVariant } from "../components/prototype/book-flow-variants";
+import {
+  PrototypeSwitcher,
+  isPrototypeStage,
+} from "../components/prototype/prototype-switcher";
 import { isPackageKey, isRentalDays } from "../lib/bundles";
 import type { PackageKey, RentalDays } from "../lib/bundles";
 import {
@@ -13,10 +23,24 @@ interface BookSearchParams {
   package?: PackageKey;
   days?: RentalDays;
   step?: "dates";
+  /** PROTOTYPE: booking-flow variant. Ignored on production. */
+  variant?: BookVariant;
 }
 
 const BookPage = () => {
   const search = Route.useSearch();
+  const navigate = useNavigate({ from: "/book/" });
+  // PROTOTYPE: preview stages default to variant A; production keeps the original flow.
+  const variant = isPrototypeStage() ? (search.variant ?? "A") : undefined;
+  const setVariant = useCallback(
+    (next: BookVariant) => {
+      void navigate({
+        search: (prev) => ({ ...prev, variant: next }),
+        replace: true,
+      });
+    },
+    [navigate]
+  );
   return (
     <section className="book-shell">
       <div className="container">
@@ -24,11 +48,19 @@ const BookPage = () => {
           <h1>Choose your bins and move dates</h1>
         </div>
         <BookingWizard
+          variant={variant}
           initialPackage={search.package}
           initialRentalDays={search.days}
           initialStep={search.package && search.step ? 2 : 1}
         />
       </div>
+      {variant && (
+        <PrototypeSwitcher
+          variants={BOOK_VARIANTS}
+          current={variant}
+          onChange={setVariant}
+        />
+      )}
     </section>
   );
 };
@@ -40,6 +72,7 @@ export const Route = createFileRoute("/book/")({
       ? (Number(search.days) as RentalDays)
       : undefined,
     step: search.step === "dates" ? "dates" : undefined,
+    variant: isBookVariant(search.variant) ? search.variant : undefined,
   }),
   head: () =>
     publicPageHead({

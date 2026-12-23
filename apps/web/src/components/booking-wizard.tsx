@@ -49,6 +49,8 @@ import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookingReviewStep } from "./booking-review-step";
+import { BookPlanner } from "./prototype/book-flow-variants";
+import type { BookVariant, PlannerStage } from "./prototype/book-flow-variants";
 import { RentalCalendar } from "./rental-calendar";
 import { TestCardNotice } from "./test-card-notice";
 import { TurnstileWidget } from "./turnstile-widget";
@@ -59,6 +61,16 @@ const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
   { id: 3, shortLabel: "Details", title: "Where should we deliver?" },
   { id: 4, shortLabel: "Extras", title: "Optional add-ons" },
   { id: 5, shortLabel: "Sign & Pay", title: "Review & sign agreement" },
+];
+
+// PROTOTYPE: with a ?variant, steps 1 and 2 merge into one "Bins & dates" step.
+const MERGED_STEP_META: {
+  id: BookingStep;
+  shortLabel: string;
+  title: string;
+}[] = [
+  { id: 1, shortLabel: "Bins & dates", title: "Choose bins & dates" },
+  ...STEP_META.slice(2),
 ];
 
 const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
@@ -81,6 +93,8 @@ interface BookingWizardProps {
   initialStep?: BookingStep;
   embeddedInDashboard?: boolean;
   onCompletedInDashboard?: (orderRef: string) => void;
+  /** PROTOTYPE: merged first-step layout. Undefined keeps the original 5 steps. */
+  variant?: BookVariant;
 }
 
 const rentalLengthHint = (days: RentalDays) => {
@@ -123,7 +137,10 @@ export const BookingWizard = ({
   initialRentalDays,
   initialStep,
   embeddedInDashboard = false,
+  variant,
 }: BookingWizardProps) => {
+  const merged = Boolean(variant);
+  const [plannerStage, setPlannerStage] = useState<PlannerStage>("when");
   const formTopRef = useRef<HTMLDivElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
@@ -378,6 +395,34 @@ export const BookingWizard = ({
   };
 
   const handleNextStep = () => {
+    if (merged && step <= 2) {
+      if (variant === "B" && plannerStage === "when") {
+        const dates = validateStep(2, values);
+        if (!dates.valid) {
+          setErrors(dates.errors);
+          return;
+        }
+        setErrors({});
+        setPlannerStage("what");
+        scrollToStepTop();
+        return;
+      }
+      for (const s of [1, 2] as BookingStep[]) {
+        const check = validateStep(s, values);
+        if (!check.valid) {
+          setErrors(check.errors);
+          if (variant === "B" && s === 2) {
+            setPlannerStage("when");
+          }
+          return;
+        }
+      }
+      setErrors({});
+      setFailure("");
+      setStep(3);
+      scrollToStepTop();
+      return;
+    }
     const check = validateCheckoutStep(step, values);
     if (!check.valid) {
       setErrors(check.errors);
@@ -393,6 +438,14 @@ export const BookingWizard = ({
 
   const handlePrevStep = () => {
     setErrors({});
+    if (merged && step <= 3) {
+      if (step <= 2 && variant === "B") {
+        setPlannerStage("when");
+      }
+      setStep(1);
+      scrollToStepTop();
+      return;
+    }
     setStep((prev) => Math.max(1, prev - 1) as BookingStep);
     scrollToStepTop();
   };
@@ -519,7 +572,20 @@ export const BookingWizard = ({
     setFailure("");
     void submitBooking(body, attempt.current.key);
   };
-  const currentStepMeta = STEP_META[step - 1];
+  const stepMeta = merged ? MERGED_STEP_META : STEP_META;
+  const shownStep = merged && step <= 2 ? 1 : step;
+  const shownIndex = stepMeta.findIndex((m) => m.id === shownStep);
+  const currentStepMeta = stepMeta[shownIndex];
+  const showPlanner = merged && step <= 2;
+  let nextLabel = STEP_META[Math.min(step, 4)].shortLabel;
+  if (showPlanner) {
+    nextLabel =
+      variant === "B" && plannerStage === "when" ? "Choose bins" : "Details";
+  }
+  const showBack = merged
+    ? step > 2 || (variant === "B" && plannerStage === "what")
+    : step > 1;
+  const ownCta = showPlanner && variant !== "A";
   const errorCount = Object.values(errors).filter(Boolean).length;
   return (
     <div
@@ -541,9 +607,12 @@ export const BookingWizard = ({
             </div>
           )}
           {failure && <p role="alert">{failure}</p>}
-          <nav className="wizard-stepper" aria-label="Booking progress">
-            {STEP_META.map((item) => {
-              const isActive = item.id === step;
+          <nav
+            className={`wizard-stepper${merged ? " proto-stepper-4" : ""}`}
+            aria-label="Booking progress"
+          >
+            {stepMeta.map((item, index) => {
+              const isActive = item.id === shownStep;
               const isDone = item.id < step && item.id < furthestValidStep;
               const canJump = item.id <= furthestValidStep;
               return (
@@ -556,7 +625,7 @@ export const BookingWizard = ({
                   onClick={() => handleStepJump(item.id)}
                 >
                   <span className="wizard-step-num">
-                    {isDone ? "✓" : item.id}
+                    {isDone ? "✓" : index + 1}
                   </span>
                   <span className="wizard-step-label">{item.shortLabel}</span>
                 </button>
@@ -567,9 +636,11 @@ export const BookingWizard = ({
           <div className="book-panel wizard-active-panel">
             <div className="wizard-panel-head">
               <h2 ref={stepHeadingRef} tabIndex={-1}>
-                {step}. {currentStepMeta.title}
+                {shownIndex + 1}. {currentStepMeta.title}
               </h2>
-              <span className="wizard-step-counter">Step {step} of 5</span>
+              <span className="wizard-step-counter">
+                Step {shownIndex + 1} of {stepMeta.length}
+              </span>
             </div>
 
             {step === 5 && !taxKnown && (
@@ -589,7 +660,25 @@ export const BookingWizard = ({
               </div>
             )}
 
-            {step === 1 && (
+            {showPlanner && variant && (
+              <div className="wizard-body">
+                <BookPlanner
+                  variant={variant}
+                  values={values}
+                  errors={errors}
+                  now={now}
+                  pickupDate={pickupDate}
+                  deliveryWindowOptions={deliveryWindowOptions}
+                  timingNotice={timingNotice}
+                  stage={plannerStage}
+                  onStage={setPlannerStage}
+                  onField={updateField}
+                  onContinue={handleNextStep}
+                />
+              </div>
+            )}
+
+            {!merged && step === 1 && (
               <div className="wizard-body">
                 <div
                   className="pkg-radio-list"
@@ -634,7 +723,7 @@ export const BookingWizard = ({
               </div>
             )}
 
-            {step === 2 && (
+            {!merged && step === 2 && (
               <div className="wizard-body">
                 <div className="field-group" style={{ marginBottom: 18 }}>
                   <label htmlFor="rental-weeks">
@@ -1163,8 +1252,10 @@ export const BookingWizard = ({
               />
             )}
 
-            <div className="wizard-nav-row">
-              {step > 1 ? (
+            <div
+              className={`wizard-nav-row${ownCta ? " proto-nav-back-only" : ""}`}
+            >
+              {showBack ? (
                 <button
                   type="button"
                   className="btn btn-outline-clean"
@@ -1188,7 +1279,7 @@ export const BookingWizard = ({
                   className="btn btn-primary btn-lg"
                   onClick={handleNextStep}
                 >
-                  Continue to {STEP_META[step].shortLabel} →
+                  Continue to {nextLabel} →
                 </button>
               ) : (
                 <button
@@ -1377,7 +1468,7 @@ export const BookingWizard = ({
                 className="btn btn-primary"
                 onClick={handleNextStep}
               >
-                {STEP_META[step].shortLabel} →
+                {nextLabel} →
               </button>
             ) : (
               <button
