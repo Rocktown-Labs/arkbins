@@ -3,7 +3,7 @@
 // Question: how should a customer pick bins, rental length and dates so the price
 // they see is always the price for the length they chose?
 // Downstream steps (Details, Extras, Sign & Pay) and checkout stay the real ones.
-import { useEffect, useState } from "react";
+import { useId, useState } from "react";
 
 import {
   DELIVERY_WINDOWS,
@@ -93,6 +93,9 @@ const DateErrors = ({
 /** "10:00 AM – 12:00 PM" → "10 AM–12 PM", "8:00 AM – 10:00 AM" → "8–10 AM" (display only). */
 const shortWindow = (label: string) => {
   const [from = "", to = ""] = label.replaceAll(":00", "").split(" – ");
+  if (!(from && to)) {
+    return label;
+  }
   const [fromHour, fromPart] = from.split(" ");
   return fromPart === to.split(" ")[1] ? `${fromHour}–${to}` : `${from}–${to}`;
 };
@@ -148,8 +151,13 @@ const WindowSelects = ({
   </div>
 );
 
-/** A's length choices: 4 weeks already covers a 30-day move, so 30 days is left out here. */
-const A_LENGTHS = RENTAL_DAYS_OPTIONS.filter((d) => d !== 30);
+/**
+ * A's length choices: 4 weeks already covers a 30-day move, so 30 days is left out.
+ * A 30-day rental that arrives from a link or another variant is kept as is (never
+ * silently shortened) and shown as its own pill.
+ */
+const aLengths = (current: RentalDays) =>
+  RENTAL_DAYS_OPTIONS.filter((d) => d !== 30 || current === 30);
 
 type Section = 1 | 2 | 3 | 4;
 
@@ -157,11 +165,13 @@ type Section = 1 | 2 | 3 | 4;
 const useAccordion = () => {
   const [open, setOpen] = useState<Section>(1);
   const [touched, setTouched] = useState<Set<Section>>(() => new Set());
+  const baseId = useId();
+  const panelId = (s: Section) => `${baseId}-panel-${s}`;
   const done = (s: Section, next: Section) => {
     setTouched((prev) => new Set(prev).add(s));
     setOpen(next);
   };
-  return { done, open, setOpen, touched };
+  return { done, open, panelId, setOpen, touched };
 };
 
 type Accordion = ReturnType<typeof useAccordion>;
@@ -184,6 +194,7 @@ const AccordionHead = ({
       type="button"
       className="proto-c-head"
       aria-expanded={open === section}
+      aria-controls={accordion.panelId(section)}
       onClick={() => setOpen(section)}
     >
       <span className={`proto-c-num${isDone ? " is-done" : ""}`}>
@@ -198,20 +209,20 @@ const AccordionHead = ({
 
 /** A: guided accordion, top to bottom: 1 Length, 2 Bins (priced for that length), 3 Date, 4 Times. */
 export const VariantA = (props: PlannerProps) => {
-  const { values, now, pickupDate, onField } = props;
+  const { values, errors, now, pickupDate, onField } = props;
   const accordion = useAccordion();
   const { open, done } = accordion;
   const pkg = MOVE_PACKAGES[values.pkg];
 
-  // A 30-day rental (from a link or another variant) shows here as 4 weeks, same price.
-  useEffect(() => {
-    if (values.rentalDays === 30) {
-      onField("rentalDays", 28);
-    }
-  }, [values.rentalDays, onField]);
+  const lengths = aLengths(values.rentalDays);
 
   return (
     <div className="proto-c proto-a">
+      {/* Keep date errors and auto-timing notices visible whichever section is open. */}
+      <DateErrors {...props} />
+      {errors.deliveryWindow && open !== 4 && (
+        <p className="field-error">{errors.deliveryWindow}</p>
+      )}
       <section className={`proto-c-sec${open === 1 ? " is-open" : ""}`}>
         <AccordionHead
           accordion={accordion}
@@ -220,10 +231,10 @@ export const VariantA = (props: PlannerProps) => {
           summary={formatRentalLength(values.rentalDays)}
         />
         {open === 1 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(1)} className="proto-c-body">
             <p className="proto-a-hint">How long do you need the bins?</p>
-            <div className="proto-pills proto-pills-4">
-              {A_LENGTHS.map((d) => (
+            <div className={`proto-pills proto-pills-${lengths.length}`}>
+              {lengths.map((d) => (
                 <button
                   key={d}
                   type="button"
@@ -251,7 +262,7 @@ export const VariantA = (props: PlannerProps) => {
           summary={`${pkg.name} · ${formatCurrency(getPackagePrice(values.pkg, values.rentalDays))}`}
         />
         {open === 2 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(2)} className="proto-c-body">
             <p className="proto-a-hint">
               Prices for {formatRentalLength(values.rentalDays)}
             </p>
@@ -297,7 +308,7 @@ export const VariantA = (props: PlannerProps) => {
           summary={`${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`}
         />
         {open === 3 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(3)} className="proto-c-body">
             <RentalCalendar
               deliveryDate={values.deliveryDate}
               rentalDays={values.rentalDays}
@@ -307,7 +318,6 @@ export const VariantA = (props: PlannerProps) => {
                 done(3, 4);
               }}
             />
-            <DateErrors {...props} />
           </div>
         )}
       </section>
@@ -320,7 +330,7 @@ export const VariantA = (props: PlannerProps) => {
           summary={`Delivery ${shortWindow(values.deliveryWindow)} · pickup ${shortWindow(values.pickupWindow)}`}
         />
         {open === 4 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(4)} className="proto-c-body">
             <WindowSelects {...props} sideBySide />
           </div>
         )}
@@ -458,7 +468,7 @@ export const VariantC = (props: PlannerProps) => {
           summary={`${pkg.name} · ${pkg.bins} bins`}
         />
         {open === 1 && (
-          <div className="proto-c-body proto-c-tiles">
+          <div id={accordion.panelId(1)} className="proto-c-body proto-c-tiles">
             {PACKAGE_ORDER.map((key) => {
               const p = MOVE_PACKAGES[key];
               return (
@@ -493,7 +503,7 @@ export const VariantC = (props: PlannerProps) => {
           summary={formatRentalLength(values.rentalDays)}
         />
         {open === 2 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(2)} className="proto-c-body">
             <input
               type="range"
               className="proto-c-range"
@@ -548,7 +558,7 @@ export const VariantC = (props: PlannerProps) => {
           summary={`${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`}
         />
         {open === 3 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(3)} className="proto-c-body">
             <RentalCalendar
               deliveryDate={values.deliveryDate}
               rentalDays={values.rentalDays}
@@ -571,7 +581,7 @@ export const VariantC = (props: PlannerProps) => {
           summary={`Drop-off ${values.deliveryWindow} · pickup ${values.pickupWindow}`}
         />
         {open === 4 && (
-          <div className="proto-c-body">
+          <div id={accordion.panelId(4)} className="proto-c-body">
             <WindowSelects {...props} />
           </div>
         )}
