@@ -1708,7 +1708,7 @@ select:focus-visible {
 
 .wizard-stepper {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, 1fr);
   gap: 8px;
 }
 
@@ -4863,7 +4863,7 @@ body.is-admin-body {
   }
 
   .wizard-stepper {
-    grid-template-columns: repeat(5, 1fr);
+    grid-template-columns: repeat(4, 1fr);
     gap: 5px;
   }
 
@@ -11521,4 +11521,195 @@ a.admin-kpi-card {
   margin-left: 0.5rem;
   padding: 0.125rem 0.5rem;
   vertical-align: middle;
+}
+
+/* /book first step: guided accordion (Length, Bins, Date, Times). */
+.book-acc {
+  display: grid;
+  gap: 10px;
+}
+
+.book-acc-sec {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface, #fff);
+}
+
+.book-acc-sec.is-open {
+  border-color: var(--ink);
+}
+
+.book-acc-head {
+  display: grid;
+  grid-template-columns: 28px auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 13px 14px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+/* The section clips overflow, so draw the focus ring inside the header. */
+.book-acc-head:focus-visible {
+  outline-offset: -3px;
+}
+
+.book-acc-num {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  place-items: center;
+  border-radius: 50%;
+  background: #efe6d4;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.book-acc-num.is-done {
+  background: var(--ink);
+  color: #fff7e8;
+}
+
+.book-acc-title {
+  font-weight: 700;
+}
+
+.book-acc-summary {
+  overflow: hidden;
+  color: var(--ink-muted);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.book-acc-edit {
+  color: var(--brand-accent-strong);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.book-acc-body {
+  padding: 4px 14px 16px;
+}
+
+fieldset.book-acc-body {
+  min-width: 0;
+  margin: 0;
+  border: 0;
+}
+
+.book-acc-hint {
+  margin: 0 0 10px;
+  padding: 0;
+  color: var(--ink-muted);
+  font-size: 13px;
+}
+
+.book-length-pills {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.book-length-pills.cols-5 {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.book-length-pill {
+  display: grid;
+  gap: 2px;
+  padding: 10px 6px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface, #fff);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.book-length-pill small {
+  color: var(--ink-muted);
+  font-size: 11px;
+}
+
+.book-length-pill.is-on {
+  border-color: var(--ink);
+  background: var(--ink);
+  color: #fff7e8;
+}
+
+.book-length-pill.is-on small {
+  color: var(--brand-accent);
+}
+
+.book-price-stack {
+  display: grid;
+  justify-items: end;
+}
+
+.book-price-stack small {
+  color: var(--ink-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.book-times {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 4px;
+}
+
+.book-times .field-group {
+  min-width: 0;
+}
+
+.book-times select {
+  width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 560px) {
+  .book-acc-head {
+    grid-template-columns: 28px minmax(0, 1fr) auto;
+  }
+
+  .book-acc-summary {
+    grid-column: 2 / -1;
+    grid-row: 2;
+  }
+
+  .book-length-pills {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .book-length-pills.cols-5 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .book-times {
+    gap: 8px;
+  }
+
+  .book-times label {
+    font-size: 13px;
+  }
+
+  .book-times select {
+    padding-right: 26px;
+    padding-left: 10px;
+    background-position: right 8px center;
+  }
+}
+
+@media (max-width: 359px) {
+  .book-times {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
