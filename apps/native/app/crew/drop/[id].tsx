@@ -1,6 +1,7 @@
 // Drop-off: on the way, arrived, scan two totes at the door, proof photo (required for a
 // contactless drop), then complete. Same steps as the website's Drop-off screen.
 import type { Dispatch } from "@arkbins/api-client";
+import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
@@ -28,6 +29,20 @@ import { checkDropScan, dropState, stamp } from "@/lib/crew";
 import { useFieldOrder } from "@/lib/field-order";
 import { failure, send, settle } from "@/lib/http";
 import { mapsHref, shortRef, windowText } from "@/lib/shared";
+
+// Same rule as the web (bin-photos.tsx): phone photos run well past the server's 5 MB cap,
+// so send a JPEG no wider or taller than 1600px.
+const MAX_EDGE = 1600;
+const shrinkPhoto = async (asset: ImagePicker.ImagePickerAsset) => {
+  const context = ImageManipulator.manipulate(asset.uri);
+  if (Math.max(asset.width, asset.height) > MAX_EDGE) {
+    context.resize(
+      asset.width >= asset.height ? { width: MAX_EDGE } : { height: MAX_EDGE }
+    );
+  }
+  const image = await context.renderAsync();
+  return image.saveAsync({ compress: 0.82, format: SaveFormat.JPEG });
+};
 
 const photoLabel = (photoDone: boolean, contactless: boolean) => {
   if (photoDone) {
@@ -170,7 +185,8 @@ const DropOffScreen = () => {
     setBusy(true);
     const uploaded = await (async () => {
       try {
-        const file = await fetch(asset.uri);
+        const small = await shrinkPhoto(asset);
+        const file = await fetch(small.uri);
         const blob = await file.blob();
         const reply = await send<{
           dispatch?: Dispatch;
@@ -178,7 +194,7 @@ const DropOffScreen = () => {
         } | null>(api.admin.orders[":id"].dropoff.photo.$url(param), {
           method: "POST",
           body: blob,
-          headers: { "Content-Type": asset.mimeType ?? "image/jpeg" },
+          headers: { "Content-Type": "image/jpeg" },
         });
         return reply;
       } catch {

@@ -66,9 +66,11 @@ const CrewScreen = () => {
     }
     const rows =
       (board.body as { dispatch?: Dispatch[] } | null)?.dispatch ?? [];
-    setOrders(
-      list.body.toSorted((a, b) => a.startDate.localeCompare(b.startDate))
-    );
+    // Hermes has no Array#toSorted, so sort a fresh copy.
+    const sorted = [...list.body];
+    // oxlint-disable-next-line unicorn/no-array-sort -- toSorted is missing on Hermes; `sorted` is a fresh copy.
+    sorted.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    setOrders(sorted);
     setDispatch(Object.fromEntries(rows.map((d) => [d.orderId, d])));
     setError("");
   }, []);

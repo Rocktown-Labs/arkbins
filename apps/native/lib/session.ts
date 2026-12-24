@@ -35,7 +35,7 @@ export const useMe = () => {
       if (!active) {
         return null;
       }
-      if (reply.ok) {
+      if (reply.ok && reply.body) {
         setMe(reply.body);
       } else if (tries < RETRIES) {
         timer = setTimeout(() => setTries((n) => n + 1), retryDelay(tries));
@@ -84,10 +84,10 @@ export const useServerInfo = () => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     void settle(client.index.$get()).then((reply) => {
-      if (active && !reply.ok && tries < RETRIES) {
+      if (active && !(reply.ok && reply.body) && tries < RETRIES) {
         timer = setTimeout(() => setTries((n) => n + 1), retryDelay(tries));
       }
-      if (active && reply.ok) {
+      if (active && reply.ok && reply.body) {
         setInfo({
           google: reply.body.google,
           testAccountSignIn: reply.body.testAccountSignIn === true,
