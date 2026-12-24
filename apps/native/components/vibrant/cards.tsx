@@ -84,7 +84,7 @@ export const PackageCard = ({
   return (
     <PressScale
       accessibilityRole="radio"
-      accessibilityLabel={`${name}, ${parts.join(", ")}, ${price}${popular ? ", most popular" : ""}`}
+      accessibilityLabel={`${[name, ...parts, ...(blankets && width < 360 ? ["blankets"] : [])].join(", ")}, ${price}${popular ? ", most popular" : ""}`}
       accessibilityState={{ selected }}
       feedback="select"
       onPress={onPress}

@@ -33,6 +33,8 @@ const qrPath = (text: string) => {
   return { d, n };
 };
 
+const QUIET = 4;
+
 export const QrMatrix = ({
   value,
   size,
@@ -44,8 +46,19 @@ export const QrMatrix = ({
 }) => {
   const { d, n } = useMemo(() => qrPath(value), [value]);
   return (
-    <Svg width={size} height={size} viewBox={`0 0 ${n} ${n}`}>
-      <Rect x={0} y={0} width={n} height={n} fill="#FFFFFF" />
+    // A 4-module quiet zone lives inside the SVG so scanners lock on at any size.
+    <Svg
+      width={size}
+      height={size}
+      viewBox={`${-QUIET} ${-QUIET} ${n + QUIET * 2} ${n + QUIET * 2}`}
+    >
+      <Rect
+        x={-QUIET}
+        y={-QUIET}
+        width={n + QUIET * 2}
+        height={n + QUIET * 2}
+        fill="#FFFFFF"
+      />
       <Path d={d} fill={color} />
     </Svg>
   );
@@ -99,7 +112,7 @@ export const QrDecalCard = ({
       entering={
         motion.reduce
           ? FadeIn.duration(150)
-          : ZoomIn.springify().dampingRatio(0.9).duration(500)
+          : ZoomIn.springify().dampingRatio(1).duration(500)
       }
       // The entering animation owns this view's transform, so the static
       // -3deg tilt lives on the inner view. A tilt is not motion, so it stays

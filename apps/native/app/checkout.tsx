@@ -42,6 +42,8 @@ const CheckoutScreen = () => {
   }>();
   const [status, setStatus] = useState<Status>();
   const [simulated, setSimulated] = useState(false);
+  // The paid reply carries the real rental order id; the route param is the pending one.
+  const [paidOrderId, setPaidOrderId] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -54,10 +56,11 @@ const CheckoutScreen = () => {
       const statusUrl = new URL(api.checkout.status.$url());
       statusUrl.searchParams.set("session_id", sessionId);
       // oxlint-disable-next-line no-await-in-loop -- each poll waits for the one before it.
-      const reply = await send<{ status: Status; simulated?: boolean } | null>(
-        statusUrl,
-        { method: "GET" }
-      );
+      const reply = await send<{
+        status: Status;
+        simulated?: boolean;
+        orderId?: string | null;
+      } | null>(statusUrl, { method: "GET" });
       if (!(reply.ok && reply.body)) {
         setError(failure(reply, "Could not check the payment. Try again."));
         return;
@@ -65,6 +68,9 @@ const CheckoutScreen = () => {
       setError("");
       setStatus(reply.body.status);
       setSimulated(Boolean(reply.body.simulated));
+      if (reply.body.status === "paid") {
+        setPaidOrderId(reply.body.orderId ?? null);
+      }
       if (reply.body.status !== "pending" || i === POLLS - 1) {
         return;
       }
@@ -119,8 +125,8 @@ const CheckoutScreen = () => {
           <Icon name="checkmark.seal.fill" size={44} color={C.coralText} />
           <Title>You’re booked</Title>
           <Body>
-            {orderId
-              ? `Order ${shortRef(orderId)} is paid.`
+            {paidOrderId
+              ? `Order ${shortRef(paidOrderId)} is paid.`
               : "Your order is paid."}{" "}
             We sent the confirmation to your email.
           </Body>

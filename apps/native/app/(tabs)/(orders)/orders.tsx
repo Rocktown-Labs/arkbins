@@ -83,7 +83,7 @@ const OrdersScreen = () => {
 
   // Signed out: drop the last account's orders (React's guarded
   // "adjust state during render" pattern, no effect needed).
-  if (!(signedIn || session.isPending) && orders !== undefined) {
+  if (!(signedIn || session.isPending) && (orders !== undefined || error)) {
     setOrders(undefined);
     setError("");
   }

@@ -130,11 +130,15 @@ const AccountScreen = () => {
   const signInWithPassword = async () => {
     setBusy(true);
     setError("");
-    const result = await authClient.signIn.email({
-      email: email.trim(),
-      password,
-    });
+    const result = await authClient.signIn
+      .email({ email: email.trim(), password })
+      .catch(() => null);
     setBusy(false);
+    if (!result) {
+      haptic.error();
+      setError("Could not reach ArkBins. Check your connection and try again.");
+      return;
+    }
     if (result.error) {
       haptic.error();
       setError(

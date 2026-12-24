@@ -34,8 +34,19 @@ export const useFieldOrder = (id: string) => {
         setState("missing");
         return null;
       }
-      if (!(order.ok && move.ok && dispatch.ok)) {
-        const failed = [order, move, dispatch].find((r) => !r.ok) ?? order;
+      // A 200 with an empty or non-JSON body settles as ok with a null body.
+      if (
+        !(
+          order.ok &&
+          move.ok &&
+          dispatch.ok &&
+          order.body &&
+          move.body &&
+          dispatch.body
+        )
+      ) {
+        const failed =
+          [order, move, dispatch].find((r) => !(r.ok && r.body)) ?? order;
         setError(failure(failed, "Couldn't load the order"));
         return null;
       }

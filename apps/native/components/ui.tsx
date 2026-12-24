@@ -230,6 +230,7 @@ export const Field = ({
   multiline,
   onFocus,
   onBlur,
+  style,
   ...input
 }: TextInputProps & { label: string; error?: string }) => {
   const [focused, setFocused] = useState(false);
@@ -254,21 +255,25 @@ export const Field = ({
           setFocused(false);
           onBlur?.(e);
         }}
-        style={{
-          minHeight: multiline ? 96 : 52,
-          paddingHorizontal: 14,
-          paddingTop: multiline ? 14 : 0,
-          textAlignVertical: multiline ? "top" : "center",
-          borderRadius: RADIUS.chip,
-          borderCurve: "continuous",
-          borderWidth: focused ? 2 : 1,
-          borderColor: border,
-          backgroundColor: C.white,
-          fontFamily: FONTS.bodyMedium,
-          fontSize: 16,
-          color: C.pine,
-          boxShadow: focused ? "0 0 0 4px rgba(255,152,104,0.18)" : undefined,
-        }}
+        style={[
+          {
+            minHeight: multiline ? 96 : 52,
+            paddingHorizontal: 14,
+            paddingTop: multiline ? 14 : 0,
+            textAlignVertical: multiline ? "top" : "center",
+            borderRadius: RADIUS.chip,
+            borderCurve: "continuous",
+            borderWidth: focused ? 2 : 1,
+            borderColor: border,
+            backgroundColor: C.white,
+            fontFamily: FONTS.bodyMedium,
+            fontSize: 16,
+            color: C.pine,
+            boxShadow: focused ? "0 0 0 4px rgba(255,152,104,0.18)" : undefined,
+          },
+          // Caller styles layer on top so the box, border and focus ring stay.
+          style,
+        ]}
         {...input}
       />
       <ErrorText>{error}</ErrorText>
