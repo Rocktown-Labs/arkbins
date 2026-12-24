@@ -16,10 +16,12 @@ import {
   Screen,
   Title,
 } from "@/components/ui";
+import { Icon } from "@/components/vibrant/kit";
 import { api } from "@/lib/api";
 import { isStripeCheckoutUrl } from "@/lib/booking";
 import { failure, send } from "@/lib/http";
 import { shortRef } from "@/lib/shared";
+import { C } from "@/theme/tokens";
 
 type Status = "paid" | "pending" | "cancelled" | "expired" | "not_found";
 const POLLS = 5;
@@ -105,6 +107,7 @@ const CheckoutScreen = () => {
     <Screen>
       {status === "paid" ? (
         <Card>
+          <Icon name="checkmark.seal.fill" size={44} color={C.coralText} />
           <Title>You’re booked</Title>
           <Body>
             Order {shortRef(orderId)} is paid. We sent the confirmation to your
@@ -124,6 +127,7 @@ const CheckoutScreen = () => {
       ) : null}
       {status === "pending" ? (
         <Card>
+          <Icon name="clock.fill" size={34} color={C.coralText} />
           <Heading>Payment not finished</Heading>
           <Hint>Stripe hasn’t confirmed this payment yet.</Hint>
           <Button
@@ -153,6 +157,7 @@ const CheckoutScreen = () => {
       status === "expired" ||
       status === "not_found" ? (
         <Card>
+          <Icon name="xmark.circle.fill" size={34} color={C.sage} />
           <Heading>
             Checkout {status === "expired" ? "expired" : "cancelled"}
           </Heading>

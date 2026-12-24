@@ -1,10 +1,11 @@
-// Plain building blocks for the app's screens, in ArkBins brand colours. Menu and tab bar
-// surfaces are not here: those belong to the Liquid Glass design (components/nav/glass.tsx).
+// Shared form and text primitives in the v2 Ozark Dusk look (vibrant-mobile-spec.md).
+// Every screen uses these, so fonts, radii and colours come from theme/tokens only.
+// Hero, sheet and card building blocks live in components/vibrant.
 import { cn } from "heroui-native";
+import { useState } from "react";
 import type { PropsWithChildren, ReactNode } from "react";
 import {
   ActivityIndicator,
-  Pressable,
   ScrollView,
   Text,
   TextInput,
@@ -12,24 +13,34 @@ import {
 } from "react-native";
 import type { TextInputProps } from "react-native";
 
+import { PressScale } from "@/components/vibrant/motion";
+import { FONTS } from "@/lib/fonts";
+import { C, CLEARANCE, RADIUS, SHADOW, TYPE } from "@/theme/tokens";
+
 export const BRAND = {
-  pine: "#103F36",
-  sage: "#548674",
-  cream: "#FFF0D6",
-  creamBg: "#FFF7E8",
-  creamBorder: "#E5D7BD",
-  coral: "#FF9868",
-  coralText: "#D86234",
-  donation: "#D92D20",
+  pine: C.pine,
+  sage: C.sage,
+  cream: C.cream,
+  creamBg: C.creamBg,
+  creamBorder: C.creamBorder,
+  coral: C.coral,
+  coralText: C.coralText,
+  donation: C.donationRed,
 } as const;
 
+/** Plain cream scroll screen for pushed screens without a hero (sign-in callback, 404). */
 export const Screen = ({
   children,
   className,
 }: PropsWithChildren<{ className?: string }>) => (
   <ScrollView
-    className={cn("bg-cream-bg flex-1", className)}
-    contentContainerClassName="gap-4 p-4 pb-16"
+    className={cn("flex-1", className)}
+    style={{ backgroundColor: C.creamBg }}
+    contentContainerStyle={{
+      gap: 16,
+      padding: 20,
+      paddingBottom: CLEARANCE.pushed,
+    }}
     contentInsetAdjustmentBehavior="automatic"
     keyboardShouldPersistTaps="handled"
   >
@@ -37,68 +48,120 @@ export const Screen = ({
   </ScrollView>
 );
 
+/** White 20pt continuous card with a hairline cream border. */
 export const Card = ({
   children,
-  className,
-}: PropsWithChildren<{ className?: string }>) => (
+  tone = "white",
+}: PropsWithChildren<{ tone?: "white" | "cream" }>) => (
   <View
-    className={cn(
-      "border-cream-border gap-3 rounded-2xl border bg-white p-4",
-      className
-    )}
+    style={{
+      gap: 12,
+      padding: 16,
+      borderRadius: RADIUS.card,
+      borderCurve: "continuous",
+      borderWidth: 1,
+      borderColor: C.creamBorder,
+      backgroundColor: tone === "white" ? C.white : C.cream,
+      boxShadow: tone === "white" ? SHADOW.card : undefined,
+    }}
   >
     {children}
   </View>
 );
 
 export const Title = ({ children }: PropsWithChildren) => (
-  <Text className="text-pine text-2xl font-bold" accessibilityRole="header">
+  <Text style={TYPE.section} accessibilityRole="header">
     {children}
   </Text>
 );
 
 export const Heading = ({ children }: PropsWithChildren) => (
-  <Text className="text-pine text-lg font-semibold" accessibilityRole="header">
+  <Text style={TYPE.cardTitle} accessibilityRole="header">
     {children}
   </Text>
 );
 
 export const Body = ({
   children,
-  className,
-}: PropsWithChildren<{ className?: string }>) => (
-  <Text className={cn("text-pine-deep text-base", className)}>{children}</Text>
+  strong = false,
+}: PropsWithChildren<{ strong?: boolean }>) => (
+  <Text
+    style={[
+      TYPE.body,
+      { lineHeight: 21 },
+      strong && { fontFamily: FONTS.bodyBold },
+    ]}
+  >
+    {children}
+  </Text>
 );
 
-export const Hint = ({ children }: PropsWithChildren) => (
-  <Text className="text-sage text-sm">{children}</Text>
+export const Hint = ({
+  children,
+  color = C.sage,
+}: PropsWithChildren<{ color?: string }>) => (
+  <Text style={{ fontFamily: FONTS.bodyMedium, fontSize: 13, color }}>
+    {children}
+  </Text>
 );
 
 export const ErrorText = ({ children }: PropsWithChildren) =>
   children ? (
     <Text
-      className="text-donation text-sm font-medium"
+      style={{
+        fontFamily: FONTS.bodySemiBold,
+        fontSize: 13,
+        color: C.donationRed,
+      }}
       accessibilityRole="alert"
     >
       {children}
     </Text>
   ) : null;
 
-export const Notice = ({ children }: PropsWithChildren) =>
+const NOTICE = {
+  cream: { bg: C.cream, border: C.creamBorder },
+  coral: { bg: "#FFEBDD", border: "#F8C3A6" },
+  sage: { bg: C.sageBg, border: "#C9DDD3" },
+} as const;
+
+/** Soft note; `tone="coral"` for test mode and warnings. */
+export const Notice = ({
+  children,
+  tone = "cream",
+}: PropsWithChildren<{ tone?: keyof typeof NOTICE }>) =>
   children ? (
-    <View className="bg-cream rounded-xl p-3" accessibilityLiveRegion="polite">
-      <Text className="text-pine-deep text-sm">{children}</Text>
+    <View
+      accessibilityLiveRegion="polite"
+      style={{
+        padding: 14,
+        borderRadius: RADIUS.chip,
+        borderCurve: "continuous",
+        borderWidth: 1,
+        backgroundColor: NOTICE[tone].bg,
+        borderColor: NOTICE[tone].border,
+      }}
+    >
+      <Text style={[TYPE.body, { fontSize: 13, lineHeight: 19 }]}>
+        {children}
+      </Text>
     </View>
   ) : null;
 
-type Tone = "primary" | "secondary" | "danger";
+type Tone = "primary" | "pine" | "secondary" | "danger" | "soft";
 
-const TONES: Record<Tone, { box: string; text: string }> = {
-  primary: { box: "bg-pine", text: "text-cream" },
-  secondary: { box: "border border-pine bg-white", text: "text-pine" },
-  danger: { box: "border border-donation bg-white", text: "text-donation" },
+const TONE: Record<
+  Tone,
+  { bg: string; ink: string; border?: string; shadow?: string }
+> = {
+  primary: { bg: C.coralText, ink: C.white, shadow: SHADOW.cta },
+  pine: { bg: C.pine, ink: C.cream, shadow: SHADOW.card },
+  secondary: { bg: C.white, ink: C.pine, border: C.pine },
+  danger: { bg: C.white, ink: C.donationRed, border: C.donationRedBorder },
+  soft: { bg: C.sageBg, ink: C.pine },
 };
 
+/** Capsule button. Primary is the one coral CTA per screen. */
 export const Button = ({
   label,
   onPress,
@@ -106,6 +169,8 @@ export const Button = ({
   busy = false,
   tone = "primary",
   testID,
+  icon,
+  compact = false,
 }: {
   label: string;
   onPress: () => void;
@@ -113,81 +178,201 @@ export const Button = ({
   busy?: boolean;
   tone?: Tone;
   testID?: string;
-}) => (
-  <Pressable
-    accessibilityRole="button"
-    accessibilityState={{ disabled: disabled || busy, busy }}
-    disabled={disabled || busy}
-    onPress={onPress}
-    testID={testID}
-    className={cn(
-      "min-h-12 flex-row items-center justify-center gap-2 rounded-full px-5 active:opacity-80",
-      TONES[tone].box,
-      (disabled || busy) && "opacity-40"
-    )}
-  >
-    {busy && (
-      <ActivityIndicator
-        color={tone === "primary" ? BRAND.cream : BRAND.pine}
-      />
-    )}
-    <Text className={cn("text-base font-semibold", TONES[tone].text)}>
-      {label}
-    </Text>
-  </Pressable>
-);
+  icon?: ReactNode;
+  compact?: boolean;
+}) => {
+  const t = TONE[tone];
+  const off = disabled || busy;
+  return (
+    <PressScale
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: off, busy }}
+      disabled={off}
+      feedback={tone === "primary" || tone === "pine" ? "light" : "select"}
+      onPress={onPress}
+      testID={testID}
+      style={{
+        minHeight: compact ? 40 : 52,
+        paddingHorizontal: compact ? 16 : 22,
+        borderRadius: RADIUS.pill,
+        borderCurve: "continuous",
+        flexDirection: "row",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        backgroundColor: t.bg,
+        borderWidth: t.border ? 1.5 : 0,
+        borderColor: t.border,
+        boxShadow: off ? undefined : t.shadow,
+        opacity: off ? 0.45 : 1,
+      }}
+    >
+      {busy ? <ActivityIndicator color={t.ink} /> : icon}
+      <Text
+        numberOfLines={1}
+        style={{
+          fontFamily: FONTS.bodyHeavy,
+          fontSize: compact ? 13.5 : 15.5,
+          color: t.ink,
+          letterSpacing: -0.1,
+        }}
+      >
+        {label}
+      </Text>
+    </PressScale>
+  );
+};
 
+/** 52pt input, radius 14, coral focus ring. */
 export const Field = ({
   label,
   error,
+  multiline,
+  onFocus,
+  onBlur,
   ...input
-}: TextInputProps & { label: string; error?: string }) => (
-  <View className="gap-1">
-    <Text className="text-pine text-sm font-medium">{label}</Text>
-    <TextInput
-      accessibilityLabel={label}
-      placeholderTextColor="#8AA79C"
-      className={cn(
-        "text-pine-deep min-h-12 rounded-xl border bg-white px-3 text-base",
-        error ? "border-donation" : "border-cream-border"
-      )}
-      {...input}
-    />
-    <ErrorText>{error}</ErrorText>
-  </View>
-);
+}: TextInputProps & { label: string; error?: string }) => {
+  const [focused, setFocused] = useState(false);
+  let border: string = C.creamBorder;
+  if (error) {
+    border = C.donationRed;
+  } else if (focused) {
+    border = C.coral;
+  }
+  return (
+    <View style={{ gap: 6 }}>
+      <Text style={TYPE.label}>{label}</Text>
+      <TextInput
+        accessibilityLabel={label}
+        placeholderTextColor="#8AA79C"
+        multiline={multiline}
+        onFocus={(e) => {
+          setFocused(true);
+          onFocus?.(e);
+        }}
+        onBlur={(e) => {
+          setFocused(false);
+          onBlur?.(e);
+        }}
+        style={{
+          minHeight: multiline ? 96 : 52,
+          paddingHorizontal: 14,
+          paddingTop: multiline ? 14 : 0,
+          textAlignVertical: multiline ? "top" : "center",
+          borderRadius: RADIUS.chip,
+          borderCurve: "continuous",
+          borderWidth: focused ? 2 : 1,
+          borderColor: border,
+          backgroundColor: C.white,
+          fontFamily: FONTS.bodyMedium,
+          fontSize: 16,
+          color: C.pine,
+          boxShadow: focused ? "0 0 0 4px rgba(255,152,104,0.18)" : undefined,
+        }}
+        {...input}
+      />
+      <ErrorText>{error}</ErrorText>
+    </View>
+  );
+};
 
+/** Choice tile: selected is solid pine with cream text. */
 export const Chip = ({
   label,
   selected,
   onPress,
   disabled = false,
+  sublabel,
 }: {
   label: string;
   selected: boolean;
   onPress: () => void;
   disabled?: boolean;
+  sublabel?: string;
 }) => (
-  <Pressable
-    accessibilityRole="button"
+  <PressScale
+    accessibilityLabel={sublabel ? `${sublabel} ${label}` : label}
     accessibilityState={{ selected, disabled }}
     disabled={disabled}
+    feedback="select"
     onPress={onPress}
-    className={cn(
-      "min-h-11 justify-center rounded-full border px-4",
-      selected ? "border-pine bg-pine" : "border-cream-border bg-white",
-      disabled && "opacity-40"
-    )}
+    style={{
+      minHeight: 44,
+      paddingHorizontal: 16,
+      paddingVertical: sublabel ? 8 : 0,
+      justifyContent: "center",
+      alignItems: "center",
+      borderRadius: RADIUS.chip,
+      borderCurve: "continuous",
+      borderWidth: 1,
+      borderColor: selected ? C.pine : C.creamBorder,
+      backgroundColor: selected ? C.pine : C.white,
+      boxShadow: selected ? SHADOW.card : undefined,
+      opacity: disabled ? 0.4 : 1,
+    }}
   >
+    {sublabel ? (
+      <Text
+        style={[
+          TYPE.eyebrow,
+          { fontSize: 9.5, color: selected ? C.coral : C.sage },
+        ]}
+      >
+        {sublabel}
+      </Text>
+    ) : null}
     <Text
-      className={cn(
-        "text-sm font-medium",
-        selected ? "text-cream" : "text-pine"
-      )}
+      numberOfLines={1}
+      style={{
+        fontFamily: FONTS.bodyBold,
+        fontSize: 13.5,
+        color: selected ? C.cream : C.pine,
+      }}
     >
       {label}
     </Text>
-  </Pressable>
+  </PressScale>
+);
+
+const RoundStep = ({
+  glyph,
+  label,
+  disabled,
+  onPress,
+}: {
+  glyph: string;
+  label: string;
+  disabled: boolean;
+  onPress: () => void;
+}) => (
+  <PressScale
+    accessibilityLabel={label}
+    disabled={disabled}
+    feedback="select"
+    hitSlop={4}
+    onPress={onPress}
+    style={{
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: disabled ? C.creamBg : C.pine,
+      borderWidth: disabled ? 1 : 0,
+      borderColor: C.creamBorder,
+    }}
+  >
+    <Text
+      style={{
+        fontFamily: FONTS.bodyHeavy,
+        fontSize: 20,
+        lineHeight: 22,
+        color: disabled ? "#B9C8C1" : C.cream,
+      }}
+    >
+      {glyph}
+    </Text>
+  </PressScale>
 );
 
 export const Stepper = ({
@@ -197,6 +382,7 @@ export const Stepper = ({
   min,
   max,
   onChange,
+  leading,
 }: {
   label: string;
   detail?: string;
@@ -204,45 +390,38 @@ export const Stepper = ({
   min: number;
   max: number;
   onChange: (next: number) => void;
+  leading?: ReactNode;
 }) => (
-  <View className="flex-row items-center gap-3">
-    <View className="flex-1">
-      <Text className="text-pine-deep text-base font-medium">{label}</Text>
+  <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+    {leading}
+    <View style={{ flex: 1, gap: 2 }}>
+      <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold, fontSize: 15 }]}>
+        {label}
+      </Text>
       {detail ? <Hint>{detail}</Hint> : null}
     </View>
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`Fewer ${label}`}
+    <RoundStep
+      glyph="−"
+      label={`Fewer ${label}`}
       disabled={value <= min}
       onPress={() => onChange(value - 1)}
-      className={cn(
-        "border-pine size-11 items-center justify-center rounded-full border",
-        value <= min && "opacity-30"
-      )}
-    >
-      <Text className="text-pine text-xl">−</Text>
-    </Pressable>
+    />
     <Text
-      className="text-pine w-8 text-center text-lg font-semibold"
+      style={[TYPE.price, { width: 30, textAlign: "center", color: C.pine }]}
       accessibilityLabel={`${label}: ${value}`}
     >
       {value}
     </Text>
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={`More ${label}`}
+    <RoundStep
+      glyph="+"
+      label={`More ${label}`}
       disabled={value >= max}
       onPress={() => onChange(value + 1)}
-      className={cn(
-        "border-pine size-11 items-center justify-center rounded-full border",
-        value >= max && "opacity-30"
-      )}
-    >
-      <Text className="text-pine text-xl">+</Text>
-    </Pressable>
+    />
   </View>
 );
 
+/** Checkbox row: pine fill with a coral check when on. */
 export const Toggle = ({
   label,
   value,
@@ -252,37 +431,113 @@ export const Toggle = ({
   value: boolean;
   onChange: (v: boolean) => void;
 }) => (
-  <Pressable
+  <PressScale
     accessibilityRole="checkbox"
+    accessibilityLabel={label}
     accessibilityState={{ checked: value }}
+    feedback="select"
     onPress={() => onChange(!value)}
-    className="min-h-11 flex-row items-center gap-3"
+    style={{
+      minHeight: 44,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 12,
+    }}
   >
     <View
-      className={cn(
-        "size-6 items-center justify-center rounded-md border-2",
-        value ? "border-pine bg-pine" : "border-sage bg-white"
-      )}
+      style={{
+        width: 26,
+        height: 26,
+        borderRadius: 8,
+        borderCurve: "continuous",
+        alignItems: "center",
+        justifyContent: "center",
+        borderWidth: value ? 0 : 1.5,
+        borderColor: C.sage,
+        backgroundColor: value ? C.pine : C.white,
+      }}
     >
-      {value ? <Text className="text-cream text-sm font-bold">✓</Text> : null}
+      {value ? (
+        <Text
+          style={{ color: C.coral, fontFamily: FONTS.bodyHeavy, fontSize: 15 }}
+        >
+          ✓
+        </Text>
+      ) : null}
     </View>
-    <Text className="text-pine-deep flex-1 text-base">{label}</Text>
-  </Pressable>
+    <Text style={[TYPE.body, { flex: 1, lineHeight: 20 }]}>{label}</Text>
+  </PressScale>
 );
 
-export const Row = ({ label, value }: { label: string; value: ReactNode }) => (
-  <View className="flex-row justify-between gap-4">
-    <Text className="text-sage text-base">{label}</Text>
-    <Text className="text-pine-deep flex-shrink text-right text-base font-medium">
+export const Row = ({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: ReactNode;
+  mono?: boolean;
+}) => (
+  <View
+    style={{ flexDirection: "row", justifyContent: "space-between", gap: 16 }}
+  >
+    <Text style={[TYPE.body, { color: C.sage }]}>{label}</Text>
+    <Text
+      style={[
+        TYPE.body,
+        { flexShrink: 1, textAlign: "right", fontFamily: FONTS.bodyBold },
+        mono && { fontFamily: FONTS.monoBold, fontVariant: ["tabular-nums"] },
+      ]}
+    >
       {value}
     </Text>
   </View>
 );
 
 export const Loading = ({ label }: { label: string }) => (
-  <View className="bg-cream-bg flex-1 items-center justify-center gap-3 p-8">
-    <ActivityIndicator color={BRAND.pine} />
+  <View
+    style={{
+      flex: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 12,
+      padding: 32,
+      backgroundColor: C.creamBg,
+    }}
+  >
+    <ActivityIndicator color={C.coralText} />
     <Hint>{label}</Hint>
+  </View>
+);
+
+/** Coral progress line on whatever surface it sits on. */
+export const ProgressLine = ({
+  done,
+  total,
+  track = "rgba(255,240,214,0.18)",
+}: {
+  done: number;
+  total: number;
+  track?: string;
+}) => (
+  <View
+    style={{
+      height: 6,
+      borderRadius: 3,
+      backgroundColor: track,
+      overflow: "hidden",
+    }}
+    accessibilityRole="progressbar"
+    accessibilityValue={{ min: 0, max: Math.max(1, total), now: done }}
+  >
+    <View
+      style={{
+        height: 6,
+        borderRadius: 3,
+        backgroundColor: C.coral,
+        width: `${Math.min(100, Math.round((done / Math.max(1, total)) * 100))}%`,
+      }}
+    />
   </View>
 );
 
@@ -298,20 +553,13 @@ export const Progress = ({
   hint: string;
 }) => (
   <Card>
-    <View className="flex-row justify-between">
-      <Text className="text-pine-deep text-base font-medium">{label}</Text>
-      <Text className="text-pine text-base font-semibold">
+    <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+      <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>{label}</Text>
+      <Text style={[TYPE.mono, { fontSize: 15, color: C.pine }]}>
         {done} / {total}
       </Text>
     </View>
-    <View className="bg-cream h-2 overflow-hidden rounded-full">
-      <View
-        className="bg-sage h-2 rounded-full"
-        style={{
-          width: `${Math.min(100, Math.round((done / Math.max(1, total)) * 100))}%`,
-        }}
-      />
-    </View>
+    <ProgressLine done={done} total={total} track={C.cream} />
     <Hint>{hint}</Hint>
   </Card>
 );

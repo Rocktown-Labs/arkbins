@@ -1,14 +1,12 @@
 // ============================================================================
-// LIQUID GLASS SET. Look owned by D-Neon (design); spec in
-// /Users/newrgm/OpenBot/Shared/arkbins/design. Every floating menu surface reads from
-// here, so Stage 2 restyling can change the look without touching screens.
+// LIQUID GLASS SET (v2 vibrant, design/v2-vibrant/vibrant-mobile-spec.md section 3).
 //
 // Rendering ladder for every surface:
-//   1. iOS 26+: real Liquid Glass (expo-glass-effect GlassView).
-//   2. Older iOS / Android: system blur (expo-blur BlurView) with a cream tint.
-//   3. "Reduce Transparency" turned on: solid cream fill with a hairline border.
-// The tab bar and stack headers are native (NativeTabs + native Stack), so iOS 26
-// draws their glass itself. Never stack one glass surface on another.
+//   1. iOS 26+: real Liquid Glass (expo-glass-effect GlassView, interactive on controls).
+//   2. Older iOS / Android: system blur (expo-blur BlurView, intensity 60) with a cream wash.
+//   3. "Reduce Transparency" on: solid rgba(255,247,232,.94) + 1px cream border + shadow.
+// Rules: text on glass is pine, coral never sits on glass except the CTA capsule itself,
+// and glass never stacks on glass. Tab bar and headers are native, so iOS draws theirs.
 // ============================================================================
 import { BlurView } from "expo-blur";
 import {
@@ -16,44 +14,33 @@ import {
   isGlassEffectAPIAvailable,
   isLiquidGlassAvailable,
 } from "expo-glass-effect";
-import * as Haptics from "expo-haptics";
 import { SymbolView } from "expo-symbols";
 import type { SymbolViewProps } from "expo-symbols";
-import { cn } from "heroui-native";
 import { useEffect, useState } from "react";
 import type { ReactNode } from "react";
 import {
   AccessibilityInfo,
   Platform,
-  Pressable,
   StyleSheet,
   Text,
   View,
 } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
+import Animated from "react-native-reanimated";
+import { SafeAreaView } from "react-native-safe-area-context";
 
-import { BRAND } from "@/components/ui";
+import { PressScale, useMotion } from "@/components/vibrant/motion";
 import { FONTS } from "@/lib/fonts";
+import { C, SHADOW } from "@/theme/tokens";
 
-// Colours come from components/ui BRAND (Ozark Dusk). Do not invent new ones here.
 export const GLASS = {
-  pine: BRAND.pine,
-  sage: BRAND.sage,
-  cream: BRAND.cream,
-  creamBg: BRAND.creamBg,
-  creamBorder: BRAND.creamBorder,
-  coral: BRAND.coral,
-  coralText: BRAND.coralText,
-  donation: BRAND.donation,
   fallbackFill: "rgba(255, 247, 232, 0.94)",
-  blurTint: "rgba(255, 240, 214, 0.35)",
-  radius: 20,
-  radiusRow: 14,
-  pressScale: 0.97,
+  wash: "rgba(255, 240, 214, 0.35)",
+  onPhoto: "rgba(255, 255, 255, 0.12)",
 } as const;
 
 // Both checks: some iOS 26 betas report glass but lack the API and would crash.
-const liquidGlass =
+export const liquidGlass =
   Platform.OS === "ios" &&
   isLiquidGlassAvailable() &&
   isGlassEffectAPIAvailable();
@@ -88,27 +75,34 @@ export const useReduceTransparency = () => {
 
 // ---------------------------------------------------------------------------
 // GlassSurface: the base for every floating glass shape.
+// `onPhoto` is the clear variant for controls that sit on a pine hero.
 // ---------------------------------------------------------------------------
 export const GlassSurface = ({
   children,
   style,
   interactive = false,
+  onPhoto = false,
 }: {
   children?: ReactNode;
   style?: StyleProp<ViewStyle>;
   interactive?: boolean;
+  onPhoto?: boolean;
 }) => {
   const reduce = useReduceTransparency();
   if (reduce) {
-    return <View style={[styles.solid, style]}>{children}</View>;
+    return (
+      <View style={[onPhoto ? styles.solidDark : styles.solid, style]}>
+        {children}
+      </View>
+    );
   }
   if (liquidGlass) {
     return (
       <GlassView
-        glassEffectStyle="regular"
-        tintColor={GLASS.blurTint}
+        glassEffectStyle={onPhoto ? "clear" : "regular"}
+        tintColor={onPhoto ? GLASS.onPhoto : GLASS.wash}
         isInteractive={interactive}
-        colorScheme="light"
+        colorScheme={onPhoto ? "dark" : "light"}
         style={style}
       >
         {children}
@@ -117,54 +111,108 @@ export const GlassSurface = ({
   }
   return (
     <BlurView
-      tint="systemMaterialLight"
-      intensity={80}
+      tint={onPhoto ? "dark" : "light"}
+      intensity={60}
       style={[styles.blur, style]}
     >
-      <View style={styles.blurWash} pointerEvents="none" />
+      {onPhoto ? null : <View style={styles.blurWash} pointerEvents="none" />}
       {children}
     </BlurView>
   );
 };
 
 // ---------------------------------------------------------------------------
-// Native stack headers. On iOS no headerStyle background, so the system draws the
-// iOS 26 glass header and the scroll-edge effect. Android gets a solid cream bar.
+// Native stack headers.
 // ---------------------------------------------------------------------------
 export const stackHeaderOptions = {
-  headerTintColor: GLASS.pine,
-  headerTitleStyle: { color: GLASS.pine, fontFamily: FONTS.bodyBold },
+  headerTintColor: C.pine,
+  headerTitleStyle: { color: C.pine, fontFamily: FONTS.bodyBold },
   headerShadowVisible: false,
   headerBackButtonDisplayMode: "minimal" as const,
   headerStyle:
-    Platform.OS === "android" ? { backgroundColor: GLASS.creamBg } : undefined,
+    Platform.OS === "android" ? { backgroundColor: C.creamBg } : undefined,
 };
 
-/** Root screen of a tab: big title that folds into the glass header on scroll. */
-export const largeTitleOptions = {
-  headerLargeTitle: true,
-  headerTransparent: Platform.OS === "ios",
-  headerLargeTitleShadowVisible: false,
-  headerLargeTitleStyle: { color: GLASS.pine, fontFamily: FONTS.display },
+/**
+ * Screens that open on a pine hero: the header floats transparent over the photo with
+ * cream glass controls, and the in-screen hero carries the title (no duplicate title).
+ */
+export const heroHeaderOptions = {
+  headerTransparent: true,
+  headerTintColor: C.cream,
+  headerTitleStyle: { color: C.cream, fontFamily: FONTS.bodyBold },
+  headerShadowVisible: false,
+  headerBackButtonDisplayMode: "minimal" as const,
+  title: "",
 };
 
 // ---------------------------------------------------------------------------
-// GlassBar: floats above content (booking step bar, crew action bar).
+// GlassBar: floating capsule above the native tab bar (or the home indicator).
+// The safe-area view inside a tab includes the tab bar inset, so the bar floats over it.
 // ---------------------------------------------------------------------------
 export const GlassBar = ({
   children,
-  className,
+  height = 68,
 }: {
-  children?: ReactNode;
-  className?: string;
+  children: ReactNode;
+  height?: number;
+}) => {
+  const motion = useMotion();
+  return (
+    <SafeAreaView
+      edges={["bottom"]}
+      pointerEvents="box-none"
+      style={styles.barDock}
+    >
+      <Animated.View
+        entering={motion.enter}
+        style={[styles.barShadow, { borderRadius: height / 2 }]}
+      >
+        <GlassSurface
+          interactive
+          style={[styles.bar, { minHeight: height, borderRadius: height / 2 }]}
+        >
+          {children}
+        </GlassSurface>
+      </Animated.View>
+    </SafeAreaView>
+  );
+};
+
+/** Two-line summary on the left of a glass bar: small label over a Mono figure. */
+export const BarSummary = ({
+  label,
+  value,
+  icon,
+}: {
+  label: string;
+  value: string;
+  icon?: SymbolViewProps["name"];
 }) => (
-  <GlassSurface style={styles.bar}>
-    <View className={cn("gap-2 px-4 pt-3 pb-6", className)}>{children}</View>
-  </GlassSurface>
+  <View
+    style={styles.summary}
+    accessible
+    accessibilityLabel={`${label}, ${value}`}
+  >
+    <View style={styles.summaryTop}>
+      {icon ? <SymbolView name={icon} size={11} tintColor={C.inkSoft} /> : null}
+      <Text numberOfLines={1} style={styles.summaryLabel}>
+        {label}
+      </Text>
+    </View>
+    <Text
+      numberOfLines={1}
+      adjustsFontSizeToFit
+      maxFontSizeMultiplier={1.3}
+      style={styles.summaryValue}
+    >
+      {value}
+    </Text>
+  </View>
 );
 
 // ---------------------------------------------------------------------------
-// GlassButton: round glass control with an SF Symbol (Material icon on Android).
+// GlassButton: round 44pt glass control with an SF Symbol.
 // ---------------------------------------------------------------------------
 export const GlassButton = ({
   icon,
@@ -172,30 +220,26 @@ export const GlassButton = ({
   onPress,
   size = 44,
   disabled = false,
+  onPhoto = true,
 }: {
   icon: SymbolViewProps["name"];
   label: string;
   onPress: () => void;
   size?: number;
   disabled?: boolean;
+  onPhoto?: boolean;
 }) => (
-  <Pressable
-    accessibilityRole="button"
+  <PressScale
     accessibilityLabel={label}
-    accessibilityState={{ disabled }}
     disabled={disabled}
+    feedback="select"
     hitSlop={8}
-    onPress={() => {
-      Haptics.selectionAsync().catch(() => null);
-      onPress();
-    }}
-    style={({ pressed }) => [
-      { opacity: disabled ? 0.4 : 1 },
-      { transform: [{ scale: pressed ? GLASS.pressScale : 1 }] },
-    ]}
+    onPress={onPress}
+    style={{ opacity: disabled ? 0.4 : 1 }}
   >
     <GlassSurface
       interactive
+      onPhoto={onPhoto}
       style={[
         styles.round,
         { width: size, height: size, borderRadius: size / 2 },
@@ -203,8 +247,9 @@ export const GlassButton = ({
     >
       <SymbolView
         name={icon}
-        size={Math.round(size * 0.45)}
-        tintColor={GLASS.pine}
+        size={Math.round(size * 0.42)}
+        weight="semibold"
+        tintColor={onPhoto ? C.cream : C.pine}
         fallback={
           <Text style={styles.fallbackGlyph}>
             {label.charAt(0).toUpperCase()}
@@ -212,118 +257,52 @@ export const GlassButton = ({
         }
       />
     </GlassSurface>
-  </Pressable>
-);
-
-// ---------------------------------------------------------------------------
-// GlassMenu: a list of actions on one glass sheet (account menu, bin actions).
-// ---------------------------------------------------------------------------
-export interface GlassMenuItem {
-  key: string;
-  label: string;
-  detail?: string;
-  icon?: ReactNode;
-  onPress: () => void;
-  destructive?: boolean;
-  disabled?: boolean;
-}
-
-export const GlassMenu = ({
-  items,
-  title,
-}: {
-  items: GlassMenuItem[];
-  title?: string;
-}) => (
-  <GlassSurface style={styles.menu}>
-    {title ? <Text style={styles.menuTitle}>{title}</Text> : null}
-    {items.map((item, index) => (
-      <Pressable
-        key={item.key}
-        accessibilityRole="button"
-        accessibilityLabel={item.label}
-        accessibilityState={{ disabled: item.disabled }}
-        disabled={item.disabled}
-        pressRetentionOffset={12}
-        onPress={() => {
-          Haptics.selectionAsync().catch(() => null);
-          item.onPress();
-        }}
-        style={({ pressed }) => [
-          styles.row,
-          index > 0 && styles.rowDivider,
-          item.disabled && styles.rowDisabled,
-          { transform: [{ scale: pressed ? GLASS.pressScale : 1 }] },
-        ]}
-      >
-        {item.icon}
-        <View style={styles.rowText}>
-          <Text
-            style={[
-              styles.rowLabel,
-              item.destructive && { color: GLASS.donation },
-            ]}
-          >
-            {item.label}
-          </Text>
-          {item.detail ? (
-            <Text style={styles.rowDetail}>{item.detail}</Text>
-          ) : null}
-        </View>
-      </Pressable>
-    ))}
-  </GlassSurface>
+  </PressScale>
 );
 
 const styles = StyleSheet.create({
   solid: {
     backgroundColor: GLASS.fallbackFill,
-    borderColor: GLASS.creamBorder,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: C.creamBorder,
+    borderWidth: 1,
+    boxShadow: SHADOW.sheet,
+  },
+  solidDark: {
+    backgroundColor: "rgba(11,46,39,0.82)",
+    borderColor: "rgba(255,240,214,0.3)",
+    borderWidth: 1,
   },
   blur: { overflow: "hidden" },
-  blurWash: {
-    ...StyleSheet.absoluteFill,
-    backgroundColor: GLASS.blurTint,
+  blurWash: { ...StyleSheet.absoluteFill, backgroundColor: GLASS.wash },
+  barDock: {
+    position: "absolute",
+    left: 0,
+    right: 0,
+    bottom: 0,
+    paddingHorizontal: 18,
+    paddingBottom: 10,
   },
+  barShadow: { boxShadow: SHADOW.bar, borderCurve: "continuous" },
   bar: {
-    borderRadius: GLASS.radius,
     borderCurve: "continuous",
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    paddingLeft: 20,
+    paddingRight: 8,
+    paddingVertical: 8,
+    overflow: "hidden",
+  },
+  summary: { flex: 1, gap: 1 },
+  summaryTop: { flexDirection: "row", alignItems: "center", gap: 5 },
+  summaryLabel: { fontFamily: FONTS.bodyBold, fontSize: 12, color: C.inkSoft },
+  summaryValue: {
+    fontFamily: FONTS.monoHeavy,
+    fontSize: 22,
+    letterSpacing: -1.2,
+    color: C.pine,
+    fontVariant: ["tabular-nums"],
   },
   round: { alignItems: "center", justifyContent: "center" },
-  fallbackGlyph: { color: GLASS.pine, fontSize: 18 },
-  menu: {
-    borderRadius: GLASS.radius,
-    borderCurve: "continuous",
-    paddingVertical: 8,
-    minWidth: 260,
-  },
-  menuTitle: {
-    color: GLASS.sage,
-    fontFamily: FONTS.bodySemiBold,
-    fontSize: 12,
-    letterSpacing: 0.4,
-    paddingBottom: 6,
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    textTransform: "uppercase",
-  },
-  row: {
-    alignItems: "center",
-    borderCurve: "continuous",
-    borderRadius: GLASS.radiusRow,
-    flexDirection: "row",
-    gap: 12,
-    minHeight: 48,
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  rowDivider: {
-    borderTopColor: GLASS.creamBorder,
-    borderTopWidth: StyleSheet.hairlineWidth,
-  },
-  rowDisabled: { opacity: 0.4 },
-  rowText: { flex: 1, gap: 2 },
-  rowLabel: { color: GLASS.pine, fontFamily: FONTS.bodyMedium, fontSize: 17 },
-  rowDetail: { color: GLASS.sage, fontFamily: FONTS.body, fontSize: 13 },
+  fallbackGlyph: { color: C.cream, fontSize: 18 },
 });

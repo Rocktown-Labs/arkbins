@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
-import { stackHeaderOptions } from "@/components/nav/glass";
+import { heroHeaderOptions, stackHeaderOptions } from "@/components/nav/glass";
 import { AppThemeProvider } from "@/contexts/app-theme-context";
 import { FONT_FILES, FONT_LOAD_TIMEOUT_MS } from "@/lib/fonts";
 
@@ -64,7 +64,7 @@ export default function Layout() {
         <AppThemeProvider>
           <HeroUINativeProvider>
             {/* oxlint-disable-next-line react/style-prop-object -- expo-status-bar takes a string style. */}
-            <StatusBar style="dark" />
+            <StatusBar style="light" />
             <Stack screenOptions={stackHeaderOptions}>
               <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
               <Stack.Screen
@@ -73,21 +73,22 @@ export default function Layout() {
                   title: "Payment",
                   presentation: "formSheet",
                   sheetGrabberVisible: true,
-                  sheetAllowedDetents: [0.7, 1],
+                  sheetAllowedDetents: [0.55, 1],
+                  sheetCornerRadius: 44,
                   contentStyle: { backgroundColor: "transparent" },
                 }}
               />
               <Stack.Screen
                 name="crew/load/[id]"
-                options={{ title: "Pick & Load" }}
+                options={{ ...heroHeaderOptions, title: "Pick & Load" }}
               />
               <Stack.Screen
                 name="crew/drop/[id]"
-                options={{ title: "Drop-off" }}
+                options={{ ...heroHeaderOptions, title: "Drop-off" }}
               />
               <Stack.Screen
                 name="crew/bin/[code]"
-                options={{ title: "Bin record" }}
+                options={{ ...heroHeaderOptions, title: "Bin record" }}
               />
               <Stack.Screen
                 name="auth/callback"

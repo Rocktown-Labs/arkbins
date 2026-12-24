@@ -1,34 +1,50 @@
 // Drop-off: on the way, arrived, scan two totes at the door, proof photo (required for a
 // contactless drop), then complete. Same steps as the website's Drop-off screen.
+// v2 look (spec 8.7): single-row step header, glass status card on the hero, a 16:10 photo
+// tile and a pine celebration once the drop-off is recorded.
 import type { Dispatch } from "@arkbins/api-client";
+import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useState } from "react";
-import { Image, Linking, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 
+import { GlassBar, GlassSurface } from "@/components/nav/glass";
 import { Scanner } from "@/components/scanner";
 import {
-  Body,
   Button,
   Card,
   Chip,
   ErrorText,
   Field,
-  Heading,
-  Hint,
   Loading,
   Notice,
-  Progress,
+  ProgressLine,
   Row,
-  Screen,
-  Title,
 } from "@/components/ui";
+import {
+  CreamSheet,
+  HeroHeader,
+  PushedFallback,
+  PHOTOS,
+  VibrantScroll,
+} from "@/components/vibrant/hero";
+import {
+  EmptyState,
+  Icon,
+  Pill,
+  SectionHead,
+  StepHeader,
+} from "@/components/vibrant/kit";
+import { PressScale, haptic } from "@/components/vibrant/motion";
 import { api } from "@/lib/api";
 import { checkDropScan, dropState, stamp } from "@/lib/crew";
 import { useFieldOrder } from "@/lib/field-order";
+import { FONTS } from "@/lib/fonts";
 import { failure, send, settle } from "@/lib/http";
 import { mapsHref, shortRef, windowText } from "@/lib/shared";
+import { C, RADIUS, TYPE } from "@/theme/tokens";
 
 // Same rule as the web (bin-photos.tsx): phone photos run well past the server's 5 MB cap,
 // so send a JPEG no wider or taller than 1600px.
@@ -48,10 +64,34 @@ const photoLabel = (photoDone: boolean, contactless: boolean) => {
   if (photoDone) {
     return "Retake photo";
   }
-  return contactless
-    ? "Take photo of drop spot (required)"
-    : "Take photo (optional)";
+  return contactless ? "Take photo (required)" : "Take photo (optional)";
 };
+
+const STEPS = [
+  { key: "way", label: "On way" },
+  { key: "arrived", label: "Arrived" },
+  { key: "scan", label: "Scan" },
+  { key: "photo", label: "Photo" },
+  { key: "done", label: "Done" },
+] as const;
+
+const BigCheck = () => (
+  <View
+    style={{
+      width: 76,
+      height: 76,
+      borderRadius: 38,
+      alignItems: "center",
+      justifyContent: "center",
+      backgroundColor: C.coral,
+      boxShadow:
+        "0 0 0 8px rgba(255,152,104,0.22), 0 14px 26px -8px rgba(0,0,0,0.45)",
+      marginBottom: 6,
+    }}
+  >
+    <Icon name="checkmark" size={36} color={C.pineDeep} weight="heavy" />
+  </View>
+);
 
 // oxlint-disable-next-line complexity -- one phone screen walks arrive, scan, photo and finish (same as the web field screen).
 const DropOffScreen = () => {
@@ -69,19 +109,25 @@ const DropOffScreen = () => {
 
   if (field.state === "missing") {
     return (
-      <Screen>
-        <Heading>Order not found</Heading>
-      </Screen>
+      <PushedFallback>
+        <EmptyState
+          icon={<Icon name="questionmark.folder" size={30} color={C.coral} />}
+          title="Order not found"
+          body="It may have been cancelled. Head back to the board."
+        />
+      </PushedFallback>
     );
   }
   if (!field.data) {
     return field.error ? (
-      <Screen>
+      <PushedFallback>
         <ErrorText>{field.error}</ErrorText>
         <Button label="Try again" onPress={() => field.reload()} />
-      </Screen>
+      </PushedFallback>
     ) : (
-      <Loading label="Loading the order…" />
+      <PushedFallback>
+        <Loading label="Loading the order…" />
+      </PushedFallback>
     );
   }
   const { order, bins, dispatch } = field.data;
@@ -89,57 +135,101 @@ const DropOffScreen = () => {
 
   if (order.status !== "booked" || dispatch.droppedAt) {
     return (
-      <Screen>
-        <Title>Drop-off recorded</Title>
-        <Card>
-          <Row label="Order" value={shortRef(order.id)} />
-          <Row
-            label="Dropped off"
-            value={stamp(dispatch.droppedAt) || order.status.replace("_", " ")}
-          />
-          <Row
-            label="Handoff"
-            value={
-              dispatch.handoff === "contactless"
-                ? "Contactless"
-                : "Handed to customer"
-            }
-          />
-          <Row
-            label="Totes verified"
-            value={dispatch.verifiedCodes.join(", ") || "None"}
-          />
-          {dispatch.proofNote ? (
-            <Row label="Note" value={dispatch.proofNote} />
-          ) : null}
-          {dispatch.hasProofPhoto ? <Hint>Proof photo saved.</Hint> : null}
-        </Card>
-      </Screen>
+      <View style={{ flex: 1, backgroundColor: C.creamBg }}>
+        <VibrantScroll clearance="pushedWithBar">
+          <HeroHeader
+            minHeight={340}
+            top={<BigCheck />}
+            eyebrow={shortRef(order.id)}
+            title="Dropped"
+            highlight="off."
+          >
+            <Text
+              style={{
+                fontFamily: FONTS.bodyMedium,
+                fontSize: 14,
+                color: "rgba(255,240,214,0.8)",
+              }}
+            >
+              {stamp(dispatch.droppedAt) || order.status.replace("_", " ")}
+            </Text>
+          </HeroHeader>
+          <CreamSheet>
+            <Card>
+              <Row label="Order" value={shortRef(order.id)} mono />
+              <Row
+                label="Handoff"
+                value={
+                  dispatch.handoff === "contactless"
+                    ? "Contactless"
+                    : "Handed to customer"
+                }
+              />
+              <Row
+                label="Totes verified"
+                value={dispatch.verifiedCodes.join(", ") || "None"}
+                mono
+              />
+              {dispatch.proofNote ? (
+                <Row label="Note" value={dispatch.proofNote} />
+              ) : null}
+              {dispatch.hasProofPhoto ? (
+                <Pill
+                  label="Proof photo saved"
+                  tone="sage"
+                  leading={<Icon name="camera.fill" size={11} color={C.sage} />}
+                />
+              ) : null}
+            </Card>
+          </CreamSheet>
+        </VibrantScroll>
+        <GlassBar>
+          <View style={{ flex: 1 }}>
+            <Button
+              label="Back to the board"
+              tone="pine"
+              onPress={() => router.back()}
+            />
+          </View>
+        </GlassBar>
+      </View>
     );
   }
   if (!dispatch.loadedAt) {
     return (
-      <Screen>
-        <Title>Load the truck first</Title>
-        <Body>
-          Drop-off opens once every tote for {shortRef(order.id)} is scanned
-          onto the truck.
-        </Body>
-        <Button
-          label="Go to Pick & Load"
-          onPress={() =>
-            router.replace({
-              pathname: "/crew/load/[id]",
-              params: { id: order.id },
-            })
+      <PushedFallback>
+        <EmptyState
+          icon={<Icon name="shippingbox.fill" size={30} color={C.coral} />}
+          title="Load the truck first"
+          body={`Drop-off opens once every tote for ${shortRef(order.id)} is scanned onto the truck.`}
+          action={
+            <Button
+              label="Go to Pick & Load"
+              onPress={() =>
+                router.replace({
+                  pathname: "/crew/load/[id]",
+                  params: { id: order.id },
+                })
+              }
+            />
           }
         />
-      </Screen>
+      </PushedFallback>
     );
   }
 
   const live = new Set(bins.map((b) => b.code));
   const state = dropState(dispatch, live.size, verified.length, contactless);
+  let current = 4;
+  if (!dispatch.enRouteAt) {
+    current = 0;
+  } else if (!dispatch.arrivedAt) {
+    current = 1;
+  } else if (!state.scanDone) {
+    current = 2;
+  } else if (!state.canComplete) {
+    current = 3;
+  }
 
   const step = async (next: "en_route" | "arrived") => {
     setBusy(true);
@@ -149,6 +239,7 @@ const DropOffScreen = () => {
     );
     setBusy(false);
     if (!result.ok) {
+      haptic.error();
       field.setError(failure(result, "Couldn't save that step"));
       return;
     }
@@ -157,10 +248,13 @@ const DropOffScreen = () => {
   const check = (raw: string) => {
     const next = checkDropScan(raw, live, verified);
     setScanError(next.error);
-    if (!next.error) {
-      setDraft("");
-      setVerified(next.verified);
+    if (next.error) {
+      haptic.error();
+      return;
     }
+    haptic.success();
+    setDraft("");
+    setVerified(next.verified);
   };
   const takePhoto = async (source: "camera" | "library") => {
     const options: ImagePicker.ImagePickerOptions = {
@@ -209,6 +303,7 @@ const DropOffScreen = () => {
     })();
     setBusy(false);
     if (!(uploaded?.ok && uploaded.body?.dispatch)) {
+      haptic.error();
       field.setError(
         uploaded
           ? failure(uploaded, "Couldn't upload the photo")
@@ -216,6 +311,7 @@ const DropOffScreen = () => {
       );
       return;
     }
+    haptic.success();
     field.setError("");
     setPreview(asset.uri);
     field.patch({ dispatch: uploaded.body.dispatch });
@@ -235,157 +331,334 @@ const DropOffScreen = () => {
     );
     setBusy(false);
     if (!result.ok) {
+      haptic.error();
       field.setError(failure(result, "Couldn't complete the drop-off"));
       return;
     }
+    haptic.success();
     field.reload();
   };
 
-  return (
-    <Screen>
-      <Title>{shortRef(order.id)}</Title>
-      <Body>{order.deliveryAddress}</Body>
-      <Hint>
-        {windowText(order.deliveryWindow)} · {order.contactPhone}
-      </Hint>
-      {order.payment === "test" ? <Notice>TEST ORDER.</Notice> : null}
-      <Button
-        label="Open in Maps"
-        tone="secondary"
-        onPress={() => {
-          void Linking.openURL(mapsHref(order.deliveryAddress));
-        }}
-      />
+  const statusLine = (() => {
+    if (dispatch.arrivedAt) {
+      return `Arrived ${stamp(dispatch.arrivedAt)}`;
+    }
+    if (dispatch.enRouteAt) {
+      return `On the way since ${stamp(dispatch.enRouteAt)}`;
+    }
+    return "Not started";
+  })();
 
-      <Card>
-        <Heading>1. On the way</Heading>
-        {dispatch.enRouteAt ? (
-          <Hint>Left {stamp(dispatch.enRouteAt)}</Hint>
-        ) : (
-          <Button
-            label="On the way"
-            testID="en-route"
-            busy={busy}
-            onPress={() => {
-              void step("en_route");
+  return (
+    <View style={{ flex: 1, backgroundColor: C.creamBg }}>
+      <VibrantScroll clearance="pushedWithBar">
+        <HeroHeader
+          photo={PHOTOS.crates}
+          minHeight={330}
+          eyebrow={`${shortRef(order.id)} · ${windowText(order.deliveryWindow)}`}
+          title="Drop at"
+          highlight={`${order.city}.`}
+        >
+          <GlassSurface
+            onPhoto
+            style={{
+              marginTop: 8,
+              borderRadius: RADIUS.card,
+              borderCurve: "continuous",
+              padding: 14,
+              gap: 10,
+              overflow: "hidden",
             }}
-          />
-        )}
-      </Card>
-      <Card>
-        <Heading>2. Arrived</Heading>
-        {dispatch.arrivedAt ? (
-          <Hint>Arrived {stamp(dispatch.arrivedAt)}</Hint>
-        ) : (
-          <Button
-            label="Arrived"
-            testID="arrived"
-            busy={busy}
-            disabled={!dispatch.enRouteAt}
-            onPress={() => {
-              void step("arrived");
-            }}
-          />
-        )}
-      </Card>
-      <Card>
-        <Heading>3. Scan at the door</Heading>
-        <Progress
-          label="Totes checked"
-          done={Math.min(verified.length, state.required)}
-          total={state.required}
-          hint="Scan any totes from the stack."
-        />
-        {dispatch.arrivedAt ? (
-          <>
-            {scanning ? (
-              <Scanner onScan={check} onClose={() => setScanning(false)} />
-            ) : (
-              <Button
-                label="Scan with camera"
-                tone="secondary"
-                onPress={() => setScanning(true)}
+          >
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 8 }}
+            >
+              <View
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: 4,
+                  backgroundColor: dispatch.arrivedAt ? C.coral : C.cream,
+                }}
               />
+              <Text style={[TYPE.eyebrow, { color: C.cream, flex: 1 }]}>
+                {statusLine}
+              </Text>
+            </View>
+            <Text
+              style={{
+                fontFamily: FONTS.bodyBold,
+                fontSize: 15,
+                color: C.cream,
+              }}
+            >
+              {order.deliveryAddress}
+            </Text>
+            <View
+              style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+            >
+              <Text
+                style={[
+                  TYPE.mono,
+                  { flex: 1, fontSize: 13, color: "rgba(255,240,214,0.85)" },
+                ]}
+              >
+                {order.contactPhone}
+              </Text>
+              <PressScale
+                accessibilityRole="link"
+                accessibilityLabel="Open in Maps"
+                feedback="light"
+                onPress={() => {
+                  void Linking.openURL(mapsHref(order.deliveryAddress));
+                }}
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  height: 34,
+                  paddingHorizontal: 12,
+                  borderRadius: 17,
+                  backgroundColor: C.coral,
+                }}
+              >
+                <Icon name="map.fill" size={13} color={C.pineDeep} />
+                <Text
+                  style={{
+                    fontFamily: FONTS.bodyHeavy,
+                    fontSize: 12.5,
+                    color: C.pineDeep,
+                  }}
+                >
+                  Maps
+                </Text>
+              </PressScale>
+            </View>
+          </GlassSurface>
+        </HeroHeader>
+        <CreamSheet>
+          <StepHeader steps={STEPS} current={current} />
+          {order.payment === "test" ? (
+            <Notice tone="coral">TEST ORDER.</Notice>
+          ) : null}
+
+          <SectionHead
+            title="Door scan"
+            aside={`${Math.min(verified.length, state.required)} / ${state.required}`}
+          />
+          <Card>
+            <ProgressLine
+              done={Math.min(verified.length, state.required)}
+              total={state.required}
+              track={C.creamBorder}
+            />
+            <Text style={[TYPE.body, { color: C.inkSoft }]}>
+              Scan any totes from the stack.
+            </Text>
+            {dispatch.arrivedAt ? (
+              <>
+                {scanning ? (
+                  <Scanner onScan={check} onClose={() => setScanning(false)} />
+                ) : (
+                  <Button
+                    label="Scan with camera"
+                    tone="secondary"
+                    compact
+                    icon={
+                      <Icon name="qrcode.viewfinder" size={14} color={C.pine} />
+                    }
+                    onPress={() => setScanning(true)}
+                  />
+                )}
+                <Field
+                  label="Or type a code"
+                  value={draft}
+                  autoCapitalize="characters"
+                  placeholder="BIN-042"
+                  error={scanError}
+                  onChangeText={setDraft}
+                  onSubmitEditing={() => check(draft)}
+                  style={[TYPE.mono, { fontSize: 16 }]}
+                />
+                <Button
+                  label="Check code"
+                  tone="soft"
+                  compact
+                  disabled={!draft.trim()}
+                  onPress={() => check(draft)}
+                />
+                {verified.length > 0 ? (
+                  <View
+                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+                  >
+                    {verified.map((c) => (
+                      <Pill
+                        key={c}
+                        label={c}
+                        tone="sage"
+                        mono
+                        leading={
+                          <Icon
+                            name="checkmark"
+                            size={10}
+                            color={C.sage}
+                            weight="bold"
+                          />
+                        }
+                      />
+                    ))}
+                  </View>
+                ) : null}
+              </>
+            ) : (
+              <Pill label="Unlocks when you arrive" tone="neutral" />
             )}
+          </Card>
+
+          <SectionHead title="Proof" />
+          <Card>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <Chip
+                label="Contactless"
+                selected={contactless}
+                onPress={() => setContactless(true)}
+              />
+              <Chip
+                label="Handed to customer"
+                selected={!contactless}
+                onPress={() => setContactless(false)}
+              />
+            </View>
+            <PressScale
+              accessibilityRole="button"
+              accessibilityLabel={photoLabel(state.photoDone, contactless)}
+              disabled={busy || !dispatch.arrivedAt}
+              feedback="light"
+              onPress={() => {
+                void takePhoto("camera");
+              }}
+              style={{
+                aspectRatio: 16 / 10,
+                borderRadius: RADIUS.card,
+                borderCurve: "continuous",
+                borderWidth: preview ? 0 : 1.5,
+                borderStyle: "dashed",
+                borderColor: state.photoDone ? C.sage : C.creamBorder,
+                backgroundColor: state.photoDone ? C.sageBg : C.creamBg,
+                alignItems: "center",
+                justifyContent: "center",
+                gap: 8,
+                overflow: "hidden",
+                opacity: dispatch.arrivedAt ? 1 : 0.55,
+              }}
+            >
+              {preview ? (
+                <Image
+                  source={{ uri: preview }}
+                  contentFit="cover"
+                  style={{ position: "absolute", inset: 0 }}
+                  accessibilityLabel="Drop-off spot"
+                />
+              ) : (
+                <>
+                  <Icon
+                    name={
+                      state.photoDone ? "checkmark.circle.fill" : "camera.fill"
+                    }
+                    size={30}
+                    color={state.photoDone ? C.sage : C.coralText}
+                  />
+                  <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
+                    {state.photoDone
+                      ? "Proof photo saved"
+                      : photoLabel(false, contactless)}
+                  </Text>
+                </>
+              )}
+            </PressScale>
+            <View style={{ flexDirection: "row", gap: 8 }}>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label={state.photoDone ? "Retake" : "Camera"}
+                  tone="secondary"
+                  compact
+                  busy={busy}
+                  disabled={!dispatch.arrivedAt}
+                  onPress={() => {
+                    void takePhoto("camera");
+                  }}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Button
+                  label="From photos"
+                  tone="secondary"
+                  compact
+                  disabled={busy || !dispatch.arrivedAt}
+                  onPress={() => {
+                    void takePhoto("library");
+                  }}
+                />
+              </View>
+            </View>
             <Field
-              label="Or type a code"
-              value={draft}
-              autoCapitalize="characters"
-              error={scanError}
-              onChangeText={setDraft}
-              onSubmitEditing={() => check(draft)}
+              label="Note (optional)"
+              value={note}
+              placeholder="Porch, gate, left by side door"
+              maxLength={500}
+              multiline
+              onChangeText={setNote}
             />
+          </Card>
+          <ErrorText>{field.error}</ErrorText>
+          {state.canComplete ? null : (
+            <Text style={[TYPE.label, { textAlign: "center" }]}>
+              {state.hint}
+            </Text>
+          )}
+        </CreamSheet>
+      </VibrantScroll>
+      <GlassBar>
+        <View style={{ flex: 1 }}>
+          {current === 0 ? (
             <Button
-              label="Check code"
-              disabled={!draft.trim()}
-              onPress={() => check(draft)}
+              label="On the way"
+              testID="en-route"
+              busy={busy}
+              icon={<Icon name="truck.box.fill" size={15} color={C.white} />}
+              onPress={() => {
+                void step("en_route");
+              }}
             />
-            {verified.length > 0 ? (
-              <Hint>Checked: {verified.join(", ")}</Hint>
-            ) : null}
-          </>
-        ) : null}
-      </Card>
-      <Card>
-        <Heading>4. Proof</Heading>
-        <View className="flex-row gap-2">
-          <Chip
-            label="Contactless"
-            selected={contactless}
-            onPress={() => setContactless(true)}
-          />
-          <Chip
-            label="Handed to customer"
-            selected={!contactless}
-            onPress={() => setContactless(false)}
-          />
+          ) : null}
+          {current === 1 ? (
+            <Button
+              label="Arrived"
+              testID="arrived"
+              busy={busy}
+              icon={
+                <Icon name="mappin.and.ellipse" size={15} color={C.white} />
+              }
+              onPress={() => {
+                void step("arrived");
+              }}
+            />
+          ) : null}
+          {current >= 2 ? (
+            <Button
+              label="Complete drop-off"
+              testID="complete-drop"
+              tone={state.canComplete ? "primary" : "pine"}
+              busy={busy}
+              disabled={!state.canComplete}
+              onPress={() => {
+                void complete();
+              }}
+            />
+          ) : null}
         </View>
-        <Button
-          label={photoLabel(state.photoDone, contactless)}
-          tone="secondary"
-          busy={busy}
-          disabled={!dispatch.arrivedAt}
-          onPress={() => {
-            void takePhoto("camera");
-          }}
-        />
-        <Button
-          label="Choose from photos"
-          tone="secondary"
-          disabled={busy || !dispatch.arrivedAt}
-          onPress={() => {
-            void takePhoto("library");
-          }}
-        />
-        {preview ? (
-          <Image
-            source={{ uri: preview }}
-            className="h-48 w-full rounded-xl"
-            accessibilityLabel="Drop-off spot"
-          />
-        ) : null}
-        {!preview && state.photoDone ? <Hint>Proof photo saved.</Hint> : null}
-        <Field
-          label="Note (optional)"
-          value={note}
-          placeholder="Porch, gate, left by side door"
-          maxLength={500}
-          multiline
-          onChangeText={setNote}
-        />
-      </Card>
-      <ErrorText>{field.error}</ErrorText>
-      {state.canComplete ? null : <Hint>{state.hint}</Hint>}
-      <Button
-        label="Complete drop-off"
-        testID="complete-drop"
-        busy={busy}
-        disabled={!state.canComplete}
-        onPress={() => {
-          void complete();
-        }}
-      />
-    </Screen>
+      </GlassBar>
+    </View>
   );
 };
 

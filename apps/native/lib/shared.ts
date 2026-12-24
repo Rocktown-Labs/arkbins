@@ -50,3 +50,4 @@ export {
   shortRef,
   windowText,
 } from "../../web/src/lib/order-display";
+export { stickerUrl } from "../../web/src/lib/stickers";
