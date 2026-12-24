@@ -9,6 +9,7 @@ import {
   test,
 } from "bun:test";
 
+import { today } from "../src/order-policy";
 import type { Order } from "../src/orders";
 import { admin, customer, future, startWorker } from "./harness";
 

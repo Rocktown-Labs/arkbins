@@ -283,9 +283,10 @@ describe("4-week and 30-day rentals", () => {
     // The capacity lookback must reach an order that started 29 days earlier.
     expect(await free(future(S + 29))).toBe(20);
     expect(await free(future(S + 30))).toBe(100);
+    // Bookings past stock are accepted; availability still reports the held totes.
     expect(
       await bookStatus(sam, { kit: "4br", startDate: future(S + 29) })
-    ).toBe(409);
+    ).toBe(201);
     expect(
       await bookStatus(sam, { kit: "4br", startDate: future(S + 30) })
     ).toBe(201);

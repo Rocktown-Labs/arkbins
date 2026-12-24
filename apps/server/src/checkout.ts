@@ -103,9 +103,6 @@ const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 const expiresAtFromNow = () =>
   new Date(Date.now() + PENDING_TTL_MINUTES * 60_000).toISOString();
 
-const chargeCents = (quoted: ReturnType<typeof quote>) =>
-  quoted.totalCents ?? quoted.subtotalCents;
-
 // Once a Stripe session exists, only a confirmed terminal event can release its hold.
 const expireStalePendingOrders = (db: D1Database) =>
   db
