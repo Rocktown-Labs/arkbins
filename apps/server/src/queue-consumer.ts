@@ -3,6 +3,7 @@ import type { D1Database, MessageBatch } from "@cloudflare/workers-types";
 import { createAuth } from "./auth";
 import type { AuthBindings } from "./auth";
 import { readPendingOrder } from "./checkout";
+import type { PendingOrder } from "./checkout";
 import { sendEmail, sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { kits } from "./order-policy";
@@ -58,30 +59,34 @@ const confirmationName = (
   >
 ) => (event.type === "order.confirmed" ? event.customerName : undefined);
 
-const sendConfirmation = async (
-  env: QueueConsumerEnv,
+interface RentalRow {
+  email: string;
+  kit: keyof typeof kits;
+  startDate: string;
+  endDate: string;
+  deliveryAddress: string;
+}
+
+const rentalFor = (db: D1Database, orderId: string) =>
+  db
+    .prepare(
+      `SELECT email,kit,start_date AS startDate,end_date AS endDate,delivery_address AS deliveryAddress
+ FROM rental_orders WHERE id=?1`
+    )
+    .bind(orderId)
+    .first<RentalRow>();
+
+const confirmationFrom = (
+  rental: RentalRow | null,
+  pending: PendingOrder | null,
   event: Extract<
     OrderQueueEvent,
     { type: "order.confirmed" | "order.extended" }
   >
 ) => {
-  const pendingId = event.pendingOrderId;
-  const pending = pendingId ? await readPendingOrder(env.DB, pendingId) : null;
-  const rental = await env.DB.prepare(
-    `SELECT email,kit,start_date AS startDate,end_date AS endDate,delivery_address AS deliveryAddress
- FROM rental_orders WHERE id=?1`
-  )
-    .bind(event.orderId)
-    .first<{
-      email: string;
-      kit: keyof typeof kits;
-      startDate: string;
-      endDate: string;
-      deliveryAddress: string;
-    }>();
   const email = rental?.email ?? event.email;
   const kit = rental?.kit ?? pending?.kit ?? "2br";
-  await sendOrderConfirmationEmail(env, {
+  return {
     email,
     customerName: customerName(email, confirmationName(event)),
     orderId: event.orderId,
@@ -89,7 +94,27 @@ const sendConfirmation = async (
     startDate: rental?.startDate ?? pending?.startDate ?? "",
     endDate: rental?.endDate ?? pending?.endDate ?? "",
     deliveryAddress: rental?.deliveryAddress ?? pending?.deliveryAddress ?? "",
-  });
+  };
+};
+
+const sendConfirmation = async (
+  env: QueueConsumerEnv,
+  event: Extract<
+    OrderQueueEvent,
+    { type: "order.confirmed" | "order.extended" }
+  >
+) => {
+  const pending = event.pendingOrderId
+    ? await readPendingOrder(env.DB, event.pendingOrderId)
+    : null;
+  if (pending?.simulated) {
+    return;
+  }
+  const rental = await rentalFor(env.DB, event.orderId);
+  await sendOrderConfirmationEmail(
+    env,
+    confirmationFrom(rental, pending, event)
+  );
 };
 
 const sendRefundReceipt = (env: QueueConsumerEnv, event: OrderQueueEvent) =>
@@ -110,8 +135,14 @@ export const processOrderQueueEvent = async (
     return;
   }
   if (event.type === "order.confirmed") {
-    await sendMagicLink(env, event.email);
-    await sendConfirmation(env, event);
+    // Match the direct webhook path: sandbox (simulated) orders email nobody.
+    const pending = event.pendingOrderId
+      ? await readPendingOrder(env.DB, event.pendingOrderId)
+      : null;
+    if (!pending?.simulated) {
+      await sendMagicLink(env, event.email);
+      await sendConfirmation(env, event);
+    }
   } else if (event.type === "order.extended") {
     await sendConfirmation(env, event);
   } else {
