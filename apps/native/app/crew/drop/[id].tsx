@@ -185,8 +185,10 @@ const DropOffScreen = () => {
     setBusy(true);
     const uploaded = await (async () => {
       try {
-        const small = await shrinkPhoto(asset);
-        const file = await fetch(small.uri);
+        // Like the web, fall back to the original file if resizing fails; the server still
+        // checks the type and size.
+        const small = await shrinkPhoto(asset).catch(() => null);
+        const file = await fetch(small?.uri ?? asset.uri);
         const blob = await file.blob();
         const reply = await send<{
           dispatch?: Dispatch;
@@ -194,7 +196,11 @@ const DropOffScreen = () => {
         } | null>(api.admin.orders[":id"].dropoff.photo.$url(param), {
           method: "POST",
           body: blob,
-          headers: { "Content-Type": "image/jpeg" },
+          headers: {
+            "Content-Type": small
+              ? "image/jpeg"
+              : (asset.mimeType ?? "image/jpeg"),
+          },
         });
         return reply;
       } catch {

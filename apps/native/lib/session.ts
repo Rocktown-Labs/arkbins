@@ -84,10 +84,11 @@ export const useServerInfo = () => {
     let active = true;
     let timer: ReturnType<typeof setTimeout> | undefined;
     void settle(client.index.$get()).then((reply) => {
-      if (active && !(reply.ok && reply.body) && tries < RETRIES) {
+      // A 200 without a JSON body (for example an HTML error page) counts as a failed try.
+      const loaded = reply.ok && reply.body;
+      if (active && !loaded && tries < RETRIES) {
         timer = setTimeout(() => setTries((n) => n + 1), retryDelay(tries));
-      }
-      if (active && reply.ok && reply.body) {
+      } else if (active && reply.ok && reply.body) {
         setInfo({
           google: reply.body.google,
           testAccountSignIn: reply.body.testAccountSignIn === true,
