@@ -133,7 +133,26 @@ const DropOffScreen = () => {
   const { order, bins, dispatch } = field.data;
   const param = { param: { id: order.id } };
 
-  if (order.status !== "booked" || dispatch.droppedAt) {
+  // A cancelled or picked-up order was never dropped off: no celebration.
+  if (order.status !== "booked" && !dispatch.droppedAt) {
+    return (
+      <PushedFallback>
+        <EmptyState
+          icon={<Icon name="archivebox.fill" size={30} color={C.coral} />}
+          title="Order closed"
+          body={`${shortRef(order.id)} is ${order.status.replace("_", " ")}. There is nothing to drop off.`}
+          action={
+            <Button
+              label="Back to the board"
+              tone="pine"
+              onPress={() => router.back()}
+            />
+          }
+        />
+      </PushedFallback>
+    );
+  }
+  if (dispatch.droppedAt) {
     return (
       <View style={{ flex: 1, backgroundColor: C.creamBg }}>
         <VibrantScroll clearance="pushedWithBar">

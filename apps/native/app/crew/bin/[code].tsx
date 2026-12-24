@@ -3,6 +3,7 @@
 // v2 look (mockup 04): donation-bin hero with the tilted QR decal, an oversized Mono code,
 // status segments, a note card and a floating "Open order" bar.
 import type { FleetEvent, FleetStatus, FleetUnit } from "@arkbins/api-client";
+import { canonicalBinCode } from "@arkbins/api-client";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 import { Text, View } from "react-native";
@@ -87,10 +88,18 @@ const BinHero = ({ code, donation }: { code: string; donation: boolean }) => (
 // oxlint-disable-next-line complexity -- one record: hero, status, note, history and the bar.
 const BinScreen = () => {
   const router = useRouter();
-  const { code } = useLocalSearchParams<{ code: string }>();
+  const { code: raw } = useLocalSearchParams<{ code: string }>();
+  // Deep links and scanned URLs can carry a non-canonical code (bin42), so
+  // the screen, the GET and the register POST all use the canonical form.
+  const code = canonicalBinCode(raw) ?? raw;
   const [record, setRecord] = useState<UnitRecord>();
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  const [failed, setFailed] = useState(false);
+  const say = (text: string, ok: boolean) => {
+    setMessage(text);
+    setFailed(!ok);
+  };
   const [busy, setBusy] = useState(false);
   const [noteDraft, setNoteDraft] = useState("");
 
@@ -124,11 +133,11 @@ const BinScreen = () => {
     setBusy(false);
     if (!reply.ok) {
       haptic.error();
-      setMessage(failure(reply, "Couldn't save that change"));
+      say(failure(reply, "Couldn't save that change"), false);
       return false;
     }
     haptic.success();
-    setMessage(done);
+    say(done, true);
     await load();
     return true;
   };
@@ -141,11 +150,11 @@ const BinScreen = () => {
     setBusy(false);
     if (!reply.ok) {
       haptic.error();
-      setMessage(failure(reply, "Couldn't register this tote"));
+      say(failure(reply, "Couldn't register this tote"), false);
       return;
     }
     haptic.success();
-    setMessage(`${code} registered.`);
+    say(`${code} registered.`, true);
     await load();
   };
 
@@ -171,7 +180,7 @@ const BinScreen = () => {
     unit,
     live ? { ...live, loaded: Boolean(live.loaded) } : null
   );
-  const tone = message.startsWith("Couldn") ? "coral" : "sage";
+  const tone = failed ? "coral" : "sage";
 
   if (!unit) {
     return (

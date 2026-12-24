@@ -406,13 +406,13 @@ export const ReceiptCard = ({
 // ---------------------------------------------------------------------------
 // Status-striped cards for crew dispatch and customer orders.
 // ---------------------------------------------------------------------------
-export const STRIPE: Record<string, { stripe: string; pill: PillTone }> = {
+export const STRIPE = {
   coral: { stripe: C.coral, pill: "coral" },
   sage: { stripe: C.sage, pill: "sage" },
   pine: { stripe: C.pine, pill: "pine" },
   neutral: { stripe: C.creamBorder, pill: "neutral" },
   red: { stripe: C.donationRed, pill: "red" },
-};
+} as const satisfies Record<string, { stripe: string; pill: PillTone }>;
 export type StripeTone = keyof typeof STRIPE;
 
 const StripedCard = ({

@@ -122,7 +122,11 @@ export const AppHeader = ({
               icon="rectangle.portrait.and.arrow.right"
               destructive
               onPress={() => {
-                void authClient.signOut();
+                // The Crew tab hides once signed out, so land on Book.
+                void authClient
+                  .signOut()
+                  .catch(() => null)
+                  .finally(() => router.replace("/"));
               }}
             >
               Sign out

@@ -177,26 +177,25 @@ const PickLoadScreen = () => {
   const field = useFieldOrder(orderId);
   const [draft, setDraft] = useState("");
   const [feedback, setFeedback] = useState("");
+  const [feedbackOk, setFeedbackOk] = useState(true);
+  // Server errors carry their own wording, so the tone comes from the reply, not the text.
+  const say = (text: string, ok: boolean) => {
+    setFeedback(text);
+    setFeedbackOk(ok);
+  };
   const [busy, setBusy] = useState(false);
   const [dollies, setDollies] = useState(false);
   const [scanning, setScanning] = useState(false);
 
   if (field.state === "missing") {
     return (
-      <View
-        style={{
-          flex: 1,
-          justifyContent: "center",
-          padding: 24,
-          backgroundColor: C.creamBg,
-        }}
-      >
+      <PushedFallback>
         <EmptyState
           icon={<Icon name="questionmark.folder" size={30} color={C.coral} />}
           title="Order not found"
           body="It may have been cancelled. Head back to the board."
         />
-      </View>
+      </PushedFallback>
     );
   }
   if (!field.data) {
@@ -221,6 +220,9 @@ const PickLoadScreen = () => {
     Math.min(progress.donation, order.donationTotes) +
     (dollies || loaded ? order.dollies : 0);
   const ready = progress.complete && dollies;
+  // Only booked orders can be loaded; the server refuses changes to the rest.
+  const open = order.status === "booked";
+  const editable = open && !loaded;
   const totes = bins.filter((b) => b.kind === "tote");
   const donation = bins.filter((b) => b.kind !== "tote");
 
@@ -228,13 +230,11 @@ const PickLoadScreen = () => {
     const codes = parseBinCodes(raw);
     if (codes.length === 0) {
       haptic.error();
-      setFeedback("That isn't an ArkBins sticker code.");
+      say("That isn't an ArkBins sticker code.", false);
       return;
     }
     if (busy) {
-      setFeedback(
-        `Still saving the last scan. Scan ${codes.join(", ")} again.`
-      );
+      say(`Still saving the last scan. Scan ${codes.join(", ")} again.`, false);
       return;
     }
     setBusy(true);
@@ -244,7 +244,7 @@ const PickLoadScreen = () => {
     setBusy(false);
     if (!result.ok) {
       haptic.error();
-      setFeedback(failure(result, "Couldn't add those codes"));
+      say(failure(result, "Couldn't add those codes"), false);
       return;
     }
     const body = result.body as AddResult;
@@ -254,7 +254,7 @@ const PickLoadScreen = () => {
       haptic.error();
     }
     setDraft("");
-    setFeedback(scanSummary(body));
+    say(scanSummary(body), body.added.length > 0);
     field.patch({ bins: body.bins });
   };
   const remove = async (code: string) => {
@@ -264,10 +264,10 @@ const PickLoadScreen = () => {
     );
     setBusy(false);
     if (!result.ok) {
-      setFeedback(failure(result, `Couldn't remove ${code}`));
+      say(failure(result, `Couldn't remove ${code}`), false);
       return;
     }
-    setFeedback(`Removed ${code}.`);
+    say(`Removed ${code}.`, true);
     field.patch({ bins: bins.filter((b) => b.code !== code) });
   };
   const step = async (next: "loaded" | "unloaded") => {
@@ -282,13 +282,13 @@ const PickLoadScreen = () => {
     setBusy(false);
     if (!result.ok) {
       haptic.error();
-      setFeedback(failure(result, "Couldn't save the load"));
+      say(failure(result, "Couldn't save the load"), false);
       return;
     }
     if (next === "loaded") {
       haptic.success();
     }
-    setFeedback(next === "loaded" ? "Truck loaded." : "Load reopened.");
+    say(next === "loaded" ? "Truck loaded." : "Load reopened.", true);
     field.patch({ dispatch: (result.body as { dispatch: Dispatch }).dispatch });
   };
   const goDrop = () =>
@@ -335,7 +335,7 @@ const PickLoadScreen = () => {
               TEST ORDER. Don’t load real stock for it.
             </Notice>
           ) : null}
-          {scanning && !loaded ? (
+          {scanning && editable ? (
             <Scanner
               onScan={(raw) => {
                 void add(raw);
@@ -344,11 +344,14 @@ const PickLoadScreen = () => {
             />
           ) : null}
           {feedback ? (
-            <Notice tone={feedback.startsWith("Couldn") ? "coral" : "sage"}>
-              {feedback}
-            </Notice>
+            <Notice tone={feedbackOk ? "sage" : "coral"}>{feedback}</Notice>
           ) : null}
 
+          {open ? null : (
+            <Notice tone="cream">
+              This order is {order.status.replace("_", " ")}. Nothing to load.
+            </Notice>
+          )}
           {loaded ? (
             <Card>
               <View
@@ -381,15 +384,18 @@ const PickLoadScreen = () => {
                   </Text>
                 </View>
               </View>
-              <Button
-                label="Reopen load"
-                tone="secondary"
-                compact
-                busy={busy}
-                onPress={() => {
-                  void step("unloaded");
-                }}
-              />
+              {/* The server refuses to reopen once the driver is on the way. */}
+              {open && !dispatch.enRouteAt ? (
+                <Button
+                  label="Reopen load"
+                  tone="secondary"
+                  compact
+                  busy={busy}
+                  onPress={() => {
+                    void step("unloaded");
+                  }}
+                />
+              ) : null}
             </Card>
           ) : null}
 
@@ -408,11 +414,11 @@ const PickLoadScreen = () => {
                 donation={false}
                 index={i}
                 onRemove={
-                  loaded
-                    ? undefined
-                    : () => {
+                  editable
+                    ? () => {
                         void remove(bin.code);
                       }
+                    : undefined
                 }
               />
             ))}
@@ -444,11 +450,11 @@ const PickLoadScreen = () => {
                   donation
                   index={i}
                   onRemove={
-                    loaded
-                      ? undefined
-                      : () => {
+                    editable
+                      ? () => {
                           void remove(bin.code);
                         }
+                      : undefined
                   }
                 />
               ))}
@@ -467,14 +473,19 @@ const PickLoadScreen = () => {
               done={dollies || loaded ? order.dollies : 0}
               total={order.dollies}
             />
-            <Toggle
-              label={`${plural(order.dollies, "dolly", "dollies")} on the truck`}
-              value={dollies}
-              onChange={setDollies}
-            />
+            <View
+              pointerEvents={editable ? "auto" : "none"}
+              style={{ opacity: editable ? 1 : 0.6 }}
+            >
+              <Toggle
+                label={`${plural(order.dollies, "dolly", "dollies")} on the truck`}
+                value={dollies || loaded}
+                onChange={setDollies}
+              />
+            </View>
           </Card>
 
-          {loaded ? null : (
+          {editable ? (
             <Card tone="cream">
               <Field
                 label="Or type codes"
@@ -498,11 +509,20 @@ const PickLoadScreen = () => {
                 }}
               />
             </Card>
-          )}
+          ) : null}
         </CreamSheet>
       </VibrantScroll>
       <GlassBar>
-        {loaded ? (
+        {open ? null : (
+          <View style={{ flex: 1 }}>
+            <Button
+              label="Back to the board"
+              tone="pine"
+              onPress={() => router.back()}
+            />
+          </View>
+        )}
+        {open && loaded ? (
           <View style={{ flex: 1 }}>
             <Button
               label="Go to drop-off"
@@ -511,7 +531,8 @@ const PickLoadScreen = () => {
               onPress={goDrop}
             />
           </View>
-        ) : (
+        ) : null}
+        {editable ? (
           <View style={{ flex: 1, flexDirection: "row", gap: 8 }}>
             {ready ? null : (
               <View style={{ flex: 1 }}>
@@ -537,7 +558,7 @@ const PickLoadScreen = () => {
               />
             </View>
           </View>
-        )}
+        ) : null}
       </GlassBar>
     </View>
   );

@@ -4,7 +4,7 @@
 // v2 look: photo hero + cream sheet, package cards, receipt ticket and a floating glass bar.
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, Text, TextInput, View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { AddressField } from "@/components/address-field";
@@ -338,17 +338,32 @@ const BookScreen = () => {
     setStep(SHOWN_STEPS[Math.max(index - 1, 0)].id);
   };
   const clearBooking = () => {
-    setValues(createInitialBookingValues());
-    setErrors({});
-    setFailureText("");
-    setStep(1);
+    Alert.alert(
+      "Clear this booking?",
+      "Your package, dates, contact details and signature will be removed.",
+      [
+        { text: "Keep", style: "cancel" },
+        {
+          text: "Clear",
+          style: "destructive",
+          onPress: () => {
+            setValues(createInitialBookingValues());
+            setErrors({});
+            setFailureText("");
+            setAttempt({ body: "", key: "" });
+            setStep(1);
+          },
+        },
+      ]
+    );
   };
 
   const pay = async () => {
     const result = validateFullBooking(values);
     if (!(result.valid && result.sanitized) || !ready) {
       const blocked = validateUpTo(values, 5, ready);
-      setErrors(result.errors);
+      // A valid form can still be blocked by the route check; show that reason too.
+      setErrors({ ...result.errors, ...blocked?.errors });
       haptic.error();
       if (blocked) {
         setStep(blocked.step);
@@ -386,6 +401,12 @@ const BookScreen = () => {
       reply.body.sessionId
     ) {
       haptic.success();
+      // This screen stays mounted behind /checkout. A cancelled or expired
+      // checkout keeps its Idempotency-Key on the server, so the next attempt
+      // needs a fresh key, and Turnstile tokens are single-use.
+      setAttempt({ body: "", key: "" });
+      setToken("");
+      setResetKey((n) => n + 1);
       router.push({
         pathname: "/checkout",
         params: {

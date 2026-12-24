@@ -34,10 +34,11 @@ const POLL_MS = 2000;
 
 const CheckoutScreen = () => {
   const router = useRouter();
+  // A deep link can leave any of these out, so each use checks first.
   const { url, sessionId, orderId } = useLocalSearchParams<{
-    url: string;
-    sessionId: string;
-    orderId: string;
+    url?: string;
+    sessionId?: string;
+    orderId?: string;
   }>();
   const [status, setStatus] = useState<Status>();
   const [simulated, setSimulated] = useState(false);
@@ -45,6 +46,10 @@ const CheckoutScreen = () => {
   const [busy, setBusy] = useState(false);
 
   const check = useCallback(async () => {
+    if (!sessionId) {
+      setError("This checkout link is incomplete. Start again from Book.");
+      return;
+    }
     for (let i = 0; i < POLLS; i += 1) {
       const statusUrl = new URL(api.checkout.status.$url());
       statusUrl.searchParams.set("session_id", sessionId);
@@ -69,7 +74,7 @@ const CheckoutScreen = () => {
   }, [sessionId]);
 
   const openStripe = useCallback(async () => {
-    if (!isStripeCheckoutUrl(url)) {
+    if (!(url && isStripeCheckoutUrl(url))) {
       setError("This checkout link isn’t from Stripe.");
       return;
     }
@@ -87,6 +92,10 @@ const CheckoutScreen = () => {
   }, [openStripe]);
 
   const cancel = async () => {
+    if (!orderId) {
+      setError("This checkout link is incomplete. Start again from Book.");
+      return;
+    }
     setBusy(true);
     const reply = await send(api.checkout.cancel.$url(), {
       method: "POST",
@@ -110,8 +119,10 @@ const CheckoutScreen = () => {
           <Icon name="checkmark.seal.fill" size={44} color={C.coralText} />
           <Title>You’re booked</Title>
           <Body>
-            Order {shortRef(orderId)} is paid. We sent the confirmation to your
-            email.
+            {orderId
+              ? `Order ${shortRef(orderId)} is paid.`
+              : "Your order is paid."}{" "}
+            We sent the confirmation to your email.
           </Body>
           {simulated ? (
             <Notice>

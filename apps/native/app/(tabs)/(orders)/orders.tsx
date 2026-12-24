@@ -48,6 +48,10 @@ const TONE: Record<Order["status"], StripeTone> = {
 
 const arrow = <Icon name="arrow.right" size={14} color={C.white} />;
 
+/** The newest orders shown. The count reads "50+" when the list may be capped. */
+const PAGE_SIZE = 50;
+const totalText = (n: number) => `${n}${n >= PAGE_SIZE ? "+" : ""} total`;
+
 const OrdersScreen = () => {
   const router = useRouter();
   const motion = useMotion();
@@ -58,7 +62,9 @@ const OrdersScreen = () => {
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
-    const reply = await settle(api.orders.$get({ query: { limit: "50" } }));
+    const reply = await settle(
+      api.orders.$get({ query: { limit: String(PAGE_SIZE) } })
+    );
     if (reply.ok && Array.isArray(reply.body)) {
       setOrders(reply.body);
       setError("");
@@ -75,8 +81,11 @@ const OrdersScreen = () => {
     }, [load, signedIn])
   );
 
+  // Signed out: drop the last account's orders (React's guarded
+  // "adjust state during render" pattern, no effect needed).
   if (!(signedIn || session.isPending) && orders !== undefined) {
     setOrders(undefined);
+    setError("");
   }
   const upcoming = orders?.filter((o) => o.status === "booked").length ?? 0;
 
@@ -118,7 +127,7 @@ const OrdersScreen = () => {
   } else {
     body = (
       <>
-        <SectionHead title="Your bookings" aside={`${orders.length} total`} />
+        <SectionHead title="Your bookings" aside={totalText(orders.length)} />
         {orders.map((order, i) => (
           <Animated.View
             key={order.id}
@@ -176,7 +185,7 @@ const OrdersScreen = () => {
           photo={PHOTOS.crates}
           eyebrow={
             signedIn && orders
-              ? `${upcoming} upcoming · ${orders.length} total`
+              ? `${upcoming} upcoming · ${totalText(orders.length)}`
               : "Your bookings"
           }
           title="My"

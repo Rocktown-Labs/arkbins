@@ -151,7 +151,9 @@ export const StepHeader = ({
               flexDirection: "row",
               alignItems: "center",
               gap: 5,
-              flexShrink: 0,
+              // On narrow phones the other labels truncate; the current one stays whole.
+              flexShrink: state === "current" ? 0 : 1,
+              minWidth: 0,
             }}
           >
             <Dot state={state} index={i} onDark={onDark} />
@@ -159,6 +161,7 @@ export const StepHeader = ({
               numberOfLines={1}
               maxFontSizeMultiplier={1.1}
               style={{
+                flexShrink: 1,
                 fontFamily:
                   state === "current" ? FONTS.bodyHeavy : FONTS.bodyBold,
                 fontSize: 12,

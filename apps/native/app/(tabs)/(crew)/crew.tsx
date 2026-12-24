@@ -5,8 +5,9 @@
 import type { Dispatch, Order } from "@arkbins/api-client";
 import { canonicalBinCode } from "@arkbins/api-client";
 import { useFocusEffect, useRouter } from "expo-router";
-import { useCallback, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import { Text, TextInput, View } from "react-native";
+import type { ScrollView } from "react-native";
 
 import { GlassBar, GlassSurface } from "@/components/nav/glass";
 import { AppHeader } from "@/components/nav/header-menu";
@@ -92,21 +93,18 @@ const chipsFor = (order: Order): PieceChip[] => {
   return chips;
 };
 
-const dayLabel = (iso: string) =>
-  new Intl.DateTimeFormat("en-US", {
-    month: "short",
-    day: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${iso}T00:00:00Z`));
-
-const todayEyebrow = () =>
-  new Intl.DateTimeFormat("en-US", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-  })
-    .format(new Date())
-    .replace(",", " ·");
+const DAY = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+const TODAY = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+});
+const dayLabel = (iso: string) => DAY.format(new Date(`${iso}T00:00:00Z`));
+const todayEyebrow = () => TODAY.format(new Date()).replace(",", " ·");
 
 /** Glass bin lookup over the hero: Mono code field plus a coral scan / look-up button. */
 const GlassLookup = ({
@@ -187,7 +185,7 @@ const GlassLookup = ({
 // oxlint-disable-next-line complexity -- one board: lookup, filters, list and the floating bar.
 const CrewScreen = () => {
   const router = useRouter();
-  const { isCrew, me } = useMe();
+  const { isCrew, me, session } = useMe();
   const [orders, setOrders] = useState<Order[]>();
   const [dispatch, setDispatch] = useState<Record<string, Dispatch>>({});
   const [error, setError] = useState("");
@@ -196,10 +194,17 @@ const CrewScreen = () => {
   const [scanning, setScanning] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [refreshing, setRefreshing] = useState(false);
+  const scrollRef = useRef<ScrollView>(null);
+  // The camera opens at the top of the sheet, so bring it into view from any scroll offset.
+  const startScan = () => {
+    setScanning(true);
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  };
 
   const load = useCallback(async () => {
-    const [list, board] = await Promise.all([
+    const [list, done, board] = await Promise.all([
       settle(api.orders.$get({ query: { status: "booked", limit: "100" } })),
+      settle(api.orders.$get({ query: { status: "delivered", limit: "50" } })),
       settle(api.admin.dispatch.$get()),
     ]);
     if (!(list.ok && board.ok && Array.isArray(list.body))) {
@@ -208,12 +213,23 @@ const CrewScreen = () => {
     }
     const rows =
       (board.body as { dispatch?: Dispatch[] } | null)?.dispatch ?? [];
+    const byOrder = Object.fromEntries(rows.map((d) => [d.orderId, d]));
+    // The server marks an order delivered when it is dropped off, so the
+    // Delivered group is the delivered orders dropped off today.
+    const today = new Date().toDateString();
+    const droppedToday =
+      done.ok && Array.isArray(done.body)
+        ? done.body.filter((o) => {
+            const at = byOrder[o.id]?.droppedAt;
+            return at ? new Date(at).toDateString() === today : false;
+          })
+        : [];
     // Hermes has no Array#toSorted, so sort a fresh copy.
-    const sorted = [...list.body];
+    const sorted = [...list.body, ...droppedToday];
     // oxlint-disable-next-line unicorn/no-array-sort -- toSorted is missing on Hermes; `sorted` is a fresh copy.
     sorted.sort((a, b) => a.startDate.localeCompare(b.startDate));
     setOrders(sorted);
-    setDispatch(Object.fromEntries(rows.map((d) => [d.orderId, d])));
+    setDispatch(byOrder);
     setError("");
   }, []);
 
@@ -244,6 +260,30 @@ const CrewScreen = () => {
   const openDrop = (id: string) =>
     router.push({ pathname: "/crew/drop/[id]", params: { id } });
 
+  if (!(me || session.isPending || session.data?.user)) {
+    return (
+      <View
+        style={{
+          flex: 1,
+          justifyContent: "center",
+          padding: 24,
+          backgroundColor: C.creamBg,
+        }}
+      >
+        <EmptyState
+          icon={<Icon name="person.crop.circle" size={30} color={C.coral} />}
+          title="Sign in for crew tools"
+          body="Sign in with a crew account on the Account tab."
+          action={
+            <Button
+              label="Go to Account"
+              onPress={() => router.navigate("/account")}
+            />
+          }
+        />
+      </View>
+    );
+  }
   if (!me) {
     return (
       <View style={{ flex: 1, backgroundColor: C.creamBg }}>
@@ -293,7 +333,7 @@ const CrewScreen = () => {
             key: "scan",
             label: "Scan sticker",
             icon: "qrcode.viewfinder",
-            onPress: () => setScanning(true),
+            onPress: startScan,
           },
           {
             key: "refresh",
@@ -306,6 +346,7 @@ const CrewScreen = () => {
         ]}
       />
       <VibrantScroll
+        ref={scrollRef}
         clearance="withBar"
         refreshing={refreshing}
         onRefresh={() => {
@@ -327,7 +368,7 @@ const CrewScreen = () => {
               setCodeError("");
             }}
             onSubmit={() => openBin(code)}
-            onScan={() => setScanning(true)}
+            onScan={startScan}
           />
           {codeError ? (
             <Text
@@ -447,7 +488,7 @@ const CrewScreen = () => {
             <Button
               label="Scan sticker"
               icon={<Icon name="qrcode.viewfinder" size={15} color={C.white} />}
-              onPress={() => setScanning(true)}
+              onPress={startScan}
             />
           </View>
           <View style={{ flex: 1 }}>

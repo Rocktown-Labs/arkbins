@@ -90,11 +90,16 @@ const AccountScreen = () => {
   const user = session.data?.user;
   const isCrew = me?.role === "admin";
 
-  const signOut = () => {
+  const signOut = async () => {
     haptic.light();
     setSent("");
     setPassword("");
-    void authClient.signOut();
+    setError("");
+    const result = await authClient.signOut().catch(() => null);
+    if (!result || result.error) {
+      haptic.error();
+      setError("Could not sign out. Check your connection and try again.");
+    }
   };
 
   const sendLink = async () => {
@@ -110,6 +115,9 @@ const AccountScreen = () => {
       headers: token ? { "cf-turnstile-response": token } : {},
     });
     setBusy(false);
+    // Turnstile tokens are single-use, so mint a fresh one after every send.
+    setToken("");
+    setResetKey((n) => n + 1);
     if (reply.ok) {
       haptic.success();
       setSent(email.trim());
@@ -117,8 +125,6 @@ const AccountScreen = () => {
     }
     haptic.error();
     setError(failure(reply, "Could not send a sign-in link. Try again."));
-    setToken("");
-    setResetKey((n) => n + 1);
   };
 
   const signInWithPassword = async () => {
@@ -251,7 +257,9 @@ const AccountScreen = () => {
                   icon="rectangle.portrait.and.arrow.right"
                   label="Sign out"
                   testID="sign-out"
-                  onPress={signOut}
+                  onPress={() => {
+                    void signOut();
+                  }}
                 />
               </GroupCard>
             </Animated.View>
