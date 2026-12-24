@@ -48,6 +48,9 @@ jobs:
           bun test test/pricing.test.ts
           bun test test/migration-009.test.ts
           bun test test/migration-015.test.ts
+          bun test test/order-state.test.ts
+          bun test test/queue-consumer.test.ts
+          bun test test/stripe-webhook.test.ts
           bun run build
       - name: Infra typecheck and stage tests
         working-directory: packages/infra

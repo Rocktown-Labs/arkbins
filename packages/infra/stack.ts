@@ -8,6 +8,7 @@ import * as Redacted from "effect/Redacted";
 import {
   deploymentTarget,
   paymentsModeFrom,
+  stageResourceNames,
   stripeKeyMatchesMode,
 } from "./stage";
 import type { PaymentsMode } from "./stage";
@@ -190,6 +191,19 @@ export const arkbinsStack = (production = false) =>
         name: names.database,
         migrations: "./migrations",
       }).pipe(Alchemy.RemovalPolicy.protect(production));
+      // Stage-scoped event queues for auth, local, and pr-* previews. Production
+      // keeps the direct webhook path until production queue names are defined.
+      const queueNames = production ? null : stageResourceNames(stage);
+      const eventsQueue = queueNames
+        ? yield* Cloudflare.Queues.Queue("events", {
+            name: queueNames.eventsQueue,
+          })
+        : null;
+      const eventsDlq = queueNames
+        ? yield* Cloudflare.Queues.Queue("events-dlq", {
+            name: queueNames.eventsDlq,
+          })
+        : null;
       // Bin photos for this stage only. Disposable: preview teardown empties and deletes it, and
       // every photo expires after 60 days.
       const photos = yield* Cloudflare.R2.Bucket("bin-photos", {
@@ -220,6 +234,7 @@ export const arkbinsStack = (production = false) =>
           DB: db,
           PHOTOS: photos,
           EMAIL: emailBinding,
+          ...(eventsQueue ? { ARKBINS_EVENTS_QUEUE: eventsQueue } : {}),
           BETTER_AUTH_SECRET: authSecret,
           ...google,
           ...payments,
@@ -243,6 +258,18 @@ export const arkbinsStack = (production = false) =>
         },
         dev: { port: 3000 },
       }).pipe(Alchemy.RemovalPolicy.protect(production));
+      if (eventsQueue && eventsDlq) {
+        yield* Cloudflare.Queues.Consumer("events-consumer", {
+          queueId: eventsQueue.queueId,
+          scriptName: server.workerName,
+          deadLetterQueue: eventsDlq.queueName,
+          settings: { maxRetries: 5 },
+        });
+        yield* Cloudflare.Queues.Consumer("events-dlq-consumer", {
+          queueId: eventsDlq.queueId,
+          scriptName: server.workerName,
+        });
+      }
       const web = yield* Cloudflare.Website.Vite("web", {
         name: names.web,
         ...(customDomains

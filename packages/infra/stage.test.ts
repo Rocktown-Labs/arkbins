@@ -43,6 +43,8 @@ test("pr-6 deploys isolated preview workers, never production names", () => {
     photos: "arkbins-bin-photos-pr-6",
     server: "arkbins-server-pr-6",
     web: "arkbins-web-pr-6",
+    eventsQueue: "arkbins-events-pr-6",
+    eventsDlq: "arkbins-events-dlq-pr-6",
   });
   expect(stageResourceNames("auth").web).toBe("arkbins-web-auth");
   expect(stageResourceNames("local").server).toBe("arkbins-server-local");
@@ -134,4 +136,22 @@ test("Stripe keys must match the payment mode", () => {
   expect(stripeKeyMatchesMode(live, "live")).toBe(true);
   expect(stripeKeyMatchesMode("sk_test_notarealkey", "live")).toBe(false);
   expect(stripeKeyMatchesMode("", "test")).toBe(false);
+});
+
+test("pr-* queues stay stage-scoped and never reuse production names", () => {
+  expect(stageResourceNames("pr-6").eventsQueue).toBe("arkbins-events-pr-6");
+  expect(stageResourceNames("pr-6").eventsDlq).toBe("arkbins-events-dlq-pr-6");
+  expect(stageResourceNames("pr-10").eventsQueue).toBe("arkbins-events-pr-10");
+  expect(stageResourceNames("pr-10").eventsDlq).toBe(
+    "arkbins-events-dlq-pr-10"
+  );
+  expect(stageResourceNames("auth").eventsQueue).toBe("arkbins-events-auth");
+  expect(stageResourceNames("local").eventsDlq).toBe(
+    "arkbins-events-dlq-local"
+  );
+  expect(stageResourceNames("pr-6").eventsQueue).not.toBe("arkbins-events");
+  expect(stageResourceNames("pr-6").eventsDlq).not.toBe("arkbins-events-dlq");
+  expect(stageResourceNames("pr-6").eventsQueue).not.toBe(
+    stageResourceNames("pr-10").eventsQueue
+  );
 });
