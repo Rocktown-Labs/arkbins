@@ -5,7 +5,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { Stripe } from "stripe";
 
-import { createPendingCheckout } from "../src/checkout";
+import { checkoutInput, createPendingCheckout } from "../src/checkout";
 import { app } from "../src/index";
 import type { OrderQueueEvent } from "../src/queue-events";
 import { statements } from "./harness";
@@ -33,17 +33,18 @@ const future = (days: number) => {
   return new Date(start).toISOString().slice(0, 10);
 };
 
-const booking = (over: Record<string, unknown> = {}) => ({
-  email: "Queue.Renter@Gmail.com",
-  city: "Searcy",
-  contactPhone: "501-555-0100",
-  deliveryAddress: "100 Queue Lane, Searcy",
-  deliveryWindow: "10-12",
-  kit: "2br",
-  startDate: future(4),
-  weeks: 2,
-  ...over,
-});
+const booking = (over: Record<string, unknown> = {}) =>
+  checkoutInput.parse({
+    email: "Queue.Renter@Gmail.com",
+    city: "Searcy",
+    contactPhone: "501-555-0100",
+    deliveryAddress: "100 Queue Lane, Searcy",
+    deliveryWindow: "10-12",
+    kit: "2br",
+    startDate: future(4),
+    weeks: 2,
+    ...over,
+  });
 
 let mf: Miniflare | undefined;
 let db: D1Database;
@@ -142,6 +143,7 @@ describe("stripe webhook dedupe and queue enqueue", () => {
           id: "cs_test_confirm_queue",
           object: "checkout.session",
           mode: "payment",
+          payment_status: "paid",
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId },
           customer: "cus_confirm_queue",
@@ -245,6 +247,7 @@ describe("stripe webhook dedupe and queue enqueue", () => {
           id: "cs_test_extend_base",
           object: "checkout.session",
           mode: "payment",
+          payment_status: "paid",
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId },
           customer: "cus_extend_queue",
@@ -276,6 +279,7 @@ describe("stripe webhook dedupe and queue enqueue", () => {
           id: "cs_test_extend_queue",
           object: "checkout.session",
           mode: "payment",
+          payment_status: "paid",
           metadata: {
             kind: "extension",
             orderId: created.body.orderId,
@@ -335,6 +339,7 @@ describe("stripe webhook dedupe and queue enqueue", () => {
           id: "cs_test_refund_queue",
           object: "checkout.session",
           mode: "payment",
+          payment_status: "paid",
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId },
           customer: "cus_refund_queue",
