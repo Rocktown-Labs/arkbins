@@ -68,9 +68,10 @@ const totalLabel = (quote: Quote | undefined) => {
   return money(quote.totalCents);
 };
 
+// Stripe Tax calculates the tax for the customer's address at checkout.
 const taxLabel = (quote: Quote | undefined) => {
   if (!quote || quote.taxCents === null) {
-    return "calculated at confirmation";
+    return "added at checkout";
   }
   return money(quote.taxCents);
 };

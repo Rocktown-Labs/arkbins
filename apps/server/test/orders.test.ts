@@ -127,7 +127,7 @@ describe("orders", () => {
     }
   );
 
-  test("quotes Searcy with tax and other cities without", async () => {
+  test("quotes carry no local tax: Stripe Tax calculates it at checkout", async () => {
     expect(
       await bodyOf(alex, "POST", "/api/quote", {
         city: "Searcy",
@@ -136,8 +136,8 @@ describe("orders", () => {
       })
     ).toMatchObject({
       subtotalCents: 19_900,
-      taxCents: 2239,
-      totalCents: 22_139,
+      taxCents: null,
+      totalCents: null,
       totes: 20,
     });
     expect(
@@ -358,17 +358,17 @@ describe("free-text cities", () => {
     expect(proto.taxRateBps).toBeNull();
   });
 
-  test("service cities in any case keep their canonical name and rate", async () => {
+  test("service cities in any case keep their canonical name, with no stored rate", async () => {
     const order = await bookOrder(alex, { city: "  little   ROCK " });
     expect(order.city).toBe("Little Rock");
     const searcy = await bookOrder(sam, { city: "searcy" });
-    expect(searcy).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    expect(searcy).toMatchObject({ city: "Searcy", taxRateBps: null });
     const suffixed = await bookOrder(customer("u-suffix"), {
       city: "Searcy, AR",
     });
-    expect(suffixed).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    expect(suffixed).toMatchObject({ city: "Searcy", taxRateBps: null });
     const spaced = await bookOrder(customer("u-spaced"), { city: "Searcy AR" });
-    expect(spaced).toMatchObject({ city: "Searcy", taxRateBps: 1125 });
+    expect(spaced).toMatchObject({ city: "Searcy", taxRateBps: null });
     const memphis = await bookOrder(customer("u-tn"), { city: "Memphis, TN" });
     expect(memphis).toMatchObject({ city: "Memphis", taxRateBps: null });
   });
@@ -586,8 +586,8 @@ describe("late pickups", () => {
     ).toMatchObject({ status: "delivered" });
   });
 
-  test("customer not ready: the extra-week price per started week, taxed", async () => {
-    // 8 days late = 2 started weeks x $49.99 extra week, Searcy tax 11.25%.
+  test("customer not ready: the extra-week price per started week, no local tax", async () => {
+    // 8 days late = 2 started weeks x $49.99 extra week. No stored rate, so no tax is added here.
     const id = await deliveredLate(8);
     const done = await advanceBody(id, "delivered", { lateReason: "customer" });
     expect(done).toMatchObject({
@@ -596,8 +596,8 @@ describe("late pickups", () => {
       lateReason: "customer",
       status: "picked_up",
       subtotalCents: 14_899 + 9998,
-      taxCents: 1676 + 1125,
-      totalCents: 16_575 + 11_123,
+      taxCents: null,
+      totalCents: null,
     });
   });
 
@@ -627,7 +627,7 @@ describe("late pickups", () => {
       lateDays: 2,
       lateFeeCents: 0,
       lateReason: "arkbins",
-      totalCents: 16_575,
+      totalCents: null,
     });
   });
 

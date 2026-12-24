@@ -16,8 +16,6 @@ import {
   withRentalLength,
   quote,
   rentalLengthLabel,
-  taxedCities,
-  taxOn,
 } from "./order-policy";
 import { confirmPendingPayment } from "./order-state";
 import {
@@ -202,16 +200,6 @@ const replayCheckout = (row: PendingOrder) => {
   if (row.status !== "pending") {
     return null;
   }
-  if (row.taxRateBps === null) {
-    return {
-      ok: false as const,
-      status: 422 as const,
-      body: {
-        error:
-          "This checkout can't be reopened because tax wasn't calculated. Contact ArkBins for help.",
-      },
-    };
-  }
   if (row.checkoutUrl && row.stripeCheckoutSessionId) {
     return {
       ok: true as const,
@@ -236,6 +224,10 @@ interface CheckoutOptions {
   preview?: boolean;
 }
 
+// Stripe product tax code for the rental. General tangible goods is the safe default;
+// confirm the code with the accountant before going live.
+const STRIPE_TAX_CODE = "txcd_99999999";
+
 const openStripeCheckout = async (
   options: CheckoutOptions,
   id: string,
@@ -259,14 +251,19 @@ const openStripeCheckout = async (
       success_url: `${options.env.ORIGIN}/book/success?session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${options.env.ORIGIN}/book/cancel?order_id=${id}`,
       expires_at: Math.floor(Date.now() / 1000) + PENDING_TTL_MINUTES * 60,
+      // Stripe Tax: the price is before tax and Stripe adds the tax for the customer's address.
+      automatic_tax: { enabled: true },
+      billing_address_collection: "required",
       line_items: [
         {
           quantity: 1,
           price_data: {
             currency: "usd",
             unit_amount: amountCents,
+            tax_behavior: "exclusive",
             product_data: {
               name: `${simulated ? "TEST ORDER · " : ""}${kit.name} · ${rentalLengthLabel(options.input.days)}`,
+              tax_code: STRIPE_TAX_CODE,
             },
           },
         },
@@ -319,19 +316,11 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       (extras.donations - 1) * 1000 +
       (extras.travel ? 10_000 : 0);
   }
-  const taxCents = taxOn(quoted.subtotalCents, quoted.taxRateBps);
-  if (taxCents === null) {
-    return {
-      ok: false as const,
-      status: 422 as const,
-      body: {
-        error: `Online checkout is open only where ArkBins has a verified tax rate (${taxedCities.join(", ")}). We don't guess tax for other cities, so contact ArkBins to book there.`,
-      },
-    };
-  }
-  const amountCents = quoted.subtotalCents + taxCents;
-  quoted.taxCents = taxCents;
-  quoted.totalCents = amountCents;
+  // Stripe Tax adds tax on the Checkout page, so the amount we store before payment is the
+  // pre-tax subtotal. The real tax and total are saved from the paid Stripe session.
+  const amountCents = quoted.subtotalCents;
+  quoted.taxCents = null;
+  quoted.totalCents = null;
   await expireStalePendingOrders(options.db);
   if (options.idempotencyKey) {
     const existing = await options.db
@@ -619,6 +608,24 @@ const stripeCustomerIdFrom = (session: Stripe.Checkout.Session) => {
   return session.customer?.id ?? null;
 };
 
+// Stripe Tax calculated the tax for the customer's address. Save what was actually charged.
+const saveStripeTotals = async (
+  db: D1Database,
+  pending: PendingOrder,
+  session: Stripe.Checkout.Session
+) => {
+  const taxCents = session.total_details?.amount_tax ?? 0;
+  const totalCents = session.amount_total ?? pending.subtotalCents + taxCents;
+  pending.taxCents = taxCents;
+  pending.totalCents = totalCents;
+  await db
+    .prepare(
+      `UPDATE pending_orders SET tax_cents=?1,total_cents=?2,updated_at=${now} WHERE id=?3`
+    )
+    .bind(taxCents, totalCents, pending.id)
+    .run();
+};
+
 export const fulfillCheckoutSession = async (options: {
   db: D1Database;
   auth: AuthInstance;
@@ -674,6 +681,7 @@ export const fulfillCheckoutSession = async (options: {
       .bind(stripeCustomerId, userId)
       .run();
   }
+  await saveStripeTotals(options.db, pending, options.session);
   const rentalOrderId = await attachPaidOrder(options.db, pending, userId);
   await options.db
     .prepare(

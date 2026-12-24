@@ -740,7 +740,7 @@ export const Booking = () => {
               <p>
                 Tax ·{" "}
                 {price.taxCents === null
-                  ? "calculated at confirmation"
+                  ? "added at checkout"
                   : money(price.taxCents)}
               </p>
               <p>

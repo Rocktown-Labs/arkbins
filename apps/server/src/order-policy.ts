@@ -58,14 +58,9 @@ export const cities = [
   "Jonesboro",
 ] as const;
 export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
-// Only Searcy's combined rate is verified (B1 spec §6.3: 10.25% sales + 1% short-term rental).
-// Other cities are destination-sourced and get tax at confirmation, never a guessed rate.
-// A Map, not an object: free-text city names like "constructor" must not hit Object.prototype.
-const taxRateBps = new Map<string, number>([["Searcy", 1125]]);
-export const taxedCities = [...taxRateBps.keys()];
 // Bookings accept any US city name. Free text that names a service city in another case or
-// spacing, or with an Arkansas suffix ("Searcy, AR"), is stored under the canonical name so the
-// Searcy tax rate still applies. quote() runs the same function, so lookup and storage agree.
+// spacing, or with an Arkansas suffix ("Searcy, AR"), is stored under the canonical name.
+// quote() runs the same function, so lookup and storage agree.
 const serviceCity = new Map(cities.map((c) => [c.toLowerCase(), c]));
 const stateSuffix = /,\s*[a-z]{2}$/iu;
 const arkansas = /,?\s+(?:ar|ark|arkansas)$/iu;
@@ -134,12 +129,12 @@ type Request = Parameters<(typeof roles)["admin"]["authorize"]>[0];
 export const can = (role: Role, request: Request) =>
   roles[role].authorize(request).success;
 
-// null rate: tax is set at confirmation, never guessed.
+// Tax is calculated by Stripe Tax at checkout, so no rate is stored here. A null rate
+// means "not known yet": the amount is filled in from Stripe when the order is paid.
 export const taxOn = (cents: number, rateBps: number | null) =>
   rateBps === null ? null : Math.round((cents * rateBps) / 10_000);
 
-export const taxRateFor = (city: string) =>
-  taxRateBps.get(canonicalCity(city)) ?? null;
+export const taxRateFor = (_city: string): number | null => null;
 
 export const quote = (input: {
   kit: keyof typeof kits;
