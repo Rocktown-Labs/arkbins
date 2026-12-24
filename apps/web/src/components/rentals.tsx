@@ -1,10 +1,9 @@
+import { createApiClient } from "@arkbins/api-client";
+import type { InferResponseType } from "@arkbins/api-client";
 import { Link, useNavigate, useRouterState } from "@tanstack/react-router";
-import { hc } from "hono/client";
-import type { InferResponseType } from "hono/client";
 import { useState, useEffect, useCallback, useRef } from "react";
 import type { FormEvent } from "react";
 
-import type { AppType } from "../../../server/src/index";
 import type { Order, Issue } from "../../../server/src/orders";
 import { authClient, baseURL } from "../lib/auth-client";
 import { kitFromBookingSearch } from "../lib/booking-kit";
@@ -47,7 +46,7 @@ import { MoveSetupWizard } from "./move-setup-wizard";
 import { AdminToteLedger } from "./tote-ledger";
 import { TurnstileWidget } from "./turnstile-widget";
 
-const client = hc<AppType>(baseURL, { init: { credentials: "include" } });
+const client = createApiClient(baseURL, { init: { credentials: "include" } });
 const { api } = client;
 type Catalog = InferResponseType<typeof api.catalog.$get, 200>;
 type Profile = InferResponseType<typeof api.me.$get, 200>;
@@ -1926,6 +1925,7 @@ export const adminPageFrom = (path: string): AdminPage => {
 
 const PAGE_CRUMB = { bin: "Inventory", drop: "Drop-Off", scan: "Pick & Load" };
 
+// oxlint-disable-next-line complexity -- one admin shell routes every panel (unchanged here).
 const AdminWorkspace = ({ profile }: { profile: Profile }) => {
   const path = location.pathname;
   const search = useRouterState({ select: (s) => s.location.search });

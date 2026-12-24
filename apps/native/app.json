@@ -1,12 +1,12 @@
 {
   "expo": {
-    "name": "arkbins",
+    "name": "ArkBins",
     "slug": "arkbins",
     "version": "1.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "arkbins",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.anonymous.arkbins"
@@ -38,6 +38,22 @@
           "dark": {
             "backgroundColor": "#000000"
           }
+        }
+      ],
+      [
+        "expo-camera",
+        {
+          "cameraPermission": "ArkBins uses the camera to scan bin stickers and take drop-off photos.",
+          "microphonePermission": false,
+          "recordAudioAndroid": false
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "cameraPermission": "ArkBins uses the camera to take a drop-off proof photo.",
+          "photosPermission": false,
+          "microphonePermission": false
         }
       ]
     ],
