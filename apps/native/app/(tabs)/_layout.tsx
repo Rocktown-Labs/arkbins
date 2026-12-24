@@ -1,49 +1,52 @@
-import { Ionicons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
-import type { ComponentProps } from "react";
-import type { ColorValue } from "react-native";
+// System tab bar. On iOS 26 this is the real Liquid Glass bar; it shrinks while the
+// user scrolls down. Each tab group has its own native Stack for large-title headers.
+import { NativeTabs } from "expo-router/native-tabs";
+import { DynamicColorIOS, Platform } from "react-native";
 
-import { tabBarOptions } from "@/components/nav/glass";
+import { BRAND } from "@/components/ui";
 import { useMe } from "@/lib/session";
 
-type IconName = ComponentProps<typeof Ionicons>["name"];
-const tabIcon =
-  (name: IconName) =>
-  // oxlint-disable-next-line react/display-name -- small icon renderers for the tab bar.
-  ({ color, size }: { color: ColorValue; size: number }) => (
-    <Ionicons name={name} size={size} color={color} />
-  );
-const BOOK_ICON = tabIcon("cube-outline");
-const ORDERS_ICON = tabIcon("receipt-outline");
-const CREW_ICON = tabIcon("qr-code-outline");
-const ACCOUNT_ICON = tabIcon("person-circle-outline");
+const tint =
+  Platform.OS === "ios"
+    ? DynamicColorIOS({ light: BRAND.pine, dark: BRAND.cream })
+    : BRAND.pine;
 
-// Tab look comes from components/nav/glass.tsx (Liquid Glass placeholder, owned by D-Neon).
 const TabLayout = () => {
   const { isCrew } = useMe();
   return (
-    <Tabs screenOptions={tabBarOptions}>
-      <Tabs.Screen
-        name="index"
-        options={{ title: "Book", tabBarIcon: BOOK_ICON }}
-      />
-      <Tabs.Screen
-        name="orders"
-        options={{ title: "My orders", tabBarIcon: ORDERS_ICON }}
-      />
-      <Tabs.Screen
-        name="crew"
-        options={{
-          title: "Crew",
-          href: isCrew ? undefined : null,
-          tabBarIcon: CREW_ICON,
-        }}
-      />
-      <Tabs.Screen
-        name="account"
-        options={{ title: "Account", tabBarIcon: ACCOUNT_ICON }}
-      />
-    </Tabs>
+    <NativeTabs minimizeBehavior="onScrollDown" tintColor={tint}>
+      <NativeTabs.Trigger name="(book)">
+        <NativeTabs.Trigger.Label>Book</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{ default: "shippingbox", selected: "shippingbox.fill" }}
+          md="inventory_2"
+        />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(orders)">
+        <NativeTabs.Trigger.Label>My orders</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{
+            default: "list.bullet.clipboard",
+            selected: "list.bullet.clipboard.fill",
+          }}
+          md="assignment"
+        />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(crew)" hidden={!isCrew}>
+        <NativeTabs.Trigger.Label>Crew</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="qrcode.viewfinder" md="qr_code_scanner" />
+      </NativeTabs.Trigger>
+      <NativeTabs.Trigger name="(account)">
+        <NativeTabs.Trigger.Label>Account</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon
+          sf={{
+            default: "person.crop.circle",
+            selected: "person.crop.circle.fill",
+          }}
+          md="account_circle"
+        />
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 };
 
