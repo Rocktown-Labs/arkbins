@@ -18,14 +18,26 @@ export const hasScrolledToBottom = (
   (contentHeight <= layoutHeight + threshold ||
     offsetY + layoutHeight >= contentHeight - threshold);
 
-/** Same rule as the website's step 5 check: consent given and the name matches. */
+/**
+ * Error for a typed signature, or "" when it is fine. Same wording and blank-name
+ * guard as the website's step 5 check.
+ */
+export const signatureError = (signature: string, fullName: string) => {
+  const sig = sanitizeName(signature);
+  const name = sanitizeName(fullName);
+  if (!sig) {
+    return "Type your full name to sign.";
+  }
+  if (name && sig.toLowerCase() !== name.toLowerCase()) {
+    return `Signature must match your full name (${name}).`;
+  }
+  return "";
+};
+
+/** Consent given and the signature matches a non-blank full name. */
 export const isAgreementSigned = (
   values: Pick<BookingFormValues, "acceptedPolicy" | "eSignature" | "fullName">
-) => {
-  const sig = sanitizeName(values.eSignature);
-  return (
-    values.acceptedPolicy &&
-    sig.length > 0 &&
-    sig.toLowerCase() === sanitizeName(values.fullName).toLowerCase()
-  );
-};
+) =>
+  values.acceptedPolicy &&
+  sanitizeName(values.fullName).length > 0 &&
+  signatureError(values.eSignature, values.fullName) === "";

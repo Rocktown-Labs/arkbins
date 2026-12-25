@@ -17,7 +17,11 @@ import Animated from "react-native-reanimated";
 import { Button, ErrorText, Toggle } from "@/components/ui";
 import { Icon, IconTile, Pill } from "@/components/vibrant/kit";
 import { PressScale, haptic, useMotion } from "@/components/vibrant/motion";
-import { hasScrolledToBottom, isAgreementSigned } from "@/lib/agreement";
+import {
+  hasScrolledToBottom,
+  isAgreementSigned,
+  signatureError,
+} from "@/lib/agreement";
 import { FONTS } from "@/lib/fonts";
 import {
   ADDON_PRICING,
@@ -139,11 +143,13 @@ const SignaturePad = ({
   placeholder,
   error,
   onChange,
+  onBlur,
 }: {
   value: string;
   placeholder: string;
   error?: string;
   onChange: (t: string) => void;
+  onBlur: () => void;
 }) => (
   <View style={{ gap: 6 }}>
     <Text style={[TYPE.eyebrow, { color: C.sage, fontSize: 11 }]}>
@@ -167,6 +173,7 @@ const SignaturePad = ({
         accessibilityLabel="Type your full name to sign"
         value={value}
         onChangeText={onChange}
+        onBlur={onBlur}
         autoComplete="name"
         autoCapitalize="words"
         autoCorrect={false}
@@ -193,18 +200,6 @@ const SignaturePad = ({
   </View>
 );
 
-const signatureError = (draft: string, fullName: string) => {
-  const sig = sanitizeName(draft);
-  const name = sanitizeName(fullName);
-  if (!sig) {
-    return "Type your full name to sign.";
-  }
-  if (sig.toLowerCase() !== name.toLowerCase()) {
-    return `Signature must match your full name (${name}).`;
-  }
-  return "";
-};
-
 const AgreementModal = ({
   open,
   onClose,
@@ -224,6 +219,9 @@ const AgreementModal = ({
   const [consent, setConsent] = useState(alreadySigned);
   const [draft, setDraft] = useState(values.eSignature);
   const [tried, setTried] = useState(false);
+  // Hold the mismatch message until the customer leaves the field or taps
+  // "Agree & sign", so it does not nag after the first letter.
+  const [touched, setTouched] = useState(false);
   const size = useRef({ layout: 0, content: 0, offset: 0 });
 
   const check = () => {
@@ -244,8 +242,8 @@ const AgreementModal = ({
   };
 
   const sigError = signatureError(draft, values.fullName);
-  const typedMismatch = draft.trim().length > 0 ? sigError : undefined;
-  const shownSigError = tried ? sigError : typedMismatch;
+  const shownSigError =
+    tried || (touched && draft.trim().length > 0) ? sigError : undefined;
   const consentError =
     tried && !consent
       ? "Accept the rental agreement and non-refundable booking policy."
@@ -363,6 +361,7 @@ const AgreementModal = ({
                 }
                 error={shownSigError}
                 onChange={setDraft}
+                onBlur={() => setTouched(true)}
               />
             </Animated.View>
           )}
@@ -394,8 +393,8 @@ export const AgreementSection = ({
   const [session, setSession] = useState(0);
   const signed = isAgreementSigned(values);
   const error = errors.acceptedPolicy ?? errors.eSignature;
+  // PressScale's feedback="select" already plays the tap haptic.
   const show = () => {
-    haptic.select();
     setSession((n) => n + 1);
     setOpen(true);
   };

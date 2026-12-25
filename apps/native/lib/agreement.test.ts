@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 
-import { hasScrolledToBottom, isAgreementSigned } from "./agreement";
+import {
+  hasScrolledToBottom,
+  isAgreementSigned,
+  signatureError,
+} from "./agreement";
 
 describe("hasScrolledToBottom", () => {
   test("waits until the reader reaches the end", () => {
@@ -43,6 +47,35 @@ describe("isAgreementSigned", () => {
   test("a changed name needs a new signature", () => {
     expect(
       isAgreementSigned({ ...signed, fullName: "Alex Carter-Jones" })
+    ).toBe(false);
+  });
+});
+
+describe("signatureError", () => {
+  test("asks for a signature when blank", () => {
+    expect(signatureError("  ", "Alex Carter")).toBe(
+      "Type your full name to sign."
+    );
+  });
+
+  test("names the expected full name on a mismatch", () => {
+    expect(signatureError("Alex", "Alex Carter")).toBe(
+      "Signature must match your full name (Alex Carter)."
+    );
+  });
+
+  test("accepts a match ignoring case and spacing", () => {
+    expect(signatureError(" alex  carter ", "Alex Carter")).toBe("");
+  });
+
+  test("does not print an empty name when the full name is blank", () => {
+    expect(signatureError("Alex Carter", "")).toBe("");
+    expect(
+      isAgreementSigned({
+        acceptedPolicy: true,
+        eSignature: "Alex Carter",
+        fullName: "",
+      })
     ).toBe(false);
   });
 });
