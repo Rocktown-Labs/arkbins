@@ -257,6 +257,7 @@ export const BookingWizard = ({
   // window (or a draft restored after its start time) otherwise leaves the select
   // displaying an open window while validation still rejects the stale one.
   if (
+    values.helperOn &&
     values.helperDay === "other" &&
     helperWindowOptions.length > 0 &&
     helperWindowValue !== values.helperOtherWindow
@@ -447,6 +448,16 @@ export const BookingWizard = ({
     if (field === "deliveryDate" || field === "deliveryWindow") {
       setTimingNotice("");
     }
+    const availableHelperWindows =
+      field === "helperOtherDate" &&
+      typeof value === "string" &&
+      values.helperDay === "other"
+        ? getAvailableDeliveryWindows(value, now)
+        : null;
+    const adjustsHelperWindow = Boolean(
+      availableHelperWindows?.length &&
+      !availableHelperWindows.includes(values.helperOtherWindow)
+    );
     setValues((prev) => {
       const next = { ...prev, [field]: value };
       if (field === "donationBins") {
@@ -466,23 +477,29 @@ export const BookingWizard = ({
         next.helperOtherDate = value;
       }
       if (
-        field === "helperOtherDate" &&
+        availableHelperWindows &&
         typeof value === "string" &&
         next.helperDay === "other"
       ) {
-        const available = getAvailableDeliveryWindows(value, now);
-        const [firstOpenWindow] = available;
-        if (firstOpenWindow && !available.includes(next.helperOtherWindow)) {
+        const [firstOpenWindow] = availableHelperWindows;
+        if (
+          firstOpenWindow &&
+          !availableHelperWindows.includes(next.helperOtherWindow)
+        ) {
           next.helperOtherWindow = firstOpenWindow;
         }
       }
       return next;
     });
     setErrors((prev) => {
-      if (!prev[field]) {
+      if (!prev[field] && !(adjustsHelperWindow && prev.helperOtherWindow)) {
         return prev;
       }
-      return { ...prev, [field]: undefined };
+      return {
+        ...prev,
+        [field]: undefined,
+        ...(adjustsHelperWindow ? { helperOtherWindow: undefined } : {}),
+      };
     });
   };
 

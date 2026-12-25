@@ -498,9 +498,7 @@ export const validateStep = (
       ) {
         errors.helperCrew = `Choose between ${HELPER_MIN_CREW} and ${HELPER_MAX_CREW} helpers.`;
       }
-      const minimumHours = helperMinHours(
-        Number.isInteger(values.helperCrew) ? values.helperCrew : 2
-      );
+      const minimumHours = helperMinHours(values.helperCrew);
       if (
         !Number.isInteger(values.helperHours) ||
         values.helperHours < HELPER_MIN_HOURS ||

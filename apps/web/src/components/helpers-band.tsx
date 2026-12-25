@@ -3,7 +3,7 @@ import { Link } from "@tanstack/react-router";
 import { PACKAGE_ORDER, formatPriceCompact } from "../lib/bundles";
 import {
   HELPER_MIN_HOURS,
-  HELPER_RATE,
+  HELPER_RATE_LABEL,
   HELPER_RECOMMENDATIONS,
   helperCountLabel,
   helperCrewMinimumNote,
@@ -12,9 +12,6 @@ import {
   helperMinHours,
   packageShortName,
 } from "../lib/packing-help";
-
-const LARGER_CREW_LABEL = helperHigherMinimumCrewRange;
-const HELPER_RATE_LABEL = formatPriceCompact(HELPER_RATE);
 
 const TOTE_SYMBOL = (
   <symbol id="helpers-tote" viewBox="0 0 120 96">
@@ -102,8 +99,8 @@ export const HelpersBand = () => (
                 <use href="#helpers-check" />
               </svg>
               <span>
-                <strong>Pay by the helper-hour,</strong> as its own line at
-                checkout.
+                <strong>Pay by the helper-hour,</strong> billed as its own line
+                at checkout.
               </span>
             </li>
           </ul>
@@ -225,8 +222,8 @@ export const HelpersBand = () => (
               <h3>Suggested crew by package</h3>
               <p className="rate-sub">
                 {`Flat ${HELPER_RATE_LABEL}/helper-hr · Crew and hours are adjustable in checkout. ${HELPER_MIN_HOURS}-hour minimum${
-                  LARGER_CREW_LABEL
-                    ? `, higher for ${LARGER_CREW_LABEL} helper crews`
+                  helperHigherMinimumCrewRange
+                    ? `, higher for ${helperHigherMinimumCrewRange} helper crews`
                     : ""
                 }.`}
               </p>
@@ -251,7 +248,9 @@ export const HelpersBand = () => (
                 })}
               </div>
               <p className="rate-foot">
-                {`Labor is billed as its own line at checkout, separate from bin rental. ${helperCrewMinimumNote}.`}
+                {`Labor is billed as its own line at checkout, separate from bin rental.${
+                  helperCrewMinimumNote ? ` ${helperCrewMinimumNote}.` : ""
+                }`}
               </p>
             </div>
           </div>

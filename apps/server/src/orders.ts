@@ -50,6 +50,7 @@ import {
   quoteInput,
   resolveHelpers,
   skus,
+  taxOn,
   today,
   windows,
 } from "./order-policy";
@@ -674,8 +675,10 @@ export const orders = new Hono<OrdersEnv>()
       const q = quote(b);
       const laborCents = laborCentsFor(helpers);
       const subtotalCents = q.subtotalCents + laborCents;
-      const totalCents =
-        q.taxCents === null ? null : subtotalCents + q.taxCents;
+      // Tax follows the full pre-tax subtotal (including labor) so direct orders
+      // match checkout, where labor is its own taxable line item.
+      const taxCents = taxOn(subtotalCents, q.taxRateBps);
+      const totalCents = taxCents === null ? null : subtotalCents + taxCents;
       const hash = await fingerprint(b);
       let attempts = 1;
       const result = await withRetry(
@@ -721,7 +724,7 @@ export const orders = new Hono<OrdersEnv>()
                   laborCents,
                   subtotalCents,
                   q.taxRateBps,
-                  q.taxCents,
+                  taxCents,
                   totalCents,
                   key,
                   hash,

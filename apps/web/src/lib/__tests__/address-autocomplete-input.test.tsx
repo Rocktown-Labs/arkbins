@@ -138,7 +138,7 @@ describe("AddressAutocompleteInput", () => {
         {...baseProps}
         street="1200 Main St"
         unit="4B"
-        city="Little Rock"
+        city="Little Rock, AR"
         zip="72201"
       />
     );

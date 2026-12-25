@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { cityState, isOutOfStateCity } from "../lib/packing-help";
+import { cityState, isOutOfStateCity } from "../lib/address-format";
 
 interface Choice {
   street: string;
@@ -96,6 +96,9 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           id={`${prefix}-street`}
           placeholder={p.streetPlaceholder}
           aria-invalid={Boolean(p.streetError)}
+          aria-describedby={
+            p.streetError ? `${prefix}-street-error` : undefined
+          }
           aria-required="true"
           value={street}
           onChange={(e) => {
@@ -144,7 +147,7 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
                 const sameAddress =
                   p.street.trim().toLowerCase() ===
                     a.street.trim().toLowerCase() &&
-                  p.city === a.city &&
+                  cityState(p.city) === cityState(a.city) &&
                   p.zip === a.zip;
                 p.onChange({
                   street: a.street,
@@ -162,7 +165,10 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
             </button>
           ))}
         {(!verified || error || notice) && (
-          <output className={error ? "route-err" : undefined}>
+          <output
+            id={error ? `${prefix}-street-error` : undefined}
+            className={error ? "route-err" : undefined}
+          >
             {error}
             {error && notice ? " " : ""}
             {notice}

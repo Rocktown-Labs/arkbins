@@ -10,7 +10,7 @@ import {
   laborCentsFor,
 } from "@arkbins/api-client";
 
-import { MOVE_PACKAGES } from "./bundles";
+import { MOVE_PACKAGES, formatPriceCompact } from "./bundles";
 import type { PackageKey } from "./bundles";
 
 export {
@@ -22,9 +22,11 @@ export {
   helperMinHours,
 } from "@arkbins/api-client";
 export type { HelperDayMode, HelperInput } from "@arkbins/api-client";
+export { cityState, isOutOfStateCity } from "./address-format";
 
 /** Flat labor price in dollars: $55 per helper-hour. */
 export const HELPER_RATE = HELPER_RATE_CENTS / 100;
+export const HELPER_RATE_LABEL = formatPriceCompact(HELPER_RATE);
 
 export interface HelperRecommendation {
   crew: number;
@@ -52,7 +54,7 @@ export const helperCountLabel = (crew: number): string =>
 
 /** e.g. "2 helpers × 3 hrs @ $55/hr" */
 export const helperLine = (crew: number, hours: number): string =>
-  `${helperCountLabel(crew)} × ${hours} hrs @ $${HELPER_RATE}/hr`;
+  `${helperCountLabel(crew)} × ${hours} hrs @ ${HELPER_RATE_LABEL}/hr`;
 
 /** Labor total in dollars for an enabled helper selection. */
 export const helperLaborTotal = (
@@ -98,37 +100,6 @@ export const gearFor = (values: GearSelection) => {
     donationBins: values.donationBins,
     hasBlankets: pkg.includesBlankets || values.blanketPacks > 0,
   };
-};
-
-const SERVICE_STATE = "AR";
-const CITY_STATE_PATTERN = /^(?<city>.*?),\s*(?<state>\p{L}{2})$/u;
-
-const splitCityState = (
-  city: string | undefined
-): { city: string; state: string } | null => {
-  const match = CITY_STATE_PATTERN.exec((city ?? "").trim());
-  const name = match?.groups?.city;
-  const state = match?.groups?.state;
-  return name && state ? { city: name, state: state.toUpperCase() } : null;
-};
-
-/** True when the verified city carries a state suffix other than Arkansas, e.g. "Memphis, TN". */
-export const isOutOfStateCity = (city: string | undefined): boolean => {
-  const parsed = splitCityState(city);
-  return Boolean(parsed && parsed.state !== SERVICE_STATE);
-};
-
-/** "Little Rock" -> "Little Rock, AR"; "Memphis, TN" stays "Memphis, TN". */
-export const cityState = (city: string | undefined): string => {
-  const clean = (city ?? "").trim();
-  if (!clean) {
-    return "";
-  }
-  const parsed = splitCityState(clean);
-  if (parsed) {
-    return `${parsed.city}, ${parsed.state}`;
-  }
-  return `${clean}, ${SERVICE_STATE}`;
 };
 
 /** Compact 2-hour window label for pills and selects, e.g. "10 AM–12 PM". */

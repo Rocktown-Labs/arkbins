@@ -9,7 +9,7 @@ import {
   HELPER_MAX_HOURS,
   HELPER_MIN_CREW,
   HELPER_MIN_HOURS,
-  HELPER_RATE,
+  HELPER_RATE_LABEL,
   helperCrewMinimumNote,
   helperLaborTotal,
 } from "./packing-help";
@@ -20,7 +20,6 @@ const OUT_OF_TOWN = formatPriceCompact(ADDON_PRICING.outOfTownMove);
 const BIN_FEE = formatPriceCompact(REPLACEMENT_FEES.bin);
 const DOLLY_FEE = formatPriceCompact(REPLACEMENT_FEES.dolly);
 const BLANKET_FEE = formatPriceCompact(REPLACEMENT_FEES.blanket);
-const HELPER_RATE_LABEL = formatPriceCompact(HELPER_RATE);
 const HELPER_MIN_TOTAL_1 = formatPriceCompact(
   helperLaborTotal(true, 1, HELPER_MIN_HOURS)
 );
