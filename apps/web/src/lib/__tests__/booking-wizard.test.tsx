@@ -281,7 +281,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     );
 
     const more = screen.getByRole("button", { name: "More helpers" });
-    const fewerHours = screen.getByRole("button", { name: "Fewer hours" });
+    let fewerHours = screen.getByRole("button", { name: "Fewer hours" });
 
     fireEvent.click(more);
     expect(
@@ -295,6 +295,22 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     ).toBeTruthy();
     expect(more.hasAttribute("disabled")).toBe(true);
     expect(fewerHours.hasAttribute("disabled")).toBe(true);
+
+    // Turning help off previews the customised selection that turning it back
+    // on restores rather than resetting the card price to the recommendation.
+    const toggle = screen.getByRole("switch", {
+      name: "Add Packing and Loading Help",
+    });
+    fireEvent.click(toggle);
+    expect(
+      screen.getByText("+$880 for Small Home · 4 helpers × 4 hrs")
+    ).toBeTruthy();
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(
+      screen.getByText(/4 helpers × 4 hrs @ \$55\/hr = \$880\.00/u)
+    ).toBeTruthy();
+    fewerHours = screen.getByRole("button", { name: "Fewer hours" });
 
     fireEvent.click(screen.getByRole("button", { name: "Fewer helpers" }));
     expect(

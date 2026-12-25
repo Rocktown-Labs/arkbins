@@ -47,6 +47,7 @@ test("autocomplete asks for address-layer results and returns optional units", a
             }),
             radarAddress({ addressLabel: "7 Pine Rd", unit: "   " }),
             radarAddress({ addressLabel: "5 Elm St", unit: "" }),
+            radarAddress({ addressLabel: "3 Null Unit Way", unit: null }),
             radarAddress({ addressLabel: "1 Broken Row", postalCode: "bad" }),
           ],
         },
@@ -76,6 +77,7 @@ test("autocomplete asks for address-layer results and returns optional units", a
     },
     { street: "7 Pine Rd", city: "Searcy", zip: "72143" },
     { street: "5 Elm St", city: "Searcy", zip: "72143" },
+    { street: "3 Null Unit Way", city: "Searcy", zip: "72143" },
   ]);
 });
 

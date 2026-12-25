@@ -9,6 +9,7 @@ import {
   helperCrewMinimumNote,
   helperHigherMinimumCrewRange,
   helperLaborTotal,
+  helperMinHours,
   packageShortName,
 } from "../lib/packing-help";
 
@@ -232,16 +233,17 @@ export const HelpersBand = () => (
               <div className="rate-rows">
                 {PACKAGE_ORDER.map((key) => {
                   const rec = HELPER_RECOMMENDATIONS[key];
+                  const hours = Math.max(rec.hours, helperMinHours(rec.crew));
                   return (
                     <div className="rate-row" key={key}>
                       <strong>{packageShortName(key)}</strong>
                       <span>
-                        {helperCountLabel(rec.crew)} × {rec.hours} hrs
+                        {helperCountLabel(rec.crew)} × {hours} hrs
                       </span>
                       <em>
                         +
                         {formatPriceCompact(
-                          helperLaborTotal(true, rec.crew, rec.hours)
+                          helperLaborTotal(true, rec.crew, hours)
                         )}
                       </em>
                     </div>

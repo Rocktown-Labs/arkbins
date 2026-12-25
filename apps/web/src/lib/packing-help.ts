@@ -132,11 +132,11 @@ export const cityState = (city: string | undefined): string => {
 };
 
 /** Compact 2-hour window label for pills and selects, e.g. "10 AM–12 PM". */
-export const shortWindowLabel = (window: string): string => {
-  const compact = window.replaceAll(":00", "");
+export const shortWindowLabel = (label: string): string => {
+  const compact = label.replaceAll(":00", "");
   const [start, end] = compact.split(" – ");
   if (!start || !end) {
-    return window;
+    return label;
   }
   const startParts = start.split(" ");
   const endParts = end.split(" ");

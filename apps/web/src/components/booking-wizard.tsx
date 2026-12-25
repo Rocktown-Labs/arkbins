@@ -87,6 +87,7 @@ const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
   eSignature: "e-signature",
   helperOtherDate: "xh-date",
   helperOtherWindow: "xh-win",
+  // Steppers clamp crew/hours today; these targets guard future free-form inputs.
   helperCrew: "xh-crew",
   helperHours: "xh-hours",
 };
@@ -306,9 +307,16 @@ export const BookingWizard = ({
   const helperPlanSuffix = values.helperEdited
     ? ""
     : ` for ${packageShortName(values.pkg)}`;
+  // Off-state preview must show the selection toggleHelper will restore.
+  const helperPreviewCrew = values.helperEdited
+    ? values.helperCrew
+    : helperRec.crew;
+  const helperPreviewHours = values.helperEdited
+    ? values.helperHours
+    : helperRec.hours;
   const helperPriceLabel = values.helperOn
     ? `+${formatPriceCompact(helperTotalDollars)}${helperPlanSuffix} · ${helperCountLabel(values.helperCrew)} × ${values.helperHours} hrs`
-    : `+${formatPriceCompact(helperLaborTotal(true, helperRec.crew, helperRec.hours))} for ${packageShortName(values.pkg)} · ${helperCountLabel(helperRec.crew)} × ${helperRec.hours} hrs`;
+    : `+${formatPriceCompact(helperLaborTotal(true, helperPreviewCrew, helperPreviewHours))} for ${packageShortName(values.pkg)} · ${helperCountLabel(helperPreviewCrew)} × ${helperPreviewHours} hrs`;
   const outOfState = isOutOfStateCity(values.deliveryCity);
   const longDistance = values.outOfTownMove && !values.samePickupAddress;
 
@@ -1103,7 +1111,7 @@ export const BookingWizard = ({
                       <strong>Packing &amp; Loading Help</strong>
                       <button
                         type="button"
-                        className="switch"
+                        className="xh-switch"
                         role="switch"
                         aria-checked={values.helperOn}
                         aria-label="Add Packing and Loading Help"
@@ -1141,6 +1149,7 @@ export const BookingWizard = ({
                                 +
                               </button>
                             </div>
+                            {/* Guard: steppers clamp crew/hours today. */}
                             {errors.helperCrew && (
                               <p className="field-error">{errors.helperCrew}</p>
                             )}
@@ -1250,9 +1259,14 @@ export const BookingWizard = ({
                                   )
                                 }
                               >
-                                {helperWindowOptions.map((window) => (
-                                  <option key={window} value={window}>
-                                    {shortWindowLabel(window)}
+                                {helperWindowOptions.length === 0 && (
+                                  <option value={helperWindowValue}>
+                                    No windows left — choose a later day
+                                  </option>
+                                )}
+                                {helperWindowOptions.map((label) => (
+                                  <option key={label} value={label}>
+                                    {shortWindowLabel(label)}
                                   </option>
                                 ))}
                               </select>

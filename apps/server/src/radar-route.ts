@@ -10,7 +10,7 @@ const address = z.object({
   latitude: z.number(),
   longitude: z.number(),
   number: z.string(),
-  unit: z.string().optional(),
+  unit: z.string().nullish(),
 });
 const query = z.string().trim().min(4).max(200);
 export const routeInput = z.object({
