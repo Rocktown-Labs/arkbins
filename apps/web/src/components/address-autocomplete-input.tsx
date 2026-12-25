@@ -139,9 +139,16 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
               onClick={() => {
                 setNotice("");
                 setItems([]);
+                // A saved address keeps its unit when re-verifying the exact same
+                // address; a different suggestion never inherits the old unit.
+                const sameAddress =
+                  p.street.trim().toLowerCase() ===
+                    a.street.trim().toLowerCase() &&
+                  p.city === a.city &&
+                  p.zip === a.zip;
                 p.onChange({
                   street: a.street,
-                  ...(a.unit === undefined ? {} : { unit: a.unit }),
+                  unit: a.unit ?? (sameAddress ? p.unit : ""),
                   city: a.city,
                   zip: a.zip,
                   verified: true,
@@ -167,7 +174,7 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           </button>
         )}
       </div>
-      {(verified || Boolean(p.unit)) && (
+      {verified && (
         <div className="field-group route-unit">
           <label htmlFor={`${prefix}-unit`}>
             Apt / unit <span className="muted-inline">(optional)</span>

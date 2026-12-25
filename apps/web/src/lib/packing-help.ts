@@ -2,6 +2,9 @@
 // Pricing, limits and helper-day rules mirror the server contract exported by
 // @arkbins/api-client so the web app and native app stay in step.
 import {
+  HELPER_MAX_CREW,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
   HELPER_RATE_CENTS,
   helperMinHours,
   laborCentsFor,
@@ -61,6 +64,41 @@ export const helperLaborTotal = (
     ? laborCentsFor({ crew, hours: Math.max(hours, helperMinHours(crew)) }) /
       100
     : 0;
+
+// Crew sizes whose minimum hours exceed the base minimum, e.g. 3 -> 3 hrs, 4 -> 4 hrs.
+const LARGER_CREW_MINIMUMS = Array.from(
+  { length: HELPER_MAX_CREW - HELPER_MIN_CREW + 1 },
+  (_, index) => HELPER_MIN_CREW + index
+).filter((crew) => helperMinHours(crew) > HELPER_MIN_HOURS);
+
+/** e.g. "3 helpers require at least 3 hours and 4 helpers require at least 4 hours". */
+export const helperCrewMinimumNote = LARGER_CREW_MINIMUMS.map(
+  (crew) => `${crew} helpers require at least ${helperMinHours(crew)} hours`
+).join(" and ");
+
+/** e.g. "3–4", or null when every crew size shares the base minimum. */
+export const helperHigherMinimumCrewRange = LARGER_CREW_MINIMUMS.length
+  ? `${LARGER_CREW_MINIMUMS[0]}–${LARGER_CREW_MINIMUMS.at(-1)}`
+  : null;
+
+export interface GearSelection {
+  pkg: PackageKey;
+  extraTenBins: number;
+  extraDollies: number;
+  donationBins: number;
+  blanketPacks: number;
+}
+
+/** Gear shown for a booking: package contents plus paid extras. */
+export const gearFor = (values: GearSelection) => {
+  const pkg = MOVE_PACKAGES[values.pkg];
+  return {
+    bins: pkg.bins + values.extraTenBins * 10,
+    dollies: pkg.dollies + values.extraDollies,
+    donationBins: values.donationBins,
+    hasBlankets: pkg.includesBlankets || values.blanketPacks > 0,
+  };
+};
 
 const SERVICE_STATE = "AR";
 const CITY_STATE_PATTERN = /^(?<city>.*?),\s*(?<state>\p{L}{2})$/u;

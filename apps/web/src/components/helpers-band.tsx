@@ -2,26 +2,17 @@ import { Link } from "@tanstack/react-router";
 
 import { PACKAGE_ORDER, formatPriceCompact } from "../lib/bundles";
 import {
-  HELPER_MAX_CREW,
-  HELPER_MIN_CREW,
   HELPER_MIN_HOURS,
   HELPER_RATE,
   HELPER_RECOMMENDATIONS,
   helperCountLabel,
+  helperCrewMinimumNote,
+  helperHigherMinimumCrewRange,
   helperLaborTotal,
-  helperMinHours,
   packageShortName,
 } from "../lib/packing-help";
 
-// Crew sizes whose minimum hours exceed the base minimum, e.g. 3 -> 3 hrs, 4 -> 4 hrs.
-const LARGER_CREW_MINS = Array.from(
-  { length: HELPER_MAX_CREW - HELPER_MIN_CREW + 1 },
-  (_, index) => HELPER_MIN_CREW + index
-).filter((crew) => helperMinHours(crew) > HELPER_MIN_HOURS);
-const LARGER_CREW_NOTE = LARGER_CREW_MINS.map(
-  (crew) => `${crew} helpers require at least ${helperMinHours(crew)} hours`
-).join(" and ");
-const LARGER_CREW_LABEL = `${LARGER_CREW_MINS[0]}–${LARGER_CREW_MINS.at(-1)}`;
+const LARGER_CREW_LABEL = helperHigherMinimumCrewRange;
 const HELPER_RATE_LABEL = formatPriceCompact(HELPER_RATE);
 
 const TOTE_SYMBOL = (
@@ -232,7 +223,11 @@ export const HelpersBand = () => (
               </span>
               <h3>Suggested crew by package</h3>
               <p className="rate-sub">
-                {`Flat ${HELPER_RATE_LABEL}/helper-hr · Crew and hours are adjustable in checkout. ${HELPER_MIN_HOURS}-hour minimum, higher for ${LARGER_CREW_LABEL} helper crews.`}
+                {`Flat ${HELPER_RATE_LABEL}/helper-hr · Crew and hours are adjustable in checkout. ${HELPER_MIN_HOURS}-hour minimum${
+                  LARGER_CREW_LABEL
+                    ? `, higher for ${LARGER_CREW_LABEL} helper crews`
+                    : ""
+                }.`}
               </p>
               <div className="rate-rows">
                 {PACKAGE_ORDER.map((key) => {
@@ -254,7 +249,7 @@ export const HelpersBand = () => (
                 })}
               </div>
               <p className="rate-foot">
-                {`Labor is billed as its own line at checkout, separate from bin rental. ${LARGER_CREW_NOTE}.`}
+                {`Labor is billed as its own line at checkout, separate from bin rental. ${helperCrewMinimumNote}.`}
               </p>
             </div>
           </div>

@@ -10,8 +10,8 @@ import {
   HELPER_MIN_CREW,
   HELPER_MIN_HOURS,
   HELPER_RATE,
+  helperCrewMinimumNote,
   helperLaborTotal,
-  helperMinHours,
 } from "./packing-help";
 
 const EXTRA_WEEK = formatPriceCompact(ADDON_PRICING.extraWeek);
@@ -27,6 +27,9 @@ const HELPER_MIN_TOTAL_1 = formatPriceCompact(
 const HELPER_MIN_TOTAL_2 = formatPriceCompact(
   helperLaborTotal(true, 2, HELPER_MIN_HOURS)
 );
+const HELPER_CREW_MINIMUM_CLAUSE = helperCrewMinimumNote
+  ? `; ${helperCrewMinimumNote}`
+  : "";
 
 export interface FaqItem {
   q: string;
@@ -84,7 +87,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "How much does Packing & Loading Help cost?",
-    a: `Packing & Loading Help is a flat ${HELPER_RATE_LABEL}/helper-hr with a ${HELPER_MIN_HOURS}-hour minimum (1 helper for ${HELPER_MIN_HOURS} hours is ${HELPER_MIN_TOTAL_1}; 2 helpers for ${HELPER_MIN_HOURS} hours is ${HELPER_MIN_TOTAL_2}). In the Extras step you can book ${HELPER_MIN_CREW} to ${HELPER_MAX_CREW} helpers for ${HELPER_MIN_HOURS} to ${HELPER_MAX_HOURS} hours; 3 helpers require at least ${helperMinHours(3)} hours and 4 helpers require at least ${helperMinHours(4)} hours. Labor is billed as its own line at checkout, separate from bin rental, and tax is calculated at checkout.`,
+    a: `Packing & Loading Help is a flat ${HELPER_RATE_LABEL}/helper-hr with a ${HELPER_MIN_HOURS}-hour minimum (1 helper for ${HELPER_MIN_HOURS} hours is ${HELPER_MIN_TOTAL_1}; 2 helpers for ${HELPER_MIN_HOURS} hours is ${HELPER_MIN_TOTAL_2}). In the Extras step you can book ${HELPER_MIN_CREW} to ${HELPER_MAX_CREW} helpers for ${HELPER_MIN_HOURS} to ${HELPER_MAX_HOURS} hours${HELPER_CREW_MINIMUM_CLAUSE}. Labor is billed as its own line at checkout, separate from bin rental, and tax is calculated at checkout.`,
   },
   {
     q: "Can helpers come on a different day than my bin drop-off?",

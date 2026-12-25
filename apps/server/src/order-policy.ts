@@ -2,6 +2,28 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { z } from "zod";
 
+import {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  HELPER_RATE_CENTS,
+  helperDayModes,
+  helperMinHours,
+} from "./helper-pricing";
+
+export {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  HELPER_RATE_CENTS,
+  helperDayModes,
+  helperMinHours,
+  laborCentsFor,
+} from "./helper-pricing";
+export type { HelperDayMode } from "./helper-pricing";
+
 // Ozark package prices by priced week. Two weeks is the standard price and each
 // week past two adds $49.99. One-week prices are set on their own so they end in
 // .99 (Mini $80), which means the 1-week saving is not always exactly $49.99.
@@ -60,18 +82,6 @@ export const cities = [
 export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
 export type DeliveryWindow = (typeof windows)[number];
 
-// Packing & Loading Help: labor only, nationwide, flat $55 per helper-hour.
-// The 2-hour minimum grows to the crew size for 3- and 4-person crews so the
-// smallest booking still pays for 3 or 4 helper-hours (mirrors apps/web).
-export const HELPER_RATE_CENTS = 5500;
-export const HELPER_MIN_CREW = 1;
-export const HELPER_MAX_CREW = 4;
-export const HELPER_MIN_HOURS = 2;
-export const HELPER_MAX_HOURS = 6;
-export const helperDayModes = ["same", "other"] as const;
-export type HelperDayMode = (typeof helperDayModes)[number];
-export const helperMinHours = (crew: number) =>
-  crew <= 2 ? HELPER_MIN_HOURS : crew;
 export const helperInput = z
   .strictObject({
     crew: z.int().min(HELPER_MIN_CREW).max(HELPER_MAX_CREW),
@@ -170,9 +180,6 @@ export const resolveHelpers = (
         : (helpers.window ?? schedule.deliveryWindow),
   };
 };
-export const laborCentsFor = (
-  helpers: { crew: number; hours: number } | null | undefined
-) => (helpers ? helpers.crew * helpers.hours * HELPER_RATE_CENTS : 0);
 export const helperLineDescription = (helpers: {
   crew: number;
   hours: number;

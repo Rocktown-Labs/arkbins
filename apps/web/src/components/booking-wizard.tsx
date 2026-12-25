@@ -45,6 +45,7 @@ import {
   HELPER_MAX_HOURS,
   HELPER_MIN_CREW,
   cityState,
+  gearFor,
   helperCountLabel,
   helperLaborTotal,
   helperLine,
@@ -86,6 +87,8 @@ const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
   eSignature: "e-signature",
   helperOtherDate: "xh-date",
   helperOtherWindow: "xh-win",
+  helperCrew: "xh-crew",
+  helperHours: "xh-hours",
 };
 
 interface BookingWizardProps {
@@ -249,6 +252,23 @@ export const BookingWizard = ({
   )
     ? values.helperOtherWindow
     : (helperWindowOptions[0] ?? values.helperOtherWindow);
+  // Keep the stored helper window in step with what the select shows. An elapsed
+  // window (or a draft restored after its start time) otherwise leaves the select
+  // displaying an open window while validation still rejects the stale one.
+  if (
+    values.helperDay === "other" &&
+    helperWindowOptions.length > 0 &&
+    helperWindowValue !== values.helperOtherWindow
+  ) {
+    setValues((prev) =>
+      prev.helperDay === "other" && prev.helperOtherWindow !== helperWindowValue
+        ? { ...prev, helperOtherWindow: helperWindowValue }
+        : prev
+    );
+    setErrors((prev) =>
+      prev.helperOtherWindow ? { ...prev, helperOtherWindow: undefined } : prev
+    );
+  }
   const furthestValidStep = useMemo(
     () => getFurthestValidStep(values),
     [values]
@@ -266,9 +286,11 @@ export const BookingWizard = ({
   });
 
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.rentalDays);
-  const totalBins = activePkg.bins + values.extraTenBins * 10;
-  const totalDollies = activePkg.dollies + values.extraDollies;
-  const totalDonationBins = values.donationBins;
+  const {
+    bins: totalBins,
+    dollies: totalDollies,
+    donationBins: totalDonationBins,
+  } = gearFor(values);
   const helperRec = helperRecommendationFor(values.pkg);
   const helperMin = helperMinHours(values.helperCrew);
   const helperTotalDollars = helperLaborTotal(
@@ -281,6 +303,12 @@ export const BookingWizard = ({
     values.helperCrew,
     values.helperHours
   );
+  const helperPlanSuffix = values.helperEdited
+    ? ""
+    : ` for ${packageShortName(values.pkg)}`;
+  const helperPriceLabel = values.helperOn
+    ? `+${formatPriceCompact(helperTotalDollars)}${helperPlanSuffix} · ${helperCountLabel(values.helperCrew)} × ${values.helperHours} hrs`
+    : `+${formatPriceCompact(helperLaborTotal(true, helperRec.crew, helperRec.hours))} for ${packageShortName(values.pkg)} · ${helperCountLabel(helperRec.crew)} × ${helperRec.hours} hrs`;
   const outOfState = isOutOfStateCity(values.deliveryCity);
   const longDistance = values.outOfTownMove && !values.samePickupAddress;
 
@@ -1087,20 +1115,12 @@ export const BookingWizard = ({
                       bins &amp; furniture into your vehicle. No truck.
                     </span>
                     <div className="xh-price">
-                      <span>
-                        {values.helperOn
-                          ? `+${formatPriceCompact(helperTotalDollars)}${
-                              values.helperEdited
-                                ? ""
-                                : ` for ${packageShortName(values.pkg)}`
-                            } · ${helperCountLabel(values.helperCrew)} × ${values.helperHours} hrs`
-                          : `+${formatPriceCompact(helperLaborTotal(true, helperRec.crew, helperRec.hours))} for ${packageShortName(values.pkg)} · ${helperCountLabel(helperRec.crew)} × ${helperRec.hours} hrs`}
-                      </span>
+                      <span>{helperPriceLabel}</span>
                     </div>
                     {values.helperOn && (
                       <div className="xh-body">
                         <div className="xh-cells">
-                          <div className="xh-cell">
+                          <div className="xh-cell" id="xh-crew" tabIndex={-1}>
                             <span>Helpers</span>
                             <div className="stepper-ctrl">
                               <button
@@ -1121,8 +1141,11 @@ export const BookingWizard = ({
                                 +
                               </button>
                             </div>
+                            {errors.helperCrew && (
+                              <p className="field-error">{errors.helperCrew}</p>
+                            )}
                           </div>
-                          <div className="xh-cell">
+                          <div className="xh-cell" id="xh-hours" tabIndex={-1}>
                             <span>Hours</span>
                             <div className="stepper-ctrl">
                               <button
@@ -1145,6 +1168,11 @@ export const BookingWizard = ({
                                 +
                               </button>
                             </div>
+                            {errors.helperHours && (
+                              <p className="field-error">
+                                {errors.helperHours}
+                              </p>
+                            )}
                           </div>
                         </div>
                         <p className="xh-sum">

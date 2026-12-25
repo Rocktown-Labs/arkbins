@@ -1967,6 +1967,7 @@ select:focus-visible {
   border: 1px solid var(--border);
   border-radius: 12px;
   padding: 16px;
+  margin-top: 4px;
   margin-bottom: 14px;
 }
 
@@ -10831,18 +10832,48 @@ body:has(.move-dialog[open]) {
   min-width: 0;
   width: 100%;
 }
+.route-fields {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
 .route-options {
   grid-column: 1/-1;
   display: grid;
   gap: 4px;
 }
 .route-options button {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: pointer;
+  font-family: inherit;
   text-align: left;
   background: white;
   color: var(--ink);
   border: 1px solid #dbcbb5;
   border-radius: 8px;
   padding: 12px;
+  transition:
+    border-color 0.15s,
+    background 0.15s;
+}
+.route-options button strong {
+  font-size: 14px;
+  font-weight: 600;
+  color: #103f36;
+  line-height: 1.3;
+}
+.route-options button span {
+  font-size: 12.5px;
+  color: var(--ink-soft);
+  line-height: 1.3;
+}
+.route-options button:hover,
+.route-options button:focus-visible {
+  border-color: #103f36;
+  background: #faf5eb;
+  outline: none;
 }
 @media (max-width: 359px) {
   .field-grid-2.contact-fields {
@@ -12470,33 +12501,6 @@ fieldset.book-acc-body {
 .route-verified.is-oos small {
   color: #9e3c16;
 }
-.route-options button {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  cursor: pointer;
-  font-family: inherit;
-  transition:
-    border-color 0.15s,
-    background 0.15s;
-}
-.route-options button strong {
-  font-size: 14px;
-  font-weight: 600;
-  color: #103f36;
-  line-height: 1.3;
-}
-.route-options button span {
-  font-size: 12.5px;
-  color: var(--ink-soft);
-  line-height: 1.3;
-}
-.route-options button:hover,
-.route-options button:focus-visible {
-  border-color: #103f36;
-  background: #faf5eb;
-  outline: none;
-}
 .route-options output:not(.route-verified) {
   font-size: 13px;
   color: var(--ink-soft);
@@ -12538,13 +12542,6 @@ fieldset.book-acc-body {
 }
 .route-included-row .yb-edit {
   background: #fff;
-}
-.sub-address-block {
-  margin-top: 4px;
-}
-.route-fields {
-  grid-template-columns: 1fr;
-  gap: 8px;
 }
 .route-unit {
   max-width: 240px;

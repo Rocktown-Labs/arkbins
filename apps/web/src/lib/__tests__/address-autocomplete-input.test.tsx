@@ -93,7 +93,7 @@ describe("AddressAutocompleteInput", () => {
     );
   });
 
-  it("keeps an existing unit when the picked suggestion has none", async () => {
+  it("clears an old unit when a different suggestion has none", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({
@@ -113,16 +113,48 @@ describe("AddressAutocompleteInput", () => {
         name: /1200 Main St.*Little Rock, AR 72201/u,
       })
     );
-    const patch = baseProps.onChange.mock.calls.at(-1)?.[0] as
-      | Record<string, unknown>
-      | undefined;
-    expect(patch).toEqual({
+    expect(baseProps.onChange).toHaveBeenLastCalledWith({
       street: "1200 Main St",
+      unit: "",
       city: "Little Rock",
       zip: "72201",
       verified: true,
     });
-    expect(Object.hasOwn(patch ?? {}, "unit")).toBe(false);
+  });
+
+  it("keeps a saved unit when re-verifying the exact same address", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { street: "1200 Main St", city: "Little Rock", zip: "72201" },
+          ]),
+      })
+    );
+    render(
+      <AddressAutocompleteInput
+        {...baseProps}
+        street="1200 Main St"
+        unit="4B"
+        city="Little Rock"
+        zip="72201"
+      />
+    );
+    await flushSearch();
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /1200 Main St.*Little Rock, AR 72201/u,
+      })
+    );
+    expect(baseProps.onChange).toHaveBeenLastCalledWith({
+      street: "1200 Main St",
+      unit: "4B",
+      city: "Little Rock",
+      zip: "72201",
+      verified: true,
+    });
   });
 
   it("shows a verified out-of-state pill and an editable unit only once verified", () => {
@@ -193,7 +225,7 @@ describe("AddressAutocompleteInput", () => {
     expect(document.querySelector(".route-verified")).toBeNull();
   });
 
-  it("keeps a prefilled unit visible so a returning customer can edit it", () => {
+  it("keeps a prefilled unit hidden until the address is verified", () => {
     render(
       <AddressAutocompleteInput
         {...baseProps}
@@ -203,8 +235,7 @@ describe("AddressAutocompleteInput", () => {
         zip="72143"
       />
     );
-    const unit = screen.getByLabelText(/Apt \/ unit/u) as HTMLInputElement;
-    expect(unit.value).toBe("B");
+    expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
     expect(document.querySelector(".route-verified")).toBeNull();
   });
 

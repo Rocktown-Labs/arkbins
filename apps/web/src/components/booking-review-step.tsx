@@ -21,6 +21,7 @@ import {
 } from "../lib/bundles";
 import {
   cityState,
+  gearFor,
   helperCountLabel,
   isOutOfStateCity,
   shortWindowLabel,
@@ -63,10 +64,12 @@ export const BookingReviewStep = ({
 }: BookingReviewStepProps) => {
   const hasDeposit = deposit > 0;
   const activePkg = MOVE_PACKAGES[values.pkg];
-  const totalBins = activePkg.bins + values.extraTenBins * 10;
-  const totalDollies = activePkg.dollies + values.extraDollies;
-  const totalDonationBins = values.donationBins;
-  const hasBlankets = activePkg.includesBlankets || values.blanketPacks > 0;
+  const {
+    bins: totalBins,
+    dollies: totalDollies,
+    donationBins: totalDonationBins,
+    hasBlankets,
+  } = gearFor(values);
   const outOfStateDelivery = isOutOfStateCity(values.deliveryCity);
   const outOfStatePickup =
     !values.samePickupAddress && isOutOfStateCity(values.pickupCity);

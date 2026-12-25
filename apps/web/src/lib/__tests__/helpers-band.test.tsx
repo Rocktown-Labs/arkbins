@@ -9,6 +9,9 @@ import { HelpersBand } from "../../components/helpers-band";
 import { FAQ_ITEMS } from "../faq";
 import {
   HELPER_RECOMMENDATIONS,
+  gearFor,
+  helperCrewMinimumNote,
+  helperHigherMinimumCrewRange,
   cityState,
   helperCountLabel,
   helperLaborTotal,
@@ -80,6 +83,33 @@ describe("Packing & Loading Help pricing helpers", () => {
     expect(shortWindowLabel("10:00 AM – 12:00 PM")).toBe("10 AM–12 PM");
     expect(shortWindowLabel("12:00 PM – 2:00 PM")).toBe("12–2 PM");
     expect(shortWindowLabel("8:00 AM – 10:00 AM")).toBe("8–10 AM");
+    expect(helperCrewMinimumNote).toBe(
+      "3 helpers require at least 3 hours and 4 helpers require at least 4 hours"
+    );
+    expect(helperHigherMinimumCrewRange).toBe("3–4");
+    expect(
+      gearFor({
+        pkg: "small-home",
+        extraTenBins: 1,
+        extraDollies: 1,
+        donationBins: 2,
+        blanketPacks: 0,
+      })
+    ).toEqual({
+      bins: 50,
+      dollies: 5,
+      donationBins: 2,
+      hasBlankets: true,
+    });
+    expect(
+      gearFor({
+        pkg: "mini",
+        extraTenBins: 0,
+        extraDollies: 0,
+        donationBins: 1,
+        blanketPacks: 0,
+      })
+    ).toEqual({ bins: 10, dollies: 1, donationBins: 1, hasBlankets: false });
   });
 });
 
@@ -194,6 +224,7 @@ describe("production helper copy", () => {
     const showcase = readSource("../../components/bins-showcase.tsx");
     expect(showcase).not.toContain("hinged lids");
     expect(showcase).toContain("Snap-on lids");
+    expect(showcase).toContain('loading="lazy"');
   });
 
   it("stacks contact fields at <=560px and keeps the unit hidden until verified", () => {
@@ -201,6 +232,9 @@ describe("production helper copy", () => {
     expect(css).toContain(".extras-list .extra-help");
     expect(css).toContain(
       ".field-grid-2.contact-fields {\n    grid-template-columns: 1fr;"
+    );
+    expect(css).toContain(
+      ".route-fields {\n  display: grid;\n  grid-template-columns: 1fr;"
     );
     expect(css).not.toMatch(/\.proto-stamp|\.cpa|\.draft\b/u);
   });

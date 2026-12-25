@@ -30,7 +30,7 @@ export const BinsShowcase = () => (
           alt="ArkBins heavy-duty 27-gallon moving bins stacked with snap-shut lids and numbered QR decals"
           width={1152}
           height={864}
-          loading="eager"
+          loading="lazy"
         />
         <figcaption className="bins-photo-caption">
           <span>27-gal heavy-duty bins</span>

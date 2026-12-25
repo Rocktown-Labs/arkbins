@@ -640,6 +640,44 @@ describe("helper defaults and draft recovery", () => {
       vi.unstubAllGlobals();
     }
   });
+
+  it("reconciles a restored helper window with the windows still open", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_NOW);
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    try {
+      window.localStorage.setItem(
+        "arkbins-booking-draft-v2",
+        JSON.stringify({
+          step: 4,
+          highestStep: 4,
+          updatedAt: FIXED_NOW.toISOString(),
+          values: makeValidValues({
+            deliveryDate: "2026-12-16",
+            deliveryWindow: DELIVERY_WINDOWS[2],
+            helperOn: true,
+            helperDay: "other",
+            helperOtherDate: "2026-12-16",
+            helperOtherWindow: DELIVERY_WINDOWS[0],
+          }),
+        })
+      );
+      const open = getAvailableDeliveryWindows("2026-12-16", FIXED_NOW);
+      expect(open).not.toContain(DELIVERY_WINDOWS[0]);
+      const draft = loadBookingDraft();
+      expect(draft?.values.helperOtherWindow).toBe(open[0]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
+    }
+  });
 });
 
 describe("applySavedAddress", () => {

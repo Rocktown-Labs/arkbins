@@ -851,6 +851,38 @@ const clampHelperSelection = (
   return { crew, hours };
 };
 
+// Restore the helper day/window saved in a draft, falling back to the next day
+// after drop-off and to the first window still open for that helper day.
+const restoreHelperSchedule = (
+  stored: Partial<BookingFormValues>,
+  draftDeliveryDate: string,
+  defaults: BookingFormValues,
+  now: Date
+): { helperOtherDate: string; helperOtherWindow: DeliveryWindow } => {
+  const fallbackDate =
+    draftDeliveryDate < getMaxDeliveryDate()
+      ? addDaysToIsoDate(draftDeliveryDate, 1)
+      : draftDeliveryDate;
+  const helperOtherDate =
+    typeof stored.helperOtherDate === "string" &&
+    isIsoDateValid(stored.helperOtherDate) &&
+    stored.helperOtherDate >= draftDeliveryDate &&
+    stored.helperOtherDate <= getMaxDeliveryDate()
+      ? stored.helperOtherDate
+      : fallbackDate;
+  const openWindows = getAvailableDeliveryWindows(helperOtherDate, now);
+  const storedWindow =
+    typeof stored.helperOtherWindow === "string" &&
+    isValidDeliveryWindow(stored.helperOtherWindow)
+      ? stored.helperOtherWindow
+      : undefined;
+  const helperOtherWindow =
+    storedWindow && openWindows.includes(storedWindow)
+      ? storedWindow
+      : (openWindows[0] ?? defaults.helperOtherWindow);
+  return { helperOtherDate, helperOtherWindow };
+};
+
 export const loadBookingDraft = (): PersistedBookingDraft | null => {
   if (typeof window === "undefined") {
     return null;
@@ -864,6 +896,7 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
     if (!parsed.values || typeof parsed.step !== "number") {
       return null;
     }
+    const now = new Date();
     const defaults = createInitialBookingValues();
     const storedValues = parsed.values;
     const { crew: helperCrew, hours: helperHours } = clampHelperSelection(
@@ -876,10 +909,12 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
       isIsoDateValid(storedValues.deliveryDate)
         ? storedValues.deliveryDate
         : defaults.deliveryDate;
-    const helperOtherDateFallback =
-      draftDeliveryDate < getMaxDeliveryDate()
-        ? addDaysToIsoDate(draftDeliveryDate, 1)
-        : draftDeliveryDate;
+    const { helperOtherDate, helperOtherWindow } = restoreHelperSchedule(
+      storedValues,
+      draftDeliveryDate,
+      defaults,
+      now
+    );
     const merged: BookingFormValues = {
       ...defaults,
       ...storedValues,
@@ -894,16 +929,8 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
       helperHours,
       helperEdited: Boolean(storedValues.helperEdited),
       helperDay: storedValues.helperDay === "other" ? "other" : "same",
-      helperOtherDate:
-        typeof storedValues.helperOtherDate === "string" &&
-        isIsoDateValid(storedValues.helperOtherDate) &&
-        storedValues.helperOtherDate >= draftDeliveryDate &&
-        storedValues.helperOtherDate <= getMaxDeliveryDate()
-          ? storedValues.helperOtherDate
-          : helperOtherDateFallback,
-      helperOtherWindow: isValidDeliveryWindow(storedValues.helperOtherWindow)
-        ? storedValues.helperOtherWindow
-        : defaults.helperOtherWindow,
+      helperOtherDate,
+      helperOtherWindow,
       helperQueued: Boolean(storedValues.helperQueued),
     };
     const maxAllowed = getFurthestValidStep(merged);
