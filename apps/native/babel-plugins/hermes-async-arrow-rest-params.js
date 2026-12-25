@@ -1,3 +1,4 @@
+// oxlint-disable unicorn/prefer-module -- Babel plugins are loaded with require(), so this stays CommonJS.
 // Hermes 260318099.0.4 (react-native 0.88) cannot compile async arrow functions
 // with a rest parameter, such as `async (...[input, options = {}]) => {}` in
 // @orpc/client. babel-preset-expo 58.0.18 dropped the transform that rewrote them.
@@ -9,7 +10,10 @@ module.exports = function hermesAsyncArrowRestParams({ types: t }) {
     visitor: {
       ArrowFunctionExpression(path) {
         const { node } = path;
-        if (!node.async || !node.params.some((param) => t.isRestElement(param))) {
+        if (
+          !node.async ||
+          !node.params.some((param) => t.isRestElement(param))
+        ) {
           return;
         }
 
@@ -19,7 +23,11 @@ module.exports = function hermesAsyncArrowRestParams({ types: t }) {
         // a parameter, so defaults still resolve in the parameter scope and a
         // failure while binding them rejects the returned promise.
         const args = path.scope.generateUidIdentifier("args");
-        const inner = t.arrowFunctionExpression([t.arrayPattern(node.params)], node.body, true);
+        const inner = t.arrowFunctionExpression(
+          [t.arrayPattern(node.params)],
+          node.body,
+          true
+        );
 
         node.async = false;
         node.params = [t.restElement(t.cloneNode(args))];

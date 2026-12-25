@@ -1,0 +1,283 @@
+// Hero header, cream sheet and the scroll shell every v2 screen sits in (spec sections 3, 7, 8).
+// The hero is full-bleed under the status bar and the transparent native header; the cream
+// sheet rises over its bottom edge with a 32pt continuous top radius.
+import { Image } from "expo-image";
+import type { ImageSource } from "expo-image";
+import { LinearGradient } from "expo-linear-gradient";
+import type { ReactNode, Ref } from "react";
+import { RefreshControl, ScrollView, Text, View } from "react-native";
+import type { StyleProp, ViewStyle } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Svg, { Path, Rect } from "react-native-svg";
+
+import {
+  C,
+  CLEARANCE,
+  PINE_GRADIENT,
+  RADIUS,
+  SCRIM,
+  SCRIM_STOPS,
+  SHADOW,
+  TYPE,
+} from "@/theme/tokens";
+
+// Metro bundles images through require(); there is no ES import form for assets here.
+/* oxlint-disable node/global-require, unicorn/prefer-module */
+export const PHOTOS = {
+  crates: require("@/assets/brand/arkbins-crates-stack.jpg") as ImageSource,
+  donation: require("@/assets/brand/arkbins-donation-bin.jpg") as ImageSource,
+};
+/* oxlint-enable node/global-require, unicorn/prefer-module */
+
+/** Height of the native header row the hero content sits beneath. */
+const HEADER_ROW = 56;
+const SHEET_OVERLAP = 30;
+
+/** The B1 diamond stack mark (assets/brand/b1-diamond-mark.svg). */
+export const DiamondMark = ({
+  size = 36,
+  ring = C.pine,
+}: {
+  size?: number;
+  ring?: string;
+}) => (
+  <Svg
+    width={size}
+    height={size}
+    viewBox="0 0 100 100"
+    accessibilityElementsHidden
+  >
+    <Rect
+      x={18}
+      y={18}
+      width={64}
+      height={64}
+      rx={12}
+      transform="rotate(45 50 50)"
+      fill={C.cream}
+      stroke={ring}
+      strokeWidth={6.5}
+    />
+    <Rect x={28} y={32} width={44} height={8.5} rx={2.5} fill={C.coral} />
+    <Path d="M 31 44 L 69 44 L 66.5 53 L 33.5 53 Z" fill={C.pine} />
+    <Path d="M 32.5 56 L 67.5 56 L 65 64 L 35 64 Z" fill={C.pine} />
+    <Path d="M 34.5 67 L 65.5 67 L 63.5 74 L 36.5 74 Z" fill={C.pine} />
+  </Svg>
+);
+
+/** Diamond mark + ARKBINS (or CREW) wordmark for the header's leading slot. */
+export const Wordmark = ({ label = "ARKBINS" }: { label?: string }) => (
+  <View
+    style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+    accessible
+    accessibilityRole="header"
+    accessibilityLabel={label === "CREW" ? "ArkBins crew" : "ArkBins"}
+  >
+    <DiamondMark size={34} />
+    <Text style={TYPE.wordmark} maxFontSizeMultiplier={1.2}>
+      {label}
+    </Text>
+  </View>
+);
+
+export const Eyebrow = ({
+  children,
+  color = C.coral,
+}: {
+  children: ReactNode;
+  color?: string;
+}) => (
+  <Text style={[TYPE.eyebrow, { color }]} maxFontSizeMultiplier={1.3}>
+    {children}
+  </Text>
+);
+
+/** Fraunces hero title; `highlight` is drawn in coral right after `title`. */
+export const HeroTitle = ({
+  title,
+  highlight,
+}: {
+  title: string;
+  highlight?: string;
+}) => (
+  <Text
+    style={TYPE.hero}
+    accessibilityRole="header"
+    maxFontSizeMultiplier={1.3}
+  >
+    {title}
+    {highlight ? (
+      <Text style={{ color: C.coral }}>
+        {title ? " " : ""}
+        {highlight}
+      </Text>
+    ) : null}
+  </Text>
+);
+
+export const HeroHeader = ({
+  photo,
+  eyebrow,
+  title,
+  highlight,
+  minHeight = 232,
+  children,
+  top,
+}: {
+  photo?: ImageSource;
+  eyebrow?: string;
+  title?: string;
+  highlight?: string;
+  minHeight?: number;
+  /** Extra hero content under the title (glass lookup, decal card). */
+  children?: ReactNode;
+  /** Content above the eyebrow (compact steps on Review). */
+  top?: ReactNode;
+}) => {
+  const insets = useSafeAreaInsets();
+  return (
+    <View
+      style={{
+        minHeight,
+        paddingTop: insets.top + HEADER_ROW,
+        paddingBottom: SHEET_OVERLAP + 18,
+        paddingHorizontal: 22,
+        gap: 8,
+        justifyContent: "flex-end",
+        backgroundColor: C.pine,
+      }}
+    >
+      {photo ? (
+        <>
+          <Image
+            source={photo}
+            contentFit="cover"
+            contentPosition={{ left: "60%", top: "40%" }}
+            style={{ position: "absolute", inset: 0 }}
+            accessibilityIgnoresInvertColors
+            transition={0}
+          />
+          <LinearGradient
+            colors={SCRIM}
+            locations={SCRIM_STOPS}
+            style={{ position: "absolute", inset: 0 }}
+          />
+        </>
+      ) : (
+        <LinearGradient
+          colors={PINE_GRADIENT}
+          style={{ position: "absolute", inset: 0 }}
+        />
+      )}
+      {top}
+      {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
+      {title || highlight ? (
+        <HeroTitle title={title ?? ""} highlight={highlight} />
+      ) : null}
+      {children}
+    </View>
+  );
+};
+
+/** Cream surface that rises over the hero's bottom edge. */
+/**
+ * Loading, error and empty states on pushed screens. The native header is
+ * transparent with a cream title, so a pine band sits under it to keep the
+ * title, back button and status bar readable.
+ */
+export const PushedFallback = ({ children }: { children: ReactNode }) => {
+  const insets = useSafeAreaInsets();
+  return (
+    <View style={{ flex: 1, backgroundColor: C.creamBg }}>
+      <View
+        style={{ height: insets.top + HEADER_ROW, backgroundColor: C.pineDeep }}
+      />
+      <View style={{ flex: 1, justifyContent: "center", padding: 24, gap: 12 }}>
+        {children}
+      </View>
+    </View>
+  );
+};
+
+export const CreamSheet = ({
+  children,
+  style,
+}: {
+  children: ReactNode;
+  style?: StyleProp<ViewStyle>;
+}) => (
+  <View
+    style={[
+      {
+        marginTop: -SHEET_OVERLAP,
+        backgroundColor: C.creamBg,
+        borderTopLeftRadius: RADIUS.sheet,
+        borderTopRightRadius: RADIUS.sheet,
+        borderCurve: "continuous",
+        boxShadow: SHADOW.sheet,
+        paddingHorizontal: 20,
+        paddingTop: 22,
+        gap: 14,
+        flexGrow: 1,
+      },
+      style,
+    ]}
+  >
+    {children}
+  </View>
+);
+
+/**
+ * Scroll shell: hero goes edge to edge (no automatic top inset), and the bottom padding
+ * keeps the last card clear of the floating glass bar and the native tab bar.
+ */
+export const VibrantScroll = ({
+  children,
+  clearance,
+  refreshing,
+  onRefresh,
+  ref,
+}: {
+  children: ReactNode;
+  clearance: keyof typeof CLEARANCE;
+  refreshing?: boolean;
+  onRefresh?: () => void;
+  ref?: Ref<ScrollView>;
+}) => (
+  <ScrollView
+    ref={ref}
+    style={{ flex: 1, backgroundColor: C.creamBg }}
+    contentContainerStyle={{
+      flexGrow: 1,
+      paddingBottom: CLEARANCE[clearance],
+      backgroundColor: C.creamBg,
+    }}
+    contentInsetAdjustmentBehavior="never"
+    automaticallyAdjustsScrollIndicatorInsets
+    keyboardShouldPersistTaps="handled"
+    keyboardDismissMode="interactive"
+    refreshControl={
+      onRefresh ? (
+        <RefreshControl
+          refreshing={Boolean(refreshing)}
+          onRefresh={onRefresh}
+          tintColor={C.cream}
+        />
+      ) : undefined
+    }
+  >
+    {/* Pine behind the overscroll bounce at the top, cream below the sheet. */}
+    <View
+      pointerEvents="none"
+      style={{
+        position: "absolute",
+        top: -800,
+        left: 0,
+        right: 0,
+        height: 800,
+        backgroundColor: C.pine,
+      }}
+    />
+    {children}
+  </ScrollView>
+);

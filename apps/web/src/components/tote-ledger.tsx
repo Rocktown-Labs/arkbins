@@ -1,13 +1,12 @@
-import { hc } from "hono/client";
+import { createApiClient } from "@arkbins/api-client";
 import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 
-import type { AppType } from "../../../server/src/index";
 import { parseToteCount, toteSummary } from "../lib/tote-ledger";
 import type { ToteFlow } from "../lib/tote-ledger";
 
 const baseURL = import.meta.env.VITE_SERVER_URL || "http://localhost:3000";
-const { api } = hc<AppType>(baseURL, { init: { credentials: "include" } });
+const { api } = createApiClient(baseURL, { init: { credentials: "include" } });
 
 const STAT_LABELS: [keyof ToteFlow, string][] = [
   ["physical", "On shelf"],

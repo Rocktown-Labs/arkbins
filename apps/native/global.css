@@ -1,3 +1,17 @@
 @import "tailwindcss";
 @import "uniwind";
 @import "heroui-native/styles";
+
+/* ArkBins brand colours, the same values as apps/web/src/tokens/b1-tokens.json. */
+@theme {
+  --color-pine: #103f36;
+  --color-pine-deep: #0b2e27;
+  --color-pine-card: #164c41;
+  --color-sage: #548674;
+  --color-cream: #fff0d6;
+  --color-cream-bg: #fff7e8;
+  --color-cream-border: #e5d7bd;
+  --color-coral: #ff9868;
+  --color-coral-text: #d86234;
+  --color-donation: #d92d20;
+}

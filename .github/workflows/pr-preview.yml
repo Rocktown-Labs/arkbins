@@ -51,7 +51,13 @@ jobs:
           bun test test/order-state.test.ts
           bun test test/queue-consumer.test.ts
           bun test test/stripe-webhook.test.ts
+          bun test test/origin.test.ts
           bun run build
+      - name: Native app typecheck and tests
+        working-directory: apps/native
+        run: |
+          bun run check-types
+          bun run test
       - name: Infra typecheck and stage tests
         working-directory: packages/infra
         run: |

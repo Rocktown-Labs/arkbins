@@ -14,6 +14,7 @@ import {
   googleProvider,
   isTestAccountStage,
   PASSWORD_AUTH_ROUTES,
+  writeOriginAllowed,
 } from "./auth";
 import type { AuthBindings } from "./auth";
 import {
@@ -166,7 +167,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (
       !["GET", "HEAD", "OPTIONS"].includes(c.req.method) &&
       !isStripeWebhook(c.req.path) &&
-      c.req.header("origin") !== c.env.ORIGIN
+      !writeOriginAllowed(c.req.raw.headers, c.env.ORIGIN)
     ) {
       return c.json({ error: "Origin rejected" }, 403);
     }

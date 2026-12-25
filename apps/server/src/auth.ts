@@ -1,3 +1,4 @@
+import { expo } from "@better-auth/expo";
 import { stripe } from "@better-auth/stripe";
 import type { D1Database } from "@cloudflare/workers-types";
 import { betterAuth } from "better-auth";
@@ -23,12 +24,26 @@ export interface AuthBindings extends EmailEnv, StripeEnv, TurnstileEnv {
 export const isTestAccountStage = (stage?: string) =>
   /^(?:auth|local|pr-[1-9]\d*)$/u.test(stage ?? "");
 
+// The native app (scheme in apps/native/app.json) sends no Origin header. The Better Auth
+// Expo client sends its scheme URL in `expo-origin` instead. Browsers always send Origin on
+// writes and cannot set `expo-origin` cross-site (CORS preflight rejects it), so accepting it
+// only when Origin is absent keeps the CSRF check for the website.
+export const NATIVE_ORIGIN = "arkbins://";
+export const writeOriginAllowed = (headers: Headers, webOrigin: string) => {
+  const origin = headers.get("origin");
+  if (origin !== null) {
+    return origin === webOrigin;
+  }
+  return headers.get("expo-origin") === NATIVE_ORIGIN;
+};
+
 export const PASSWORD_AUTH_ROUTES = ["sign-up/email", "sign-in/email"] as const;
 
 export const AUTH_ALLOWLIST = [
   ...PASSWORD_AUTH_ROUTES,
   "sign-in/social",
   "callback/google",
+  "expo-authorization-proxy",
   "sign-out",
   "get-session",
   "error",
@@ -73,7 +88,7 @@ export const createAuth = (env: AuthBindings) => {
     database: env.DB,
     baseURL: env.AUTH_URL,
     secret: env.BETTER_AUTH_SECRET,
-    trustedOrigins: [env.ORIGIN],
+    trustedOrigins: [env.ORIGIN, NATIVE_ORIGIN],
     logger: { disabled: true },
     rateLimit: { enabled: true, storage: "database" },
     advanced: {
@@ -107,6 +122,9 @@ export const createAuth = (env: AuthBindings) => {
       },
     },
     plugins: [
+      // Copies `expo-origin` into Origin for Better Auth's own checks, and hands the session
+      // cookie back to the app on redirects to arkbins:// (Google and magic-link sign-in).
+      expo(),
       magicLink({
         sendMagicLink: async ({ email, url }) => {
           const result = await sendMagicLinkEmail(env, { email, url });
