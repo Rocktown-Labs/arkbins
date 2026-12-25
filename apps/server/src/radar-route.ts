@@ -10,6 +10,7 @@ const address = z.object({
   latitude: z.number(),
   longitude: z.number(),
   number: z.string(),
+  unit: z.string().optional(),
 });
 const query = z.string().trim().min(4).max(200);
 export const routeInput = z.object({
@@ -37,6 +38,7 @@ export const suggestions = async (key: string, value: string) => {
       query: value,
       country: "US",
       limit: "8",
+      layers: "address",
     })
   );
   return data.addresses.flatMap((item) => {
@@ -45,11 +47,13 @@ export const suggestions = async (key: string, value: string) => {
       return [];
     }
     const a = parsed.data;
+    const unit = a.unit?.trim();
     return [
       {
         street: a.addressLabel,
         city: a.stateCode === "AR" ? a.city : `${a.city}, ${a.stateCode}`,
         zip: a.postalCode,
+        ...(unit ? { unit } : {}),
       },
     ];
   });

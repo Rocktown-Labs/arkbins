@@ -24,6 +24,20 @@ export type Api = ApiClient["api"];
 
 // Server types the screens share: one definition, re-exported for clients.
 export type { Order } from "server/src/orders";
+export type {
+  HelperDayMode,
+  HelperInput,
+  OrderHelpers,
+} from "server/src/order-policy";
+export {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  HELPER_RATE_CENTS,
+  helperMinHours,
+  laborCentsFor,
+} from "server/src/order-policy";
 export type { Bin } from "server/src/moves";
 export type {
   Dispatch,

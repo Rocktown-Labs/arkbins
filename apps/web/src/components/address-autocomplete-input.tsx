@@ -1,9 +1,12 @@
 import { useEffect, useState } from "react";
 
+import { cityState, isOutOfStateCity } from "../lib/packing-help";
+
 interface Choice {
   street: string;
   city: string;
   zip: string;
+  unit?: string;
 }
 interface AddressAutocompleteInputProps {
   prefix: "delivery" | "pickup";
@@ -77,20 +80,30 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
       controller.abort();
     };
   }, [street, verified, retry]);
+  const outOfState = isOutOfStateCity(p.city);
+  const error = p.streetError || p.cityError || p.zipError;
   return (
     <div className="route-fields">
       <div className="field-group">
-        <label htmlFor={`${prefix}-street`}>{p.streetLabel} *</label>
+        <label htmlFor={`${prefix}-street`}>
+          {p.streetLabel}{" "}
+          <span className="req-star" aria-hidden="true">
+            *
+          </span>
+        </label>
         <input
           autoComplete="off"
           id={`${prefix}-street`}
           placeholder={p.streetPlaceholder}
+          aria-invalid={Boolean(p.streetError)}
+          aria-required="true"
           value={street}
           onChange={(e) => {
             setItems([]);
             setNotice("");
             p.onChange({
               street: e.target.value,
+              unit: "",
               city: "",
               zip: "",
               verified: false,
@@ -98,43 +111,76 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           }}
         />
       </div>
-      <div className="field-group">
-        <label htmlFor={`${prefix}-unit`}>Apt / unit</label>
-        <input
-          maxLength={32}
-          id={`${prefix}-unit`}
-          value={p.unit}
-          onChange={(e) => p.onChange({ unit: e.target.value })}
-          placeholder="Optional"
-        />
-      </div>
       <div className="route-options" aria-live="polite">
         {verified && (
-          <span>
-            {p.city.includes(",") ? p.city : `${p.city}, AR`} {p.zip}
-          </span>
+          <output className={`route-verified${outOfState ? " is-oos" : ""}`}>
+            <svg
+              viewBox="0 0 16 16"
+              width="14"
+              height="14"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2.2"
+              aria-hidden="true"
+            >
+              <path d="M3 8.5 6.5 12 13 4.5" />
+            </svg>
+            <span>
+              {cityState(p.city)} {p.zip}
+            </span>
+            <small>{outOfState ? "Verified · Out of state" : "Verified"}</small>
+          </output>
         )}
         {!verified &&
           items.map((a) => (
             <button
               type="button"
-              key={a.street + a.city + a.zip}
+              key={a.street + a.city + a.zip + (a.unit ?? "")}
               onClick={() => {
                 setNotice("");
-                p.onChange({ ...a, verified: true });
+                setItems([]);
+                p.onChange({
+                  street: a.street,
+                  ...(a.unit === undefined ? {} : { unit: a.unit }),
+                  city: a.city,
+                  zip: a.zip,
+                  verified: true,
+                });
               }}
             >
-              {a.street}, {a.city.includes(",") ? a.city : `${a.city}, AR`}{" "}
-              {a.zip}
+              <strong>{a.street}</strong>
+              <span>
+                {cityState(a.city)} {a.zip}
+              </span>
             </button>
           ))}
-        <output>{notice || p.streetError || p.cityError || p.zipError}</output>
+        {(!verified || error || notice) && (
+          <output className={error ? "route-err" : undefined}>
+            {error}
+            {error && notice ? " " : ""}
+            {notice}
+          </output>
+        )}
         {notice.includes("unavailable") && (
           <button type="button" onClick={() => setRetry((x) => x + 1)}>
             Retry search
           </button>
         )}
       </div>
+      {(verified || Boolean(p.unit)) && (
+        <div className="field-group route-unit">
+          <label htmlFor={`${prefix}-unit`}>
+            Apt / unit <span className="muted-inline">(optional)</span>
+          </label>
+          <input
+            maxLength={32}
+            id={`${prefix}-unit`}
+            value={p.unit}
+            onChange={(e) => p.onChange({ unit: e.target.value })}
+            placeholder="Optional, e.g. Apt 4B"
+          />
+        </div>
+      )}
     </div>
   );
 };

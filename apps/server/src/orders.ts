@@ -38,13 +38,17 @@ import {
   issueListQuery,
   kits,
   bookingTimeError,
+  helperScheduleError,
+  laborCentsFor,
   lateDays,
   lateFee,
   orderAction,
   orderInput,
   orderListQuery,
+  parseStoredHelpers,
   quote,
   quoteInput,
+  resolveHelpers,
   skus,
   today,
   windows,
@@ -52,6 +56,7 @@ import {
 import type {
   issueCategories,
   LateReason,
+  OrderHelpers,
   OrderStatus,
   Role,
 } from "./order-policy";
@@ -95,6 +100,8 @@ export type Order = Omit<Quote, "city"> & {
   pickupAddress: string | null;
   contactPhone: string;
   notes: string | null;
+  helpers: OrderHelpers | null;
+  laborCents: number;
   status: OrderStatus;
   returnedTotes: number | null;
   returnedDollies: number | null;
@@ -146,11 +153,21 @@ export interface InventoryItem {
 
 const columns = `id,user_id AS userId,email,kit,weeks,CAST(julianday(end_date)-julianday(start_date) AS INTEGER) AS days,totes,dollies,donation_totes AS donationTotes,city,
 start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,delivery_address AS deliveryAddress,
-pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
+pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,helpers,labor_cents AS laborCents,
+subtotal_cents AS subtotalCents,
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,status,returned_totes AS returnedTotes,
 returned_dollies AS returnedDollies,cancelled_at AS cancelledAt,cancel_reason AS cancelReason,
 late_days AS lateDays,late_reason AS lateReason,late_fee_cents AS lateFeeCents,
 CASE WHEN pending_order_id IS NULL THEN 'unpaid' WHEN simulated=1 THEN 'test' ELSE 'paid' END AS payment,created_at AS createdAt,updated_at AS updatedAt`;
+type OrderRow = Omit<Order, "helpers"> & { helpers: string | null };
+const toOrder = (row: OrderRow): Order => ({
+  ...row,
+  helpers: parseStoredHelpers(row.helpers),
+});
+const toKeyedOrder = (row: Keyed<OrderRow>): Keyed<Order> => ({
+  ...toOrder(row),
+  requestHash: row.requestHash,
+});
 const issueColumns = `id,order_id AS orderId,reporter_id AS reporterId,category,bin_code AS binCode,description,status,
 resolution,resolved_by AS resolvedBy,resolved_at AS resolvedAt,created_at AS createdAt`;
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -342,7 +359,8 @@ const advanceOrder = async (
       c.env.DB.prepare(shortfallIssueSql).bind(id, user.id, requestId ?? null),
     ])
   );
-  const order = (updated?.results as Order[] | undefined)?.[0];
+  const orderRow = (updated?.results as OrderRow[] | undefined)?.[0];
+  const order = orderRow ? toOrder(orderRow) : null;
   if (order) {
     await syncLifecycleFromApiStatus({
       db: c.env.DB,
@@ -407,14 +425,15 @@ const cancelOrder = async (
       409
     );
   }
-  const cancelled = await withRetry(() =>
+  const cancelledRow = await withRetry(() =>
     c.env.DB.prepare(
       `UPDATE rental_orders SET status='cancelled',cancelled_at=${now},updated_at=${now},cancel_reason=?1,
  updated_by=?2,request_id=?3 WHERE id=?4 AND status='booked' RETURNING ${columns}`
     )
       .bind(b.reason ?? null, user.id, requestId ?? null, id)
-      .first<Order>()
+      .first<OrderRow>()
   );
+  const cancelled = cancelledRow ? toOrder(cancelledRow) : null;
   if (cancelled) {
     await syncLifecycleFromApiStatus({
       db: c.env.DB,
@@ -588,9 +607,9 @@ export const orders = new Hono<OrdersEnv>()
             term,
             q.limit
           )
-          .all<Order>()
+          .all<OrderRow>()
       );
-      return c.json(rows.results, 200);
+      return c.json(rows.results.map(toOrder), 200);
     }
   )
   .get("/orders/:id", async (c) => {
@@ -604,9 +623,11 @@ export const orders = new Hono<OrdersEnv>()
           can(user.role, { order: ["readAny"] }) ? 1 : 0,
           user.id
         )
-        .first<Order>()
+        .first<OrderRow>()
     );
-    return row ? c.json(row, 200) : c.json({ error: "Not found" }, 404);
+    return row
+      ? c.json(toOrder(row), 200)
+      : c.json({ error: "Not found" }, 404);
   })
   .post(
     "/orders",
@@ -629,7 +650,13 @@ export const orders = new Hono<OrdersEnv>()
         return c.json(keyError, 400);
       }
       const b = c.req.valid("json");
-      const timeError = bookingTimeError(b.startDate, b.deliveryWindow);
+      const helpers = resolveHelpers(b.helpers, {
+        startDate: b.startDate,
+        deliveryWindow: b.deliveryWindow,
+      });
+      const timeError =
+        bookingTimeError(b.startDate, b.deliveryWindow) ??
+        helperScheduleError(helpers, b.startDate);
       // A retry of an order that already exists must replay it, even after
       // its delivery window started, so only new orders get the time check.
       if (
@@ -645,25 +672,31 @@ export const orders = new Hono<OrdersEnv>()
         return c.json({ error: timeError }, 400);
       }
       const q = quote(b);
+      const laborCents = laborCentsFor(helpers);
+      const subtotalCents = q.subtotalCents + laborCents;
+      const totalCents =
+        q.taxCents === null ? null : subtotalCents + q.taxCents;
       const hash = await fingerprint(b);
       let attempts = 1;
       const result = await withRetry(
         () =>
           keyed<Order>({
-            find: () =>
-              c.env.DB.prepare(
+            find: async () => {
+              const row = await c.env.DB.prepare(
                 `SELECT ${columns},request_hash AS requestHash FROM rental_orders WHERE user_id=?1 AND idempotency_key=?2`
               )
                 .bind(user.id, key)
-                .first<Keyed<Order>>(),
+                .first<Keyed<OrderRow>>();
+              return row ? toKeyedOrder(row) : null;
+            },
             hash,
             // Capacity check and insert are one statement, so two bookings cannot both take the last units.
-            create: () =>
-              c.env.DB.prepare(
+            create: async () => {
+              const row = await c.env.DB.prepare(
                 `INSERT INTO rental_orders(start_date,end_date,id,user_id,email,kit,weeks,totes,dollies,city,delivery_window,
- delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents,
+ delivery_address,pickup_address,contact_phone,notes,helpers,labor_cents,subtotal_cents,tax_rate_bps,tax_cents,total_cents,
  idempotency_key,request_hash,updated_by,request_id)
- SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?4,?22
+ SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?4,?24
  FROM (${capacitySql}) cap WHERE ?8<=cap.freeTotes AND ?9<=cap.freeDollies
  AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=1)
  AND NOT EXISTS (SELECT 1 FROM rental_orders d WHERE ${duplicateWhere("?1", "?4", "?12")}) RETURNING ${columns}`
@@ -684,15 +717,19 @@ export const orders = new Hono<OrdersEnv>()
                   b.pickupAddress ?? null,
                   b.contactPhone,
                   b.notes ?? null,
-                  q.subtotalCents,
+                  helpers ? JSON.stringify(helpers) : null,
+                  laborCents,
+                  subtotalCents,
                   q.taxRateBps,
                   q.taxCents,
-                  q.totalCents,
+                  totalCents,
                   key,
                   hash,
                   requestId ?? null
                 )
-                .first<Order>(),
+                .first<OrderRow>();
+              return row ? toOrder(row) : null;
+            },
           }),
         (attempt) => {
           attempts = attempt + 1;
@@ -797,7 +834,8 @@ export const orders = new Hono<OrdersEnv>()
           `SELECT ${columns} FROM rental_orders WHERE id=?1 AND (?2 OR user_id=?3)`
         )
           .bind(id, can(user.role, { order: ["readAny"] }) ? 1 : 0, user.id)
-          .first<Order>();
+          .first<OrderRow>()
+          .then((row) => (row ? toOrder(row) : null));
       const row = await withRetry(read);
       if (!row) {
         return c.json({ error: "Not found" }, 404);

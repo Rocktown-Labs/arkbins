@@ -1,0 +1,443 @@
+// @vitest-environment jsdom
+import {
+  act,
+  cleanup,
+  fireEvent,
+  render,
+  screen,
+  within,
+} from "@testing-library/react";
+import type { ReactNode } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+import { BookingWizard } from "../../components/booking-wizard";
+import {
+  DELIVERY_WINDOWS,
+  addDaysToIsoDate,
+  createInitialBookingValues,
+  formatReadableDate,
+} from "../booking-validation";
+import { shortWindowLabel } from "../packing-help";
+
+vi.mock("@tanstack/react-router", () => ({
+  Link: ({ to, children, ...rest }: { to: string; children: ReactNode }) => (
+    <a href={to} {...rest}>
+      {children}
+    </a>
+  ),
+}));
+
+vi.mock("../../lib/auth-client", () => ({
+  authClient: { useSession: () => ({ data: null }) },
+}));
+
+vi.mock("../../components/turnstile-widget", () => ({
+  TurnstileWidget: () => null,
+}));
+
+const initial = createInitialBookingValues("small-home");
+const nextDay = addDaysToIsoDate(initial.deliveryDate, 1);
+const dayAfter = addDaysToIsoDate(initial.deliveryDate, 2);
+
+const jsonResponse = (body: unknown) => ({
+  ok: true,
+  json: () => Promise.resolve(body),
+});
+
+const stubFetch = (options: {
+  suggestions?: unknown[];
+  route?: { travel: boolean; miles: number; city: string };
+}) => {
+  const fetchMock = vi.fn((input: RequestInfo | URL) => {
+    const url = String(input);
+    if (url.endsWith("/api/address-search")) {
+      return Promise.resolve(jsonResponse(options.suggestions ?? []));
+    }
+    if (url.endsWith("/api/move-route")) {
+      return Promise.resolve(
+        jsonResponse(
+          options.route ?? { travel: false, miles: 0, city: "Little Rock" }
+        )
+      );
+    }
+    return Promise.resolve(jsonResponse({}));
+  });
+  vi.stubGlobal("fetch", fetchMock);
+  return fetchMock;
+};
+
+const toggleMobileSummary = () => {
+  const toggle = document.querySelector<HTMLElement>(".mobile-summary-toggle");
+  if (!toggle) {
+    throw new Error("Expected mobile summary toggle");
+  }
+  return toggle;
+};
+
+const advance = async (ms: number) => {
+  await act(async () => {
+    await vi.advanceTimersByTimeAsync(ms);
+  });
+};
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  Element.prototype.scrollIntoView = vi.fn();
+  // oxlint-disable-next-line promise/prefer-await-to-callbacks -- browser API callback
+  window.requestAnimationFrame = (callback: FrameRequestCallback) => {
+    // oxlint-disable-next-line promise/prefer-await-to-callbacks -- browser API callback
+    callback(0);
+    return 0;
+  };
+});
+
+afterEach(() => {
+  cleanup();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("BookingWizard Step 2: Details address autocomplete", () => {
+  it("verifies an out-of-state address with its returned unit, hides the unit until verified, and switches tax copy to Tax", async () => {
+    stubFetch({
+      suggestions: [
+        {
+          street: "125 N Main St",
+          city: "Memphis, TN",
+          zip: "38103",
+          unit: "4B",
+        },
+      ],
+      route: { travel: true, miles: 137.4, city: "Memphis, TN" },
+    });
+    render(<BookingWizard initialPackage="small-home" initialStep={3} />);
+
+    const street = screen.getByLabelText(/Delivery address/u);
+    expect(
+      screen.getByText("Select an address from the suggestions.")
+    ).toBeTruthy();
+    expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
+
+    fireEvent.change(street, { target: { value: "125 N Main" } });
+    expect(
+      screen.getByText("Select an address from the suggestions.")
+    ).toBeTruthy();
+    expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
+    await advance(320);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: /125 N Main St.*Memphis, TN 38103/u })
+    );
+    expect(document.querySelector(".route-verified")).toBeTruthy();
+    const unit = screen.getByLabelText(/Apt \/ unit/u) as HTMLInputElement;
+    expect(unit.value).toBe("4B");
+    await advance(270);
+
+    expect(
+      screen.getByText(
+        "No long-distance fee. Out-of-state delivery: tax is calculated at checkout."
+      )
+    ).toBeTruthy();
+    const aside = screen.getByRole("complementary", {
+      name: "Order Summary",
+    });
+    expect(within(aside).getByText("Tax")).toBeTruthy();
+    expect(within(aside).queryByText("Arkansas tax")).toBeNull();
+    expect(
+      within(aside).getByText(
+        "Out-of-state delivery (Memphis, TN): Stripe Tax calculates destination tax at checkout."
+      )
+    ).toBeTruthy();
+    expect(
+      within(aside).getByText("125 N Main St, 4B · Memphis, TN 38103")
+    ).toBeTruthy();
+    expect(aside.textContent).not.toContain("AR 38103");
+    expect(aside.textContent).not.toContain("Arkansas tax");
+    expect(within(aside).getByText("Before tax")).toBeTruthy();
+    expect(screen.getAllByText("$349.00 + tax ▴").length).toBeGreaterThan(0);
+
+    fireEvent.click(toggleMobileSummary());
+    const sheet = document.querySelector(".mobile-book-summary-sheet");
+    expect(sheet?.textContent).toContain("Out-of-state delivery (Memphis, TN)");
+    expect(sheet?.textContent).not.toContain("Arkansas tax");
+  });
+
+  it("keeps the unit hidden until verified and clears verification when the street is edited", async () => {
+    stubFetch({
+      suggestions: [
+        { street: "1200 Main St", city: "Little Rock", zip: "72201" },
+      ],
+      route: { travel: false, miles: 0, city: "Little Rock" },
+    });
+    render(<BookingWizard initialPackage="small-home" initialStep={3} />);
+
+    const street = screen.getByLabelText(/Delivery address/u);
+    fireEvent.change(street, { target: { value: "1200 Main" } });
+    await advance(320);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /1200 Main St.*Little Rock, AR 72201/u,
+      })
+    );
+    expect(document.querySelector(".route-verified")).toBeTruthy();
+    const unit = screen.getByLabelText(/Apt \/ unit/u) as HTMLInputElement;
+    expect(unit.value).toBe("");
+    await advance(270);
+
+    expect(screen.getByText("No long-distance fee.")).toBeTruthy();
+    const aside = screen.getByRole("complementary", {
+      name: "Order Summary",
+    });
+    expect(within(aside).getByText("Arkansas tax")).toBeTruthy();
+    expect(within(aside).queryByText("Tax")).toBeNull();
+    expect(within(aside).getByText("Arkansas tax").textContent).toBe(
+      "Arkansas tax"
+    );
+    expect(
+      within(aside).queryByText(/Stripe Tax calculates destination tax/u)
+    ).toBeNull();
+    expect(screen.getAllByText("$349.00 + tax ▴").length).toBeGreaterThan(0);
+
+    fireEvent.change(street, { target: { value: "1200 Main Street" } });
+    expect(document.querySelector(".route-verified")).toBeNull();
+    expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
+    expect(
+      screen.getByText("Select an address from the suggestions.")
+    ).toBeTruthy();
+  });
+});
+
+describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
+  it("shows the breathable help card first, toggles it, and adds a separate summary line", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="small-home" initialStep={4} />);
+
+    const list = document.querySelector(".extras-list");
+    expect(list?.firstElementChild?.className).toContain("extra-help");
+    const toggle = screen.getByRole("switch", {
+      name: "Add Packing and Loading Help",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(
+      screen.getByText(
+        /Labor only · Available nationwide: pack your home and load bins & furniture into your vehicle\. No truck\./u
+      )
+    ).toBeTruthy();
+    expect(
+      screen.getByText("+$330 for Small Home · 2 helpers × 3 hrs")
+    ).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/Draft|Out of state/u);
+
+    const aside = screen.getByRole("complementary", {
+      name: "Order Summary",
+    });
+    expect(within(aside).queryByText("Packing & Loading Help")).toBeNull();
+    expect(within(aside).getAllByText("$349.00").length).toBeGreaterThanOrEqual(
+      2
+    );
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("true");
+    expect(list?.firstElementChild?.className).toContain("on");
+    expect(
+      screen.getByText(/2 helpers × 3 hrs @ \$55\/hr = \$330\.00/u)
+    ).toBeTruthy();
+    expect(
+      screen.getByText(
+        /You bring and drive the SUV, truck, or container\. Helpers bring hands only\./u
+      )
+    ).toBeTruthy();
+    expect(within(aside).getByText("Packing & Loading Help")).toBeTruthy();
+    expect(
+      within(aside).getByText(
+        /2 helpers × 3 hrs @ \$55\/hr · Labor only, no truck/u
+      )
+    ).toBeTruthy();
+    expect(within(aside).getByText("$330.00")).toBeTruthy();
+    expect(within(aside).getAllByText("$679.00").length).toBeGreaterThanOrEqual(
+      2
+    );
+    expect(screen.getAllByText("$679.00 + tax ▴").length).toBeGreaterThan(0);
+
+    fireEvent.click(toggleMobileSummary());
+    const sheet = document.querySelector(".mobile-book-summary-sheet");
+    expect(sheet?.textContent).toContain("Packing & Loading Help");
+    expect(sheet?.textContent).toContain("$330.00");
+    expect(sheet?.textContent).toContain("Arkansas tax");
+
+    fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(within(aside).queryByText("Packing & Loading Help")).toBeNull();
+    expect(within(aside).getAllByText("$349.00").length).toBeGreaterThanOrEqual(
+      2
+    );
+  });
+
+  it("enforces crew minimum hours and restores the recommendation with Reset", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="small-home" initialStep={4} />);
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Add Packing and Loading Help" })
+    );
+
+    const more = screen.getByRole("button", { name: "More helpers" });
+    const fewerHours = screen.getByRole("button", { name: "Fewer hours" });
+
+    fireEvent.click(more);
+    expect(
+      screen.getByText(/3 helpers × 3 hrs @ \$55\/hr = \$495\.00/u)
+    ).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Reset" })).toBeTruthy();
+
+    fireEvent.click(more);
+    expect(
+      screen.getByText(/4 helpers × 4 hrs @ \$55\/hr = \$880\.00/u)
+    ).toBeTruthy();
+    expect(more.hasAttribute("disabled")).toBe(true);
+    expect(fewerHours.hasAttribute("disabled")).toBe(true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Fewer helpers" }));
+    expect(
+      screen.getByText(/3 helpers × 4 hrs @ \$55\/hr = \$660\.00/u)
+    ).toBeTruthy();
+    expect(fewerHours.hasAttribute("disabled")).toBe(false);
+
+    fireEvent.click(fewerHours);
+    expect(
+      screen.getByText(/3 helpers × 3 hrs @ \$55\/hr = \$495\.00/u)
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+    expect(
+      screen.getByText(/2 helpers × 3 hrs @ \$55\/hr = \$330\.00/u)
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Reset" })).toBeNull();
+  });
+
+  it("reveals an alternate helper day with date and arrival window and validates it before continuing", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="small-home" initialStep={4} />);
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Add Packing and Loading Help" })
+    );
+    expect(screen.queryByLabelText("Day")).toBeNull();
+
+    fireEvent.click(screen.getByRole("button", { name: /Pick another day/u }));
+    expect(
+      screen
+        .getByRole("button", { name: /Pick another day/u })
+        .getAttribute("aria-pressed")
+    ).toBe("true");
+    const day = screen.getByLabelText("Day") as HTMLInputElement;
+    const win = screen.getByLabelText("Arrival window") as HTMLSelectElement;
+    expect(day.value).toBe(nextDay);
+    expect(day.min).toBe(initial.deliveryDate);
+    expect(win.value).toBe(DELIVERY_WINDOWS[1]);
+
+    fireEvent.change(day, { target: { value: dayAfter } });
+    fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
+    expect(day.value).toBe(dayAfter);
+    expect(win.value).toBe(DELIVERY_WINDOWS[2]);
+
+    fireEvent.change(day, {
+      target: { value: addDaysToIsoDate(initial.deliveryDate, -1) },
+    });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Continue to Sign & Pay →" })[0]
+    );
+    expect(
+      screen.getByText("Helper day must be on or after your drop-off date.")
+    ).toBeTruthy();
+    expect(screen.getByText("3. Optional add-ons")).toBeTruthy();
+
+    fireEvent.change(day, { target: { value: dayAfter } });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: "Continue to Sign & Pay →" })[0]
+    );
+    expect(screen.getByText("4. Review & sign agreement")).toBeTruthy();
+    expect(
+      screen.getByText(
+        `Labor only · ${formatReadableDate(dayAfter)} · ${shortWindowLabel(DELIVERY_WINDOWS[2])}`
+      )
+    ).toBeTruthy();
+  });
+
+  it("pre-enables help from the homepage CTA with a queued hint on the planner step", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="small-home" initialHelpers />);
+    expect(
+      screen.getByText(
+        "Packing & Loading Help is queued. Review or change it in the Extras step."
+      )
+    ).toBeTruthy();
+    const aside = screen.getByRole("complementary", {
+      name: "Order Summary",
+    });
+    expect(within(aside).getByText("Packing & Loading Help")).toBeTruthy();
+    expect(within(aside).getAllByText("$679.00").length).toBeGreaterThanOrEqual(
+      2
+    );
+  });
+});
+
+describe("BookingWizard Step 4: Review move pass and edit pills", () => {
+  it("renders the move pass, labor strip, Clause 4, and extended consent when helpers are on", () => {
+    stubFetch({});
+    render(
+      <BookingWizard
+        initialPackage="small-home"
+        initialStep={5}
+        initialHelpers
+      />
+    );
+    const pass = document.querySelector(".yb");
+    expect(pass?.textContent).toContain("Your booking");
+    expect(pass?.textContent).toContain("Small Home Move");
+    expect(pass?.textContent).toContain("Packing & Loading Help");
+    expect(pass?.textContent).toContain("Labor only · drop-off day (");
+    expect(pass?.textContent).toContain("2 helpers × 3 hrs");
+    expect(pass?.textContent).not.toMatch(/\[|\]|Draft|Confirm w/u);
+    expect(document.body.textContent).toContain(
+      "Packing and loading help (labor only, no truck)"
+    );
+    expect(document.body.textContent).toContain(
+      "I also understand ArkBins provides labor-only help"
+    );
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit packing and loading help" })
+    );
+    expect(screen.getByText("3. Optional add-ons")).toBeTruthy();
+    expect(
+      screen
+        .getByRole("switch", { name: "Add Packing and Loading Help" })
+        .getAttribute("aria-checked")
+    ).toBe("true");
+  });
+
+  it("sends order, schedule, and details Edit pills back to their own steps", () => {
+    stubFetch({});
+    const { unmount } = render(
+      <BookingWizard initialPackage="small-home" initialStep={5} />
+    );
+    expect(document.body.textContent).not.toContain(
+      "Packing and loading help (labor only, no truck)"
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit order" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+    unmount();
+
+    render(<BookingWizard initialPackage="small-home" initialStep={5} />);
+    fireEvent.click(screen.getByRole("button", { name: "Edit schedule" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+  });
+
+  it("sends the Delivery & contact Edit pill to Details", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="small-home" initialStep={5} />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Edit delivery and contact" })
+    );
+    expect(screen.getByText("2. Where should we deliver?")).toBeTruthy();
+  });
+});

@@ -1,7 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 
-import { formatFullAddressLine } from "../lib/address-lookup";
 import {
   formatReadableDate,
   formatUsPhone,
@@ -15,24 +13,33 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
+  MOVE_PACKAGES,
   REPLACEMENT_FEES,
   formatPriceCompact,
   formatRentalLength,
 } from "../lib/bundles";
+import {
+  cityState,
+  helperCountLabel,
+  isOutOfStateCity,
+  shortWindowLabel,
+} from "../lib/packing-help";
 import { formatCurrency } from "../lib/tax";
 
-/** Wizard panels the recap rows send the customer back to. */
+/** Wizard panels the recap edit pills send the customer back to. */
 export const REVIEW_EDIT_STEP = {
   order: 1,
   schedule: 2,
   details: 3,
+  helpers: 4,
 } as const satisfies Record<string, BookingStep>;
 
 interface BookingReviewStepProps {
   values: BookingFormValues;
-  orderLabel: string;
-  dueLabel: string;
   pickupDate: string;
+  /** Pre-tax order total (bin rental + extras + labor), before Stripe Tax. */
+  due: number;
   deposit: number;
   errors: FieldErrors;
   onAcceptChange: (accepted: boolean) => void;
@@ -43,37 +50,11 @@ interface BookingReviewStepProps {
 const describedBy = (...ids: (string | false)[]) =>
   ids.filter(Boolean).join(" ") || undefined;
 
-interface RecapRowProps {
-  label: string;
-  children: ReactNode;
-  editLabel?: string;
-  onEdit?: () => void;
-}
-
-const RecapRow = ({ label, children, editLabel, onEdit }: RecapRowProps) => (
-  <div className="review-recap-row">
-    <dt>{label}</dt>
-    <dd>
-      <span className="review-recap-value">{children}</span>
-      {onEdit && (
-        <button
-          type="button"
-          className="review-edit-btn"
-          aria-label={editLabel}
-          onClick={onEdit}
-        >
-          Edit
-        </button>
-      )}
-    </dd>
-  </div>
-);
-
+// oxlint-disable-next-line complexity -- one review pass renders move pass, agreement and signature together.
 export const BookingReviewStep = ({
   values,
-  orderLabel,
-  dueLabel,
   pickupDate,
+  due,
   deposit,
   errors,
   onAcceptChange,
@@ -81,77 +62,181 @@ export const BookingReviewStep = ({
   onEditStep,
 }: BookingReviewStepProps) => {
   const hasDeposit = deposit > 0;
-  const deliveryAddress = formatFullAddressLine({
-    street: values.deliveryStreet,
-    unit: values.deliveryUnit,
-    city: values.deliveryCity,
-    zip: values.deliveryZip,
-  });
-  const pickupAddress = values.samePickupAddress
-    ? undefined
-    : formatFullAddressLine({
-        street: values.pickupStreet,
-        unit: values.pickupUnit,
-        city: values.pickupCity,
-        zip: values.pickupZip,
-      });
+  const activePkg = MOVE_PACKAGES[values.pkg];
+  const totalBins = activePkg.bins + values.extraTenBins * 10;
+  const totalDollies = activePkg.dollies + values.extraDollies;
+  const totalDonationBins = values.donationBins;
+  const hasBlankets = activePkg.includesBlankets || values.blanketPacks > 0;
+  const outOfStateDelivery = isOutOfStateCity(values.deliveryCity);
+  const outOfStatePickup =
+    !values.samePickupAddress && isOutOfStateCity(values.pickupCity);
+  const crossState = outOfStateDelivery || outOfStatePickup;
+  const longDistance = values.outOfTownMove && !values.samePickupAddress;
+  const coverageClause =
+    crossState || longDistance
+      ? `with delivery and pickup (subject to route availability; routes over ${LONG_DISTANCE_FREE_MILES} driving miles include a ${formatPriceCompact(ADDON_PRICING.outOfTownMove)} long-distance pickup fee).`
+      : "with statewide delivery and pickup (subject to route availability).";
+  const helperWhen =
+    values.helperDay === "other"
+      ? `${formatReadableDate(values.helperOtherDate)} · ${shortWindowLabel(values.helperOtherWindow)}`
+      : `drop-off day (${formatReadableDate(values.deliveryDate)})`;
+  const deliveryCityLine = values.deliveryAddressVerified
+    ? `${cityState(values.deliveryCity)} ${values.deliveryZip}`
+    : "Select delivery address in Step 3";
+  const pickupCityLine = values.pickupAddressVerified
+    ? `${cityState(values.pickupCity)} ${values.pickupZip}`
+    : "Select pickup address in Step 3";
 
   return (
     <div className="wizard-body review-step">
-      <section className="review-recap" aria-labelledby="review-recap-title">
-        <h3 id="review-recap-title" className="review-section-title">
-          Your booking
-        </h3>
-        <dl className="review-recap-list">
-          <RecapRow
-            label="Order"
-            editLabel="Edit order"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.order)}
-          >
-            <span>{orderLabel}</span>
-            <span>{dueLabel}</span>
-          </RecapRow>
-          <RecapRow
-            label="Schedule"
-            editLabel="Edit schedule"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
-          >
+      <section className="yb" aria-labelledby="review-recap-title">
+        <div className="yb-head">
+          <div className="yb-top">
+            <span className="yb-eyebrow" id="review-recap-title">
+              Your booking
+            </span>
+            <button
+              type="button"
+              className="yb-edit"
+              aria-label="Edit order"
+              onClick={() => onEditStep(REVIEW_EDIT_STEP.order)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="yb-title">
+            <h3>{activePkg.name}</h3>
+            <b className="yb-total">
+              {formatCurrency(due)}
+              <small> + tax</small>
+            </b>
+          </div>
+          <div className="yb-gear">
+            <span>{totalBins} bins</span>
             <span>
-              Drop-off {formatReadableDate(values.deliveryDate)} ·{" "}
-              {values.deliveryWindow}
+              {totalDollies} {totalDollies === 1 ? "dolly" : "dollies"}
             </span>
             <span>
-              Pickup {formatReadableDate(pickupDate)} · {values.pickupWindow} (
-              {formatRentalLength(values.rentalDays)})
+              {totalDonationBins} red donation{" "}
+              {totalDonationBins === 1 ? "bin" : "bins"}
             </span>
-          </RecapRow>
-          <RecapRow
-            label={pickupAddress ? "Addresses" : "Address"}
-            editLabel="Edit address"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.details)}
-          >
-            <span>
-              {pickupAddress ? "Drop-off: " : ""}
-              {deliveryAddress}
+            {hasBlankets && <span>moving blankets</span>}
+            {longDistance && (
+              <span className="yb-gear-fee">
+                Long-distance pickup (+
+                {formatPriceCompact(ADDON_PRICING.outOfTownMove)})
+              </span>
+            )}
+          </div>
+        </div>
+
+        {values.helperOn && (
+          <div className="yb-help">
+            <i className="yb-dot" aria-hidden="true" />
+            <div className="yb-help-t">
+              <strong>Packing &amp; Loading Help</strong>
+              <span>Labor only · {helperWhen}</span>
+            </div>
+            <div className="yb-help-r">
+              <b>
+                {helperCountLabel(values.helperCrew)} × {values.helperHours} hrs
+              </b>
+              <button
+                type="button"
+                className="yb-edit"
+                aria-label="Edit packing and loading help"
+                onClick={() => onEditStep(REVIEW_EDIT_STEP.helpers)}
+              >
+                Edit
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="yb-band">
+          <div className="yb-bar">
+            <span className="yb-bl">Schedule</span>
+            <span className="yb-len">
+              {formatRentalLength(values.rentalDays)}
             </span>
-            {pickupAddress && <span>Pickup: {pickupAddress}</span>}
-          </RecapRow>
-          <RecapRow
-            label="Contact"
-            editLabel="Edit contact"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.details)}
-          >
-            <span>{sanitizeName(values.fullName)}</span>
-            <span>
-              {formatUsPhone(values.phone)} · {sanitizeEmail(values.email)}
-            </span>
-          </RecapRow>
-          {hasDeposit && (
-            <RecapRow label="Deposit">
-              <span>{formatCurrency(deposit)} refundable</span>
-            </RecapRow>
-          )}
-        </dl>
+            <button
+              type="button"
+              className="yb-edit"
+              aria-label="Edit schedule"
+              onClick={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="yb-sched">
+            <div className="yb-cell">
+              <span className="yb-lab">
+                <i className="yb-dot t" aria-hidden="true" />
+                Drop-off
+              </span>
+              <strong>{formatReadableDate(values.deliveryDate)}</strong>
+              <span className="yb-time">
+                {shortWindowLabel(values.deliveryWindow)}
+              </span>
+            </div>
+            <div className="yb-cell">
+              <span className="yb-lab">
+                <i className="yb-dot p" aria-hidden="true" />
+                Pickup
+              </span>
+              <strong>{formatReadableDate(pickupDate)}</strong>
+              <span className="yb-time">
+                {shortWindowLabel(values.pickupWindow)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div className="yb-band yb-foot">
+          <div className="yb-bar">
+            <span className="yb-bl">Delivery &amp; contact</span>
+            <button
+              type="button"
+              className="yb-edit"
+              aria-label="Edit delivery and contact"
+              onClick={() => onEditStep(REVIEW_EDIT_STEP.details)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="yb-cols">
+            <div className="yb-cell">
+              <span className="yb-lab">
+                {values.samePickupAddress
+                  ? "Delivery address"
+                  : "Drop-off address"}
+              </span>
+              <strong>
+                {values.deliveryStreet}
+                {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""}
+              </strong>
+              <span>{deliveryCityLine}</span>
+              {!values.samePickupAddress && (
+                <>
+                  <span className="yb-lab yb-lab2">Pickup address</span>
+                  {values.pickupAddressVerified && (
+                    <strong>
+                      {values.pickupStreet}
+                      {values.pickupUnit ? `, ${values.pickupUnit}` : ""}
+                    </strong>
+                  )}
+                  <span>{pickupCityLine}</span>
+                </>
+              )}
+            </div>
+            <div className="yb-cell">
+              <span className="yb-lab">Contact</span>
+              <strong>{sanitizeName(values.fullName)}</strong>
+              <span>{formatUsPhone(values.phone)}</span>
+              <span className="yb-em">{sanitizeEmail(values.email)}</span>
+            </div>
+          </div>
+        </div>
       </section>
 
       <section className="agreement" aria-labelledby="agreement-title">
@@ -167,9 +252,8 @@ export const BookingReviewStep = ({
                 ? "priced as 4 weeks"
                 : `${values.rentalDays} days`}
               ), from drop-off on {formatReadableDate(values.deliveryDate)} to
-              pickup on {formatReadableDate(pickupDate)}, with statewide
-              delivery and pickup (subject to route availability). Extra weeks
-              are {formatCurrency(ADDON_PRICING.extraWeek)} each.
+              pickup on {formatReadableDate(pickupDate)}, {coverageClause} Extra
+              weeks are {formatCurrency(ADDON_PRICING.extraWeek)} each.
             </p>
           </li>
           <li>
@@ -196,6 +280,20 @@ export const BookingReviewStep = ({
               billed only if missing or damaged beyond normal wear after pickup.
             </p>
           </li>
+          {values.helperOn && (
+            <li>
+              <h4>Packing and loading help (labor only, no truck)</h4>
+              <p>
+                ArkBins helpers (available nationwide) provide labor only: they
+                pack your home and load your bins and furniture into your
+                vehicle. ArkBins does not provide a truck, does not drive, and
+                helpers do not haul in their personal cars, including filled
+                red-lid donation bins. You bring and drive the SUV, truck, or
+                container and are responsible for securing the load. Pianos,
+                safes, and other very heavy items are excluded.
+              </p>
+            </li>
+          )}
         </ol>
       </section>
 
@@ -224,6 +322,15 @@ export const BookingReviewStep = ({
               Privacy Policy
             </Link>
             , and non-refundable booking policy.{" "}
+            {values.helperOn && (
+              <>
+                I also understand ArkBins provides labor-only help with no
+                moving truck, that helpers never drive my vehicle or carry my
+                belongings (including filled red-lid donation bins) in their
+                personal cars, and that I am responsible for securing the load
+                before driving.{" "}
+              </>
+            )}
             <span className="req-star" aria-hidden="true">
               *
             </span>

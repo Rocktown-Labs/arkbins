@@ -4,6 +4,15 @@ import {
   REPLACEMENT_FEES,
   formatPriceCompact,
 } from "./bundles";
+import {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  HELPER_RATE,
+  helperLaborTotal,
+  helperMinHours,
+} from "./packing-help";
 
 const EXTRA_WEEK = formatPriceCompact(ADDON_PRICING.extraWeek);
 const EXTRA_DONATION_BIN = formatPriceCompact(ADDON_PRICING.extraDonationBin);
@@ -11,6 +20,13 @@ const OUT_OF_TOWN = formatPriceCompact(ADDON_PRICING.outOfTownMove);
 const BIN_FEE = formatPriceCompact(REPLACEMENT_FEES.bin);
 const DOLLY_FEE = formatPriceCompact(REPLACEMENT_FEES.dolly);
 const BLANKET_FEE = formatPriceCompact(REPLACEMENT_FEES.blanket);
+const HELPER_RATE_LABEL = formatPriceCompact(HELPER_RATE);
+const HELPER_MIN_TOTAL_1 = formatPriceCompact(
+  helperLaborTotal(true, 1, HELPER_MIN_HOURS)
+);
+const HELPER_MIN_TOTAL_2 = formatPriceCompact(
+  helperLaborTotal(true, 2, HELPER_MIN_HOURS)
+);
 
 export interface FaqItem {
   q: string;
@@ -24,7 +40,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "What is included with every rental?",
-    a: "Every package includes heavy-duty 27-gallon bins, rolling dollies, statewide Arkansas delivery and pickup, a two-week (14-day) rental (or a cheaper 1-week rental), built-in QR bin tracking in ArkBins, and 1 free red-lid donation bin. Apartment, Small Home, and Large Home packages also include moving blankets. All rentals include priority scheduling. ArkBins rents and transports the bins; we are not a household moving crew.",
+    a: "Every package includes heavy-duty 27-gallon black bins with yellow snap-on lids, rolling dollies, statewide Arkansas delivery and pickup, a two-week (14-day) rental (or a cheaper 1-week rental), built-in QR bin tracking in ArkBins, and 1 free red-lid donation bin (black bin, red snap-on lid). Apartment, Small Home, and Large Home packages also include moving blankets. All rentals include priority scheduling. Need hands on move day? Add optional nationwide Packing & Loading Help in Extras to pack your home and load both bins and furniture into your own SUV, rental truck, or container (ArkBins does not bring or drive a moving truck).",
   },
   {
     q: "What if I need extra time beyond two weeks?",
@@ -56,6 +72,26 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "Can I use ArkBins with movers or a rental truck?",
-    a: "Yes. ArkBins supplies and transports the bins, and you move them yourself or with any moving company or rental truck you choose. Movers like them because the rigid handles, uniform stacks, and rolling dollies load faster than cardboard.",
+    a: "Yes. You can move the bins yourself, hire any moving company you like, or add ArkBins Packing & Loading Help right in the Extras step of booking. Our helpers (available nationwide) pack your bins and load both bins and household furniture into your own SUV, rental truck, or container, and the rigid handles and rolling dollies load faster than cardboard.",
+  },
+  {
+    q: "Do ArkBins helpers bring a moving truck?",
+    a: "No. Packing & Loading Help is labor only. You bring and drive the SUV, pickup, rental truck (such as U-Haul, Penske, or Budget), or container (such as PODS or U-Box), and our helpers (available nationwide) arrive in their own car.",
+  },
+  {
+    q: "Will helpers load furniture as well as ArkBins bins?",
+    a: "Yes. Available nationwide. Helpers pack your home into our black 27-gallon bins with yellow snap-on lids and load both packed bins and household furniture (couches, beds, dressers, tables, and standard appliances) into your vehicle or container.",
+  },
+  {
+    q: "How much does Packing & Loading Help cost?",
+    a: `Packing & Loading Help is a flat ${HELPER_RATE_LABEL}/helper-hr with a ${HELPER_MIN_HOURS}-hour minimum (1 helper for ${HELPER_MIN_HOURS} hours is ${HELPER_MIN_TOTAL_1}; 2 helpers for ${HELPER_MIN_HOURS} hours is ${HELPER_MIN_TOTAL_2}). In the Extras step you can book ${HELPER_MIN_CREW} to ${HELPER_MAX_CREW} helpers for ${HELPER_MIN_HOURS} to ${HELPER_MAX_HOURS} hours; 3 helpers require at least ${helperMinHours(3)} hours and 4 helpers require at least ${helperMinHours(4)} hours. Labor is billed as its own line at checkout, separate from bin rental, and tax is calculated at checkout.`,
+  },
+  {
+    q: "Can helpers come on a different day than my bin drop-off?",
+    a: "Yes. Inside the Extras step of booking, you can set your helper visit for the same day as bin drop-off or pick another day and a 2-hour arrival window that fits your move.",
+  },
+  {
+    q: "What items are off-limits, and who secures the load for the road?",
+    a: "Helpers never drive your vehicle or put your belongings (including filled red-lid donation bins) in their personal cars; set filled donation bins out with your empty bins for ArkBins' scheduled pickup. Pianos, safes, and other very heavy items are excluded. You provide tie-down straps and secure the load before driving.",
   },
 ];
