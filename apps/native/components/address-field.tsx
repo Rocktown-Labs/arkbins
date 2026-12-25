@@ -7,6 +7,7 @@ import { Pressable, Text, View } from "react-native";
 import { ErrorText, Field, Hint } from "@/components/ui";
 import { api } from "@/lib/api";
 import { failure, send } from "@/lib/http";
+import { cityState, isOutOfStateCity } from "@/lib/shared";
 
 type Choice = Extract<
   InferResponseType<(typeof api)["address-search"]["$post"], 200>,
@@ -80,23 +81,40 @@ export const AddressField = ({
         placeholder="Start typing your street address"
         error={error}
         onChangeText={(text) =>
-          onChange({ street: text, verified: false, city: "", zip: "" })
+          onChange({
+            street: text,
+            unit: "",
+            verified: false,
+            city: "",
+            zip: "",
+          })
         }
       />
       {verified ? (
         <Hint>
-          ✓ {value.city} {value.zip}
+          ✓ {cityState(value.city)} {value.zip}
+          {isOutOfStateCity(value.city)
+            ? " · Verified · Out of state"
+            : " · Verified"}
         </Hint>
       ) : null}
       {!verified && items.length > 0 ? (
         <View className="border-cream-border overflow-hidden rounded-xl border bg-white">
           {items.map((item) => (
             <Pressable
-              key={`${item.street}-${item.zip}`}
+              key={`${item.street}-${item.city}-${item.zip}-${item.unit ?? ""}`}
               accessibilityRole="button"
               onPress={() => {
+                // Re-picking the same address keeps its unit; a different
+                // suggestion never inherits the old one (website rule).
+                const sameAddress =
+                  street.trim().toLowerCase() ===
+                    item.street.trim().toLowerCase() &&
+                  cityState(value.city) === cityState(item.city) &&
+                  value.zip === item.zip;
                 onChange({
                   street: item.street,
+                  unit: item.unit ?? (sameAddress ? value.unit : ""),
                   city: item.city,
                   zip: item.zip,
                   verified: true,
@@ -105,20 +123,25 @@ export const AddressField = ({
               }}
               className="border-cream-border active:bg-cream min-h-12 justify-center border-b px-3 py-2"
             >
-              <Text className="text-pine-deep text-base">{item.street}</Text>
+              <Text className="text-pine-deep text-base">
+                {item.street}
+                {item.unit ? `, ${item.unit}` : ""}
+              </Text>
               <Text className="text-sage text-sm">
-                {item.city} {item.zip}
+                {cityState(item.city)} {item.zip}
               </Text>
             </Pressable>
           ))}
         </View>
       ) : null}
       {!verified && <ErrorText>{notice}</ErrorText>}
-      <Field
-        label="Apt, suite or unit (optional)"
-        value={value.unit}
-        onChangeText={(text) => onChange({ unit: text })}
-      />
+      {verified ? (
+        <Field
+          label="Apt, suite or unit (optional)"
+          value={value.unit}
+          onChangeText={(text) => onChange({ unit: text })}
+        />
+      ) : null}
     </View>
   );
 };

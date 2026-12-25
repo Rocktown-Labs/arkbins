@@ -27,6 +27,7 @@ import {
 } from "@/components/ui";
 import { PackageCard, ReceiptCard } from "@/components/vibrant/cards";
 import type { ReceiptLine } from "@/components/vibrant/cards";
+import { HelperCard, HelperStrip } from "@/components/vibrant/helpers";
 import {
   CreamSheet,
   HeroHeader,
@@ -57,14 +58,17 @@ import {
 } from "@/lib/booking";
 import type { RouteCheck, ShownStep } from "@/lib/booking";
 import { FONTS } from "@/lib/fonts";
+import { followBooking } from "@/lib/helpers";
 import { failure, send } from "@/lib/http";
 import { useServerInfo } from "@/lib/session";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   RENTAL_DAYS_OPTIONS,
   addDaysToIsoDate,
+  cityState,
   createInitialBookingValues,
   formatCurrency,
   REPLACEMENT_FEES,
@@ -75,6 +79,8 @@ import {
   formatUsPhone,
   getAvailableDeliveryWindows,
   getMinDeliveryDate,
+  helperLine,
+  isOutOfStateCity,
   reconcileDeliveryTiming,
   validateFullBooking,
 } from "@/lib/shared";
@@ -245,12 +251,15 @@ const BookScreen = () => {
   const [busy, setBusy] = useState(false);
   const [failureText, setFailureText] = useState("");
 
+  // Helper plans follow package and drop-off changes (same rules as the website).
   const set = (patch: Partial<BookingFormValues>) =>
-    setValues((v) => ({ ...v, ...patch }));
+    setValues((v) => followBooking(v, { ...v, ...patch }));
+  const update = (fn: (v: BookingFormValues) => BookingFormValues) =>
+    setValues(fn);
   const request = routeRequest(values);
   const requestJson = request ? JSON.stringify(request) : "";
   const ready = routeReady(values, route);
-  const quote = quoteFor(values, ready ? route.taxRateBps : null);
+  const quote = quoteFor(values);
   const pkg = MOVE_PACKAGES[values.pkg];
   const windows = getAvailableDeliveryWindows(values.deliveryDate);
   const dates = useMemo(() => {
@@ -265,7 +274,7 @@ const BookScreen = () => {
     const fix = reconcileDeliveryTiming(values);
     if (fix) {
       // oxlint-disable-next-line react/set-state-in-effect -- keep the delivery date valid as the clock moves (web rule).
-      setValues((v) => ({ ...v, ...fix }));
+      setValues((v) => followBooking(v, { ...v, ...fix }));
     }
   }, [values]);
 
@@ -370,9 +379,6 @@ const BookScreen = () => {
       }
       return;
     }
-    if (!quote.taxKnown) {
-      return;
-    }
     const body = JSON.stringify(
       checkoutBody(
         result.sanitized,
@@ -440,10 +446,14 @@ const BookScreen = () => {
   const stepIndex = SHOWN_STEPS.findIndex((s) => s.id === step);
   const topErrors = Object.values(errors).filter(Boolean);
   const hero = HERO[step];
-  const subtotal = formatCurrency(quote.pricing.taxableSubtotal);
-  const shownTotal = quote.taxKnown ? quote.due : subtotal;
-  const payBlocked =
-    !quote.taxKnown || Boolean(info?.turnstileSiteKey && !token);
+  const payBlocked = Boolean(info?.turnstileSiteKey && !token);
+  const crossState =
+    isOutOfStateCity(values.deliveryCity) ||
+    (!values.samePickupAddress && isOutOfStateCity(values.pickupCity));
+  const coverageClause =
+    crossState || (values.outOfTownMove && !values.samePickupAddress)
+      ? `with delivery and pickup (subject to route availability; routes over ${LONG_DISTANCE_FREE_MILES} driving miles include a ${formatPriceCompact(ADDON_PRICING.outOfTownMove)} long-distance pickup fee).`
+      : "with statewide delivery and pickup (subject to route availability).";
 
   const receiptLines: ReceiptLine[] = quote.pricing.lineItems.map((item) => {
     if (item.id === "package") {
@@ -472,6 +482,15 @@ const BookScreen = () => {
       muted: item.amount === 0,
     };
   });
+  if (values.helperOn) {
+    receiptLines.push({
+      key: "helpers",
+      label: "Packing & Loading Help",
+      detail: `${helperLine(values.helperCrew, values.helperHours)}\nLabor only, no truck`,
+      value: formatCurrency(quote.labor),
+      dot: C.coral,
+    });
+  }
   if (quote.pricing.promoDiscountAmount > 0) {
     receiptLines.push({
       key: "promo",
@@ -480,6 +499,7 @@ const BookScreen = () => {
       muted: true,
     });
   }
+  const whereCity = ready ? route.city : values.deliveryCity;
   const receiptMeta: ReceiptLine[] = [
     {
       key: "delivery",
@@ -494,13 +514,13 @@ const BookScreen = () => {
     {
       key: "city",
       label: "Where",
-      value: ready ? route.city : values.deliveryCity || "Address not checked",
+      value: whereCity ? cityState(whereCity) : "Address not checked",
     },
     {
       key: "tax",
-      label: "Sales tax",
-      value: quote.taxKnown ? quote.taxLabel : "calculated at checkout",
-      muted: !quote.taxKnown,
+      label: quote.taxRowLabel,
+      value: quote.taxLabel,
+      muted: true,
     },
   ];
 
@@ -535,6 +555,13 @@ const BookScreen = () => {
             icon: "calendar",
             hidden: step === 1,
             onPress: () => goTo(1),
+          },
+          {
+            key: "helpers",
+            label: "Packing & Loading Help",
+            icon: "person.2",
+            hidden: step === 4,
+            onPress: () => goTo(4),
           },
           {
             key: "contact",
@@ -766,7 +793,7 @@ const BookScreen = () => {
                   ) : null}
                   {ready ? (
                     <Notice tone="sage">
-                      ✓ Route checked: {route.city}
+                      ✓ Route checked: {cityState(route.city)}
                       {route.travel
                         ? `, ${Math.round(route.miles)} miles (out-of-town move)`
                         : ""}
@@ -793,6 +820,8 @@ const BookScreen = () => {
 
             {step === 4 && (
               <>
+                <SectionHead title="Help on moving day" aside="Optional" />
+                <HelperCard values={values} errors={errors} update={update} />
                 <SectionHead title="Add-ons" aside="Optional" />
                 <Card>
                   <Stepper
@@ -861,13 +890,14 @@ const BookScreen = () => {
                   <ReceiptCard
                     lines={receiptLines}
                     meta={receiptMeta}
-                    totalLabel={
-                      quote.taxKnown ? "Total due today" : "Total before tax"
-                    }
-                    total={shownTotal}
-                    footnote="Estimated. Stripe confirms the final amount."
+                    totalLabel="Before tax"
+                    total={quote.due}
+                    footnote="Tax is calculated by Stripe at checkout for your address."
                   />
                 </View>
+                {values.helperOn ? (
+                  <HelperStrip values={values} onEdit={() => goTo(4)} />
+                ) : null}
                 {info?.testPayments ? (
                   <Notice tone="coral">
                     Test checkout. Stripe opens in test mode: no real payment is
@@ -875,11 +905,10 @@ const BookScreen = () => {
                     4242, any future expiry, any 3-digit CVC.
                   </Notice>
                 ) : null}
-                {quote.taxKnown ? null : (
+                {ready ? null : (
                   <Notice>
-                    {ready
-                      ? "Online checkout is open only where ArkBins has a verified tax rate (Searcy for now). Contact ArkBins to book this address."
-                      : "Return to Details to verify your delivery address before checkout."}
+                    Return to Details to verify your delivery address before
+                    checkout.
                   </Notice>
                 )}
                 <Card>
@@ -893,9 +922,9 @@ const BookScreen = () => {
                       : `${values.rentalDays} days`}
                     ), from drop-off on{" "}
                     {formatReadableDate(values.deliveryDate)} to pickup on{" "}
-                    {formatReadableDate(quote.pickupDate)}, with statewide
-                    delivery and pickup (subject to route availability). Extra
-                    weeks are {formatCurrency(ADDON_PRICING.extraWeek)} each.
+                    {formatReadableDate(quote.pickupDate)}, {coverageClause}{" "}
+                    Extra weeks are {formatCurrency(ADDON_PRICING.extraWeek)}{" "}
+                    each.
                   </Body>
                   <Body strong>Payment and cancellations</Body>
                   <Body>
@@ -915,6 +944,23 @@ const BookScreen = () => {
                     billed only if missing or damaged beyond normal wear after
                     pickup.
                   </Body>
+                  {values.helperOn ? (
+                    <>
+                      <Body strong>
+                        Packing and loading help (labor only, no truck)
+                      </Body>
+                      <Body>
+                        ArkBins helpers (available nationwide) provide labor
+                        only: they pack your home and load your bins and
+                        furniture into your vehicle. ArkBins does not provide a
+                        truck, does not drive, and helpers do not haul in their
+                        personal cars, including filled red-lid donation bins.
+                        You bring and drive the SUV, truck, or container and are
+                        responsible for securing the load. Pianos, safes, and
+                        other very heavy items are excluded.
+                      </Body>
+                    </>
+                  ) : null}
                 </Card>
                 <SignaturePad
                   value={values.eSignature}
@@ -922,7 +968,11 @@ const BookScreen = () => {
                   onChange={(t) => set({ eSignature: t })}
                 />
                 <Toggle
-                  label="I have read the agreement above and agree to the Terms, Privacy Policy, and non-refundable booking policy."
+                  label={`I have read the agreement above and agree to the Terms, Privacy Policy, and non-refundable booking policy.${
+                    values.helperOn
+                      ? " I also understand ArkBins provides labor-only help with no moving truck, that helpers never drive my vehicle or carry my belongings (including filled red-lid donation bins) in their personal cars, and that I am responsible for securing the load before driving."
+                      : ""
+                  }`}
                   value={values.acceptedPolicy}
                   onChange={(ok) => set({ acceptedPolicy: ok })}
                 />
@@ -949,7 +999,7 @@ const BookScreen = () => {
                 ? "Test mode · no real charge"
                 : "Secure checkout"
             }
-            value={shownTotal}
+            value={quote.due}
           />
           <Button
             label="Pay now"
@@ -966,7 +1016,7 @@ const BookScreen = () => {
         <GlassBar>
           <BarSummary
             label={`${quote.bins} bins · ${formatRentalLength(values.rentalDays)}`}
-            value={subtotal}
+            value={quote.due}
           />
           <Button
             label="Continue"

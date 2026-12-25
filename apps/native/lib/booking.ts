@@ -10,6 +10,8 @@ import {
   deliveryWindowCode,
   formatCurrency,
   formatFullAddressLine,
+  helperLaborTotal,
+  isOutOfStateCity,
   kitFromPackage,
   validateStep,
 } from "@/lib/shared";
@@ -111,7 +113,9 @@ export const validateUpTo = (
   return null;
 };
 
-export const quoteFor = (v: BookingFormValues, taxRateBps: number | null) => {
+// Tax is calculated by Stripe at checkout for the delivery address, so the app shows
+// the pre-tax total (gear plus any Packing & Loading Help), like the website.
+export const quoteFor = (v: BookingFormValues) => {
   const pkg = MOVE_PACKAGES[v.pkg];
   const pricing = calculateOrderPricing({
     pkg: v.pkg,
@@ -123,19 +127,16 @@ export const quoteFor = (v: BookingFormValues, taxRateBps: number | null) => {
     donationBins: v.donationBins,
     outOfTownMove: v.outOfTownMove && !v.samePickupAddress,
   });
-  // Same rounding as the website: whole cents of tax on the taxable subtotal.
-  const tax =
-    Math.round(
-      (Math.round(pricing.taxableSubtotal * 100) * (taxRateBps ?? 0)) / 10_000
-    ) / 100;
+  const labor = helperLaborTotal(v.helperOn, v.helperCrew, v.helperHours);
   return {
     bins: pkg.bins + v.extraTenBins * 10,
     dollies: pkg.dollies + v.extraDollies,
     pickupDate: addDaysToIsoDate(v.deliveryDate, v.rentalDays),
     pricing,
-    taxKnown: taxRateBps !== null,
-    taxLabel: taxRateBps === null ? "Not calculated" : formatCurrency(tax),
-    due: formatCurrency(pricing.taxableSubtotal + tax),
+    labor,
+    taxRowLabel: isOutOfStateCity(v.deliveryCity) ? "Tax" : "Arkansas tax",
+    taxLabel: "Added at checkout",
+    due: formatCurrency(pricing.taxableSubtotal + labor),
   };
 };
 
@@ -155,6 +156,7 @@ export const checkoutBody = (
   pickupAddress: pickup,
   contactPhone: v.phone,
   notes: v.notes || undefined,
+  ...(v.helpers ? { helpers: v.helpers } : {}),
   extras: {
     stacks: v.extraTenBins,
     dollies: v.extraDollies,
