@@ -225,7 +225,6 @@ export const BookingWizard = ({
     travel: boolean;
     miles: number;
     city: string;
-    taxRateBps: number | null;
   }>();
   const [retry, setRetry] = useState(0);
   const [routeError, setRouteError] = useState("");
@@ -234,15 +233,11 @@ export const BookingWizard = ({
     route &&
     request === route.request &&
     route.travel === values.outOfTownMove;
-  const taxRate = ready ? route.taxRateBps : null;
-  const taxKnown = taxRate !== null;
-  const canCheckout = taxKnown && !busy;
-  const tax =
-    Math.round(
-      (Math.round(pricing.taxableSubtotal * 100) * (taxRate ?? 0)) / 10_000
-    ) / 100;
-  const due = formatCurrency(pricing.taxableSubtotal + tax);
-  const taxLabel = taxKnown ? formatCurrency(tax) : "Not calculated";
+  // Stripe Tax works out the tax for the customer's address at checkout, so checkout is
+  // open for any address that passes the route check.
+  const canCheckout = Boolean(ready) && !busy;
+  const due = formatCurrency(pricing.taxableSubtotal);
+  const taxLabel = "Added at checkout";
   useEffect(() => {
     if (!request) {
       return;
@@ -271,11 +266,10 @@ export const BookingWizard = ({
             travel: z.boolean(),
             miles: z.number().nonnegative(),
             city: z.string().min(1),
-            taxRateBps: z.number().int().nonnegative().nullish(),
           })
           .parse(await r.json());
         if (!controller.signal.aborted) {
-          setRoute({ ...data, request, taxRateBps: data.taxRateBps ?? null });
+          setRoute({ ...data, request });
           setValues((v) => ({ ...v, outOfTownMove: data.travel }));
         }
       } catch {
@@ -485,9 +479,6 @@ export const BookingWizard = ({
       setStep(3);
       return;
     }
-    if (!taxKnown) {
-      return;
-    }
     const { city } = route;
     const body = JSON.stringify({
       email: v.email,
@@ -582,11 +573,10 @@ export const BookingWizard = ({
               </span>
             </div>
 
-            {step === 5 && !taxKnown && (
+            {step === 5 && !ready && (
               <div className="wizard-error-banner" role="alert">
-                {ready
-                  ? "Online checkout is open only where ArkBins has a verified tax rate (Searcy for now). We don't guess tax for other cities, so contact ArkBins to book this address."
-                  : "Return to Details to verify your delivery address before checkout."}
+                Return to Details to verify your delivery address before
+                checkout.
               </div>
             )}
 
@@ -1024,9 +1014,7 @@ export const BookingWizard = ({
                   totalDollies,
                   totalDonationBins
                 )}
-                dueLabel={
-                  taxKnown ? `Due today ${due}` : `${due} before Arkansas tax`
-                }
+                dueLabel={`Due today ${due} + tax`}
                 pickupDate={pickupDate}
                 deposit={REFUNDABLE_DEPOSIT}
                 errors={errors}
@@ -1136,15 +1124,14 @@ export const BookingWizard = ({
           )}
 
           <div className="summary-total">
-            <span>{taxKnown ? "Due today" : "Before tax"}</span>
+            <span>Before tax</span>
             <strong>{due}</strong>
           </div>
 
-          {taxKnown && (
-            <p className="summary-stripe-note">
-              Estimated total. Confirm the final amount at checkout.
-            </p>
-          )}
+          <p className="summary-stripe-note">
+            Tax is calculated by Stripe at checkout for your address. Confirm
+            the final amount there.
+          </p>
 
           {step < 5 && (
             <div className="summary-schedule">
@@ -1246,8 +1233,7 @@ export const BookingWizard = ({
                 {totalBins} bins · {formatRentalLength(values.rentalDays)}
               </span>
               <strong>
-                {due}
-                {!taxKnown && " before tax"} {mobileSummaryOpen ? "▾" : "▴"}
+                {due}+ tax {mobileSummaryOpen ? "▾" : "▴"}
               </strong>
             </button>
             {step < 5 ? (

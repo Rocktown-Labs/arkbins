@@ -177,35 +177,6 @@ describe("preview boot without optional secrets", () => {
 });
 
 describe("unauthenticated guest checkout", () => {
-  test("rejects unknown delivery tax before reserving stock or opening Stripe", async () => {
-    const input = booking({
-      city: "Little Rock",
-      deliveryAddress: "200 Demo Lane, Little Rock",
-      email: "unknown-tax@example.invalid",
-    });
-    const capacity = () =>
-      db.prepare(capacitySql).bind(input.startDate, 14).first("freeTotes");
-    const before = await capacity();
-    const response = await request("/api/checkout", {
-      method: "POST",
-      headers: { "Idempotency-Key": "unknown-tax-key" },
-      body: JSON.stringify(input),
-    });
-    expect(response.status).toBe(422);
-    expect(await response.json()).toMatchObject({
-      error: expect.stringContaining(
-        "verified tax rate (Searcy). We don't guess tax"
-      ),
-    });
-    expect(await capacity()).toBe(before);
-    expect(
-      await db
-        .prepare("SELECT COUNT(*) AS n FROM pending_orders WHERE email=?")
-        .bind(input.email)
-        .first("n")
-    ).toBe(0);
-  });
-
   test("public catalog and quote work without a session", async () => {
     const catalog = await request("/api/catalog", { method: "GET" });
     expect(catalog.status).toBe(200);
@@ -258,7 +229,10 @@ describe("unauthenticated guest checkout", () => {
               expect(params.mode).toBe("payment");
               expect(params.line_items).toEqual([
                 expect.objectContaining({
-                  price_data: expect.objectContaining({ unit_amount: 23_808 }),
+                  price_data: expect.objectContaining({
+                    unit_amount: 21_400,
+                    tax_behavior: "exclusive",
+                  }),
                 }),
               ]);
               expect(params.customer_email).toBe("guest.renter@gmail.com");
@@ -298,8 +272,39 @@ describe("unauthenticated guest checkout", () => {
       status: "pending",
       kit: "2br",
       weeks: 2,
-      amountCents: 23_808,
+      amountCents: 21_400,
     });
+  });
+
+  test("sends the price before tax with Stripe Tax on the Checkout session", async () => {
+    let params = {} as Stripe.Checkout.SessionCreateParams;
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      idempotencyKey: "stripe-tax-session-key",
+      input: parsedBooking({
+        email: "stripe-tax-session@example.invalid",
+        startDate: future(46),
+      }),
+      stripe: {
+        checkout: {
+          sessions: {
+            create: (p: Stripe.Checkout.SessionCreateParams) => {
+              params = p;
+              return Promise.resolve({
+                id: "cs_test_stripe_tax",
+                url: "https://checkout.stripe.test/cs_test_stripe_tax",
+              });
+            },
+          },
+        },
+      } as unknown as Stripe,
+    });
+    expect(created.ok).toBe(true);
+    expect(params.automatic_tax).toEqual({ enabled: true });
+    expect(params.billing_address_collection).toBe("required");
+    expect(params.line_items[0].price_data.tax_behavior).toBe("exclusive");
+    expect(params.line_items[0].price_data.unit_amount).toBe(19_900);
   });
 
   test("duplicate address and start date is rejected", async () => {
@@ -712,7 +717,7 @@ describe("rental lengths in days", () => {
 });
 
 describe("checkout expiry, payment guards, and retries", () => {
-  test("does not reopen a legacy session without calculated tax", async () => {
+  test("reopens a pending session that has no stored tax, since Stripe Tax calculates it", async () => {
     const options = {
       db,
       env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
@@ -732,9 +737,8 @@ describe("checkout expiry, payment guards, and retries", () => {
       .bind(options.idempotencyKey)
       .run();
     expect(await createPendingCheckout(options)).toMatchObject({
-      ok: false,
-      status: 422,
-      body: { error: expect.stringContaining("checkout can't be reopened") },
+      ok: true,
+      status: 200,
     });
   });
 

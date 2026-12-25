@@ -29,8 +29,8 @@ describe("rental pricing", () => {
       quote({ kit: "2br", weeks: 1, days: 7, city: "Searcy" })
     ).toMatchObject({
       subtotalCents: 14_899,
-      taxCents: 1676,
-      totalCents: 16_575,
+      taxCents: null,
+      totalCents: null,
     });
   });
 });
