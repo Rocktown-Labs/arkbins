@@ -105,16 +105,11 @@ export const AddressField = ({
               key={`${item.street}-${item.city}-${item.zip}-${item.unit ?? ""}`}
               accessibilityRole="button"
               onPress={() => {
-                // Re-picking the same address keeps its unit; a different
-                // suggestion never inherits the old one (website rule).
-                const sameAddress =
-                  street.trim().toLowerCase() ===
-                    item.street.trim().toLowerCase() &&
-                  cityState(value.city) === cityState(item.city) &&
-                  value.zip === item.zip;
+                // Typing already cleared the unit, so a suggestion only
+                // brings its own (website rule).
                 onChange({
                   street: item.street,
-                  unit: item.unit ?? (sameAddress ? value.unit : ""),
+                  unit: item.unit ?? "",
                   city: item.city,
                   zip: item.zip,
                   verified: true,

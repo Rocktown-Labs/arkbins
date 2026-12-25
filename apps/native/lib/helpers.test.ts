@@ -7,6 +7,7 @@ import {
   helperPriceLabel,
   helperWhen,
   resetHelper,
+  setHelperDate,
   setHelperDay,
   stepHelperCrew,
   stepHelperHours,
@@ -104,6 +105,17 @@ describe("helper day", () => {
   test("day choices start on drop-off day", () => {
     const days = helperDayChoices(base(), now);
     expect(days[0]).toBe("2027-01-05");
-    expect(days).toHaveLength(14);
+    expect(days).toHaveLength(28);
+  });
+
+  test("a chosen day past the list stays selectable", () => {
+    const other = setHelperDate(
+      setHelperDay(base(), "other", now),
+      "2027-02-20",
+      now
+    );
+    const days = helperDayChoices(other, now);
+    expect(days.at(-1)).toBe("2027-02-20");
+    expect(days).toHaveLength(29);
   });
 });

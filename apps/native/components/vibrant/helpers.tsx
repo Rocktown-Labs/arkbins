@@ -150,7 +150,7 @@ export const HelperCard = ({
           <ErrorText>{errors.helperCrew}</ErrorText>
           <Stepper
             label="Hours"
-            detail={`At least ${helperMinHours(values.helperCrew)} for ${helperCountLabel(values.helperCrew)}`}
+            detail={`At least ${helperMinHours(values.helperCrew)} hrs for ${helperCountLabel(values.helperCrew)}`}
             value={values.helperHours}
             min={helperMinHours(values.helperCrew)}
             max={HELPER_MAX_HOURS}

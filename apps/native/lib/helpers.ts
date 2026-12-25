@@ -146,8 +146,10 @@ export const followBooking = (
   return out;
 };
 
-// Day choices for "Pick another day": drop-off day onward, up to the booking limit.
-export const helperDayChoices = (v: Values, now = new Date(), count = 14) => {
+// Day choices for "Pick another day": drop-off day onward, as many days as the
+// drop-off picker offers, capped at the booking limit. A chosen day outside that
+// window stays listed so the selection is always visible.
+export const helperDayChoices = (v: Values, now = new Date(), count = 28) => {
   const max = getMaxDeliveryDate(now);
   const days: string[] = [];
   for (let i = 0; i < count; i += 1) {
@@ -156,6 +158,15 @@ export const helperDayChoices = (v: Values, now = new Date(), count = 14) => {
       break;
     }
     days.push(day);
+  }
+  const chosen = v.helperOtherDate;
+  if (
+    v.helperDay === "other" &&
+    chosen >= v.deliveryDate &&
+    chosen <= max &&
+    !days.includes(chosen)
+  ) {
+    days.push(chosen);
   }
   return days;
 };
