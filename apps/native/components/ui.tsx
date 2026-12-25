@@ -431,15 +431,18 @@ export const Toggle = ({
   label,
   value,
   onChange,
+  disabled = false,
 }: {
   label: string;
   value: boolean;
   onChange: (v: boolean) => void;
+  disabled?: boolean;
 }) => (
   <PressScale
     accessibilityRole="checkbox"
     accessibilityLabel={label}
-    accessibilityState={{ checked: value }}
+    accessibilityState={{ checked: value, disabled }}
+    disabled={disabled}
     feedback="select"
     onPress={() => onChange(!value)}
     style={{

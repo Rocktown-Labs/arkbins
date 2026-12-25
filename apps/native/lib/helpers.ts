@@ -72,6 +72,8 @@ export const toggleHelper = (v: Values): Values => {
     helperCrew: crew,
     helperHours: Math.max(helperMinHours(crew), hours),
     helperQueued: false,
+    // Adding help adds Clause 4 and the labor consent, so the customer signs again.
+    acceptedPolicy: false,
   };
 };
 

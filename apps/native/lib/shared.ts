@@ -13,6 +13,7 @@ export {
   getMaxDeliveryDate,
   getMinDeliveryDate,
   reconcileDeliveryTiming,
+  sanitizeName,
   validateFullBooking,
   validateStep,
 } from "../../web/src/lib/booking-validation";

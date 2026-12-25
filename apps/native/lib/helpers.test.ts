@@ -118,4 +118,14 @@ describe("helper day", () => {
     expect(days.at(-1)).toBe("2027-02-20");
     expect(days).toHaveLength(29);
   });
+
+  test("turning help on asks for a new agreement", () => {
+    const signed = { ...base(), acceptedPolicy: true, eSignature: "Alex" };
+    const on = toggleHelper(signed);
+    expect(on.acceptedPolicy).toBe(false);
+    expect(on.eSignature).toBe("Alex");
+    expect(toggleHelper({ ...on, acceptedPolicy: true }).acceptedPolicy).toBe(
+      true
+    );
+  });
 });

@@ -4,7 +4,7 @@
 // v2 look: photo hero + cream sheet, package cards, receipt ticket and a floating glass bar.
 import { useRouter } from "expo-router";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, ScrollView, View } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { AddressField } from "@/components/address-field";
@@ -13,7 +13,6 @@ import { BarSummary, GlassBar } from "@/components/nav/glass";
 import { AppHeader } from "@/components/nav/header-menu";
 import { Turnstile } from "@/components/turnstile";
 import {
-  Body,
   Button,
   Card,
   Chip,
@@ -25,6 +24,7 @@ import {
   Stepper,
   Toggle,
 } from "@/components/ui";
+import { AgreementSection } from "@/components/vibrant/agreement-sheet";
 import { PackageCard, ReceiptCard } from "@/components/vibrant/cards";
 import type { ReceiptLine } from "@/components/vibrant/cards";
 import { HelperCard, HelperStrip } from "@/components/vibrant/helpers";
@@ -57,7 +57,6 @@ import {
   validateUpTo,
 } from "@/lib/booking";
 import type { RouteCheck, ShownStep } from "@/lib/booking";
-import { FONTS } from "@/lib/fonts";
 import { followBooking } from "@/lib/helpers";
 import { failure, send } from "@/lib/http";
 import { useServerInfo } from "@/lib/session";
@@ -71,7 +70,6 @@ import {
   cityState,
   createInitialBookingValues,
   formatCurrency,
-  REPLACEMENT_FEES,
   formatPriceCompact,
   getPackagePrice,
   formatReadableDate,
@@ -85,7 +83,7 @@ import {
   validateFullBooking,
 } from "@/lib/shared";
 import type { BookingFormValues, FieldErrors, RentalDays } from "@/lib/shared";
-import { C, RADIUS, TYPE } from "@/theme/tokens";
+import { C } from "@/theme/tokens";
 
 const DATE_CHOICES = 28;
 const POPULAR = "small-home";
@@ -146,83 +144,6 @@ const ExtraTile = ({ children }: { children: React.ReactNode }) => (
     }}
   >
     {children}
-  </View>
-);
-
-/** Typed-name signature, drawn as a dashed signing pad. */
-const SignaturePad = ({
-  value,
-  error,
-  onChange,
-}: {
-  value: string;
-  error?: string;
-  onChange: (t: string) => void;
-}) => (
-  <View style={{ gap: 8 }}>
-    <View
-      style={{
-        flexDirection: "row",
-        justifyContent: "space-between",
-        alignItems: "center",
-      }}
-    >
-      <Text style={[TYPE.eyebrow, { color: C.sage, fontSize: 11 }]}>
-        Sign here
-      </Text>
-      {value ? (
-        <Text
-          accessibilityRole="button"
-          accessibilityLabel="Clear signature"
-          onPress={() => {
-            haptic.select();
-            onChange("");
-          }}
-          suppressHighlighting
-          style={[TYPE.eyebrow, { color: C.coralText, fontSize: 11 }]}
-        >
-          Clear
-        </Text>
-      ) : null}
-    </View>
-    <View
-      style={{
-        minHeight: 104,
-        paddingHorizontal: 18,
-        paddingTop: 14,
-        paddingBottom: 10,
-        justifyContent: "flex-end",
-        borderRadius: RADIUS.card,
-        borderCurve: "continuous",
-        borderWidth: 1.5,
-        borderStyle: "dashed",
-        borderColor: error ? C.donationRed : C.creamBorder,
-        backgroundColor: C.white,
-      }}
-    >
-      <TextInput
-        accessibilityLabel="Type your full name to sign"
-        value={value}
-        onChangeText={onChange}
-        autoComplete="name"
-        autoCapitalize="words"
-        placeholder="Type your full name"
-        placeholderTextColor="#B9C8C1"
-        style={{
-          fontFamily: FONTS.displayBold,
-          fontStyle: "italic",
-          fontSize: 28,
-          color: C.pine,
-          paddingVertical: 6,
-          borderBottomWidth: 1,
-          borderBottomColor: C.creamBorder,
-        }}
-      />
-      <Text style={[TYPE.mono, { fontSize: 11, color: C.sage, marginTop: 6 }]}>
-        × Customer signature
-      </Text>
-    </View>
-    <ErrorText>{error}</ErrorText>
   </View>
 );
 
@@ -603,7 +524,7 @@ const BookScreen = () => {
         )}
         <CreamSheet>
           {sheetTop}
-          {topErrors.length > 0 && step !== 3 ? (
+          {topErrors.length > 0 && step !== 3 && step !== 5 ? (
             <ErrorText>{topErrors[0]}</ErrorText>
           ) : null}
 
@@ -911,72 +832,18 @@ const BookScreen = () => {
                     checkout.
                   </Notice>
                 )}
-                <Card>
-                  <Heading>ArkBins Arkansas Rental Agreement</Heading>
-                  <Body strong>Rental period and extensions</Body>
-                  <Body>
-                    Your rental period is{" "}
-                    {formatRentalLength(values.rentalDays)} (
-                    {values.rentalDays === 30
-                      ? "priced as 4 weeks"
-                      : `${values.rentalDays} days`}
-                    ), from drop-off on{" "}
-                    {formatReadableDate(values.deliveryDate)} to pickup on{" "}
-                    {formatReadableDate(quote.pickupDate)}, {coverageClause}{" "}
-                    Extra weeks are {formatCurrency(ADDON_PRICING.extraWeek)}{" "}
-                    each.
-                  </Body>
-                  <Body strong>Payment and cancellations</Body>
-                  <Body>
-                    Full payment is due at checkout. Because we hold bin
-                    inventory and schedule a truck for your date, confirmed
-                    bookings are non-refundable. Rescheduling is free with at
-                    least 48 hours’ notice, subject to availability.
-                  </Body>
-                  <Body strong>Equipment care</Body>
-                  <Body>
-                    Normal moving scuffs are expected and never billed. Lost,
-                    unreturned, or destroyed bins (
-                    {formatPriceCompact(REPLACEMENT_FEES.bin)} each), dollies (
-                    {formatPriceCompact(REPLACEMENT_FEES.dolly)} each), or
-                    moving blankets (
-                    {formatPriceCompact(REPLACEMENT_FEES.blanket)} each) are
-                    billed only if missing or damaged beyond normal wear after
-                    pickup.
-                  </Body>
-                  {values.helperOn ? (
-                    <>
-                      <Body strong>
-                        Packing and loading help (labor only, no truck)
-                      </Body>
-                      <Body>
-                        ArkBins helpers (available nationwide) provide labor
-                        only: they pack your home and load your bins and
-                        furniture into your vehicle. ArkBins does not provide a
-                        truck, does not drive, and helpers do not haul in their
-                        personal cars, including filled red-lid donation bins.
-                        You bring and drive the SUV, truck, or container and are
-                        responsible for securing the load. Pianos, safes, and
-                        other very heavy items are excluded.
-                      </Body>
-                    </>
-                  ) : null}
-                </Card>
-                <SignaturePad
-                  value={values.eSignature}
-                  error={errors.eSignature}
-                  onChange={(t) => set({ eSignature: t })}
+                <AgreementSection
+                  values={values}
+                  errors={errors}
+                  pickupDate={quote.pickupDate}
+                  coverageClause={coverageClause}
+                  onSigned={(signature) => {
+                    set({ acceptedPolicy: true, eSignature: signature });
+                    setErrors(
+                      ({ acceptedPolicy: _a, eSignature: _s, ...rest }) => rest
+                    );
+                  }}
                 />
-                <Toggle
-                  label={`I have read the agreement above and agree to the Terms, Privacy Policy, and non-refundable booking policy.${
-                    values.helperOn
-                      ? " I also understand ArkBins provides labor-only help with no moving truck, that helpers never drive my vehicle or carry my belongings (including filled red-lid donation bins) in their personal cars, and that I am responsible for securing the load before driving."
-                      : ""
-                  }`}
-                  value={values.acceptedPolicy}
-                  onChange={(ok) => set({ acceptedPolicy: ok })}
-                />
-                <ErrorText>{errors.acceptedPolicy}</ErrorText>
                 <Turnstile
                   siteKey={info?.turnstileSiteKey ?? ""}
                   action="checkout"
