@@ -1,5 +1,6 @@
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   extraWeeksFor,
   includedRental,
@@ -256,6 +257,7 @@ export const calculateOrderPricing = (
     lineItems.push({
       id: "out-of-town",
       label: "Distance fee",
+      detail: `Farthest stop over ${LONG_DISTANCE_FREE_MILES} driving miles from Searcy`,
       amount: outOfTownPrice,
     });
   }

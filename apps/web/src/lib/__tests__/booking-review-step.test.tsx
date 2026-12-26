@@ -46,7 +46,7 @@ const renderStep = (
     extraDollies: merged.extraDollies,
     blanketPacks: merged.blanketPacks,
     donationBins: merged.donationBins,
-    outOfTownMove: merged.outOfTownMove && !merged.samePickupAddress,
+    outOfTownMove: merged.outOfTownMove,
   });
   render(
     <BookingReviewStep

@@ -8,6 +8,7 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   REPLACEMENT_FEES,
   formatPriceCompact,
@@ -101,7 +102,8 @@ export const BookingReviewStep = ({
           </p>
           {longDistance && (
             <p className="yb-package-detail">
-              Distance fee: {formatCurrency(ADDON_PRICING.outOfTownMove)}
+              Distance fee: {formatCurrency(ADDON_PRICING.outOfTownMove)} · stop
+              over {LONG_DISTANCE_FREE_MILES} mi from Searcy
             </p>
           )}
         </div>

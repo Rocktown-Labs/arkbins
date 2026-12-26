@@ -144,7 +144,7 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
 
     expect(
       screen.getByText(
-        "137.4 mi from Searcy for the farthest stop · +$45 distance fee"
+        "137.4 mi from Searcy for the farthest stop · +$45 distance fee (over 65 mi)"
       )
     ).toBeTruthy();
     const aside = screen.getByRole("complementary", {

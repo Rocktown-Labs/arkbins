@@ -38,7 +38,7 @@ export interface FaqItem {
 export const FAQ_ITEMS: FaqItem[] = [
   {
     q: "Can you deliver on my move date?",
-    a: "You can schedule same-day delivery online while a 2-hour window today hasn’t started yet, otherwise starting tomorrow, and up to 180 days out. Choose a 2-hour delivery window subject to route availability.",
+    a: "You can schedule same-day delivery online while a 2-hour window today hasn’t started yet, otherwise starting tomorrow, and up to 180 days out. Choose a 2-hour delivery window subject to availability.",
   },
   {
     q: "What is included with every rental?",
@@ -66,7 +66,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "Do you deliver outside Little Rock and Northwest Arkansas?",
-    a: `Yes. We deliver and pick up anywhere in Arkansas, including Little Rock, Conway, Bentonville, Fayetteville, Rogers, Jonesboro, Fort Smith, Hot Springs, Texarkana, and surrounding towns, subject to route availability. If either address is over ${LONG_DISTANCE_FREE_MILES} driving miles from our Searcy base, a ${OUT_OF_TOWN} distance fee applies once per booking.`,
+    a: `Yes. We deliver and pick up anywhere in Arkansas, including Little Rock, Conway, Bentonville, Fayetteville, Rogers, Jonesboro, Fort Smith, Hot Springs, Texarkana, and surrounding towns, subject to availability. If either address is over ${LONG_DISTANCE_FREE_MILES} driving miles from our Searcy base, a ${OUT_OF_TOWN} distance fee applies once per booking.`,
   },
   {
     q: "Are the bins sanitized between moves?",

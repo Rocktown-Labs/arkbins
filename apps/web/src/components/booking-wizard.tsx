@@ -32,6 +32,7 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   REFUNDABLE_DEPOSIT,
   formatPriceCompact,
@@ -133,7 +134,7 @@ const routeStatusText = (input: {
     return input.routeError || "Checking driving distance…";
   }
   const fee = input.route.travel
-    ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee`
+    ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`
     : "Delivery & pickup included";
   return `${input.route.miles.toFixed(1)} mi from Searcy for the farthest stop · ${fee}`;
 };

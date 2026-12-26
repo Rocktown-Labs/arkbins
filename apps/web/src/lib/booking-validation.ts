@@ -419,7 +419,7 @@ export const validateStep = (
       errors.deliveryStreet = deliveryStreetError;
     } else if (!values.deliveryAddressVerified) {
       errors.deliveryStreet =
-        "Select a matching address from the suggestions to check your route.";
+        "Select a matching address from the suggestions to check delivery distance.";
     }
 
     const deliveryCityError = validateCity(values.deliveryCity);
@@ -442,7 +442,7 @@ export const validateStep = (
         errors.pickupStreet = pickupStreetError;
       } else if (!values.pickupAddressVerified) {
         errors.pickupStreet =
-          "Select a matching pickup address from the suggestions to check your route.";
+          "Select a matching pickup address from the suggestions to check delivery distance.";
       }
       const pickupCityError = validateCity(values.pickupCity);
       if (pickupCityError) {

@@ -435,6 +435,7 @@ const BookScreen = () => {
     return {
       key: item.id,
       label: item.id === "donation-bin-free" ? "Red donation bin" : item.label,
+      detail: item.id === "out-of-town" ? item.detail : undefined,
       value: item.amount === 0 ? "Included" : formatCurrency(item.amount),
       dot: donation ? C.donationRed : undefined,
       muted: item.amount === 0,

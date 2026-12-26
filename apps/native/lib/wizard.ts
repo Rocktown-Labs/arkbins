@@ -4,6 +4,7 @@
 import type { RouteCheck } from "@/lib/booking";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   formatPriceCompact,
   cityState,
@@ -136,7 +137,7 @@ export const routeStatus = ({
 }): string | undefined => {
   if (route) {
     const fee = route.travel
-      ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee`
+      ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`
       : "Delivery & pickup included";
     return `${route.miles.toFixed(1)} mi from Searcy for the farthest stop · ${fee}`;
   }

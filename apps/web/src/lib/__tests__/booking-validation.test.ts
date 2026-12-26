@@ -329,7 +329,7 @@ describe("multi-step booking validation", () => {
     );
     expect(unverified.valid).toBe(false);
     expect(unverified.errors.deliveryStreet).toBe(
-      "Select a matching address from the suggestions to check your route."
+      "Select a matching address from the suggestions to check delivery distance."
     );
   });
 
