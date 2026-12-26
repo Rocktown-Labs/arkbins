@@ -805,7 +805,7 @@ describe("checkout expiry, payment guards, and retries", () => {
     expect(restale.ok).toBe(true);
   });
 
-  test("simultaneous checkouts can open only one session for scarce stock", async () => {
+  test("simultaneous checkouts all open sessions, even past scarce stock", async () => {
     const startDate = future(180);
     const free = () =>
       db.prepare(capacitySql).bind(startDate, 7).first<number>("freeTotes");
@@ -825,13 +825,13 @@ describe("checkout expiry, payment guards, and retries", () => {
 
     const results = await Promise.all([create("race-a"), create("race-b")]);
     expect(results.map((result) => result.status).toSorted()).toEqual([
-      201, 409,
+      201, 201,
     ]);
-    const winner = results.find((result) => result.ok);
+    const [winner] = results;
     if (!winner?.ok) {
-      throw new Error("Expected one checkout to win");
+      throw new Error("Expected the first checkout to open");
     }
-    const heldStock = (startingStock ?? 0) - 80;
+    const heldStock = (startingStock ?? 0) - 160;
     expect(await free()).toBe(heldStock);
     await db
       .prepare(
@@ -847,7 +847,7 @@ describe("checkout expiry, payment guards, and retries", () => {
       id: winner.body.sessionId,
       client_reference_id: winner.body.orderId,
     } as Stripe.Checkout.Session);
-    expect(await free()).toBe(startingStock);
+    expect(await free()).toBe((startingStock ?? 0) - 80);
     const replacement = await create("race-replacement");
     expect(replacement.status).toBe(201);
   });

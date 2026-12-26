@@ -189,22 +189,18 @@ describe("orders", () => {
     expect(await bodyOf(alex, "GET", path)).toEqual({ setup });
     expect(await statusOf(sam, "GET", path)).toBe(404);
   });
-  test("books, scopes by owner, and enforces shared tote capacity", async () => {
+  test("books, scopes by owner, and accepts bookings past shared tote stock", async () => {
     const created = await book();
     expect(created.status).toBe(201);
     const order = created.body as Order;
     expect(order).toMatchObject({ endDate: future(17), status: "booked" });
-    // 20 + 80 = 100 of 100 totes; another 20 overlapping must fail.
+    // 20 + 80 = 100 of 100 totes; another 20 overlapping is accepted, since totes are bought as needed.
     expect(await bookStatus(sam, { kit: "4br" })).toBe(201);
-    const full = await book(sam, { deliveryAddress: "200 Second St, Searcy" });
-    expect(full.status).toBe(409);
-    expect(full.body).toMatchObject({
-      availableTotes: 0,
-      error: "Insufficient totes",
-    });
+    const over = await book(sam, { deliveryAddress: "200 Second St, Searcy" });
+    expect(over.status).toBe(201);
     expect(await bookStatus(sam, { startDate: future(30) })).toBe(201);
     expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(1);
-    expect(await bodyOf<Order[]>(admin, "GET", "/api/orders")).toHaveLength(3);
+    expect(await bodyOf<Order[]>(admin, "GET", "/api/orders")).toHaveLength(4);
     expect(
       await bodyOf<Order[]>(admin, "GET", "/api/orders?limit=2")
     ).toHaveLength(2);
@@ -212,29 +208,26 @@ describe("orders", () => {
     expect(
       await bodyOf(alex, "GET", `/api/availability?start=${future(3)}&weeks=1`)
     ).toEqual({
-      availableDollies: 2,
+      availableDollies: 0,
       availableDonationTotes: null,
       availableTotes: 0,
     });
   });
 
-  test("concurrent bookings never oversell the last totes", async () => {
+  test("concurrent bookings are all accepted, even past the last totes", async () => {
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) => book(customer(`u-burst-${i}`)))
     );
-    // Apartment Move = 20 totes: five fit in 100, a sixth would need 120.
-    expect(results.filter((r) => r.status === 201)).toHaveLength(5);
-    expect(results.filter((r) => r.status === 409)).toHaveLength(15);
+    // Apartment Move = 20 totes each: all twenty are taken, and availability stays at zero.
+    expect(results.filter((r) => r.status === 201)).toHaveLength(20);
     expect(await totesFree(future(3), 2)).toBe(0);
   });
 
-  test("dollies are a shared limit too", async () => {
+  test("dollies no longer block a booking", async () => {
     await call(admin, "PATCH", "/api/admin/inventory/dolly", { total: 2 });
     expect(await bookStatus(alex, { kit: "1br" })).toBe(201);
     expect(await bookStatus(sam, { kit: "1br" })).toBe(201);
-    const third = await book(customer("u-3"), { kit: "1br" });
-    expect(third.status).toBe(409);
-    expect(third.body).toMatchObject({ error: "Insufficient dollies" });
+    expect(await bookStatus(customer("u-3"), { kit: "1br" })).toBe(201);
   });
 
   test("validates input", async () => {
@@ -290,9 +283,10 @@ describe("4-week and 30-day rentals", () => {
     // The capacity lookback must reach an order that started 29 days earlier.
     expect(await free(future(S + 29))).toBe(20);
     expect(await free(future(S + 30))).toBe(100);
+    // Bookings past stock are accepted; availability still reports the held totes.
     expect(
       await bookStatus(sam, { kit: "4br", startDate: future(S + 29) })
-    ).toBe(409);
+    ).toBe(201);
     expect(
       await bookStatus(sam, { kit: "4br", startDate: future(S + 30) })
     ).toBe(201);
@@ -912,7 +906,8 @@ describe("admin", () => {
     }>(admin, "GET", "/api/admin/health");
     expect(report.status).toBe("critical");
     expect(report.alerts.map((a) => a.check)).toContain("overbooked_days");
-    expect(await bookStatus(sam, { kit: "1br" })).toBe(409);
+    // Bookings past stock are still accepted; the overbooking shows in the health report.
+    expect(await bookStatus(sam, { kit: "1br" })).toBe(201);
   });
 
   test("audit trail records each change without contact details", async () => {
