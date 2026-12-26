@@ -86,6 +86,12 @@ export const sectionsWithErrors = (errors: FieldErrors): WizardSection[] =>
     fields.some((k) => Boolean(errors[k]))
   ).map(([section]) => section);
 
+/** First error inside one accordion, shown under it while it is closed. */
+export const sectionError = (errors: FieldErrors, section: WizardSection) =>
+  SECTION_FIELDS.find(([s]) => s === section)?.[1]
+    .map((k) => errors[k])
+    .find(Boolean);
+
 /** Closed Contact accordion: "Jamie Rivera · (501) 555-0123". */
 export const contactSummary = (
   v: Pick<BookingFormValues, "fullName" | "email" | "phone">

@@ -11,6 +11,7 @@ import {
   placeLine,
   rentalSpanLine,
   routeStatus,
+  sectionError,
   sectionsWithErrors,
 } from "./wizard";
 
@@ -55,6 +56,13 @@ describe("Bins & dates accordions", () => {
         deliveryStreet: "Pick one",
       })
     ).toEqual(["contact", "address"]);
+  });
+
+  test("a closed accordion shows its own first error", () => {
+    const errors = { deliveryDate: "Tap a date", pickupUnit: "Too long" };
+    expect(sectionError(errors, "delivery")).toBe("Tap a date");
+    expect(sectionError(errors, "address")).toBe("Too long");
+    expect(sectionError(errors, "bins")).toBeUndefined();
   });
 });
 

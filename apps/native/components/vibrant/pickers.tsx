@@ -469,16 +469,22 @@ export const MonthCalendar = ({
 }) => {
   const { value, minDate, maxDate, rangeEndDate } = props;
   const navMax =
-    lastShown && maxDate && lastShown > maxDate ? lastShown : maxDate;
+    lastShown && (!maxDate || lastShown > maxDate) ? lastShown : maxDate;
   const [month, setMonth] = useState(() =>
     monthOf(value || minDate || new Date().toISOString().slice(0, 10))
   );
+  // A parent-driven date change brings its month into view.
+  const [seen, setSeen] = useState(value);
+  if (value !== seen) {
+    setSeen(value);
+    if (value) {
+      setMonth(monthOf(value));
+    }
+  }
   const prev = addMonths(month, -1);
   const next = addMonths(month, 1);
   const endMonth = rangeEndDate ? monthOf(rangeEndDate) : undefined;
-  const pickupLater = Boolean(
-    endMonth && endMonth > month && monthOf(value) <= month
-  );
+  const pickupLater = Boolean(endMonth && endMonth > month);
   return (
     <View style={{ gap: 8 }}>
       <View

@@ -98,6 +98,7 @@ import {
   lastShownDate,
   rentalSpanLine,
   routeStatus,
+  sectionError,
   sectionsWithErrors,
 } from "@/lib/wizard";
 import { C } from "@/theme/tokens";
@@ -600,7 +601,7 @@ const BookScreen = () => {
         )}
         <CreamSheet>
           {sheetTop}
-          {topErrors.length > 0 && step !== 3 && step !== 5 ? (
+          {topErrors.length > 0 && step !== 1 && step !== 3 && step !== 5 ? (
             <ErrorText>{topErrors[0]}</ErrorText>
           ) : null}
 
@@ -655,7 +656,7 @@ const BookScreen = () => {
                   <ErrorText>{errors.pkg ?? errors.rentalDays}</ErrorText>
                 </AccordionCard>
                 {binsOpen ? null : (
-                  <ErrorText>{errors.pkg ?? errors.rentalDays}</ErrorText>
+                  <ErrorText>{sectionError(errors, "bins")}</ErrorText>
                 )}
                 <AccordionCard
                   testID="delivery-accordion"
@@ -719,11 +720,7 @@ const BookScreen = () => {
                   />
                 </AccordionCard>
                 {deliveryOpen ? null : (
-                  <ErrorText>
-                    {errors.deliveryDate ??
-                      errors.deliveryWindow ??
-                      errors.pickupWindow}
-                  </ErrorText>
+                  <ErrorText>{sectionError(errors, "delivery")}</ErrorText>
                 )}
               </>
             )}
@@ -776,9 +773,7 @@ const BookScreen = () => {
                   />
                 </AccordionCard>
                 {contactOpen ? null : (
-                  <ErrorText>
-                    {errors.fullName ?? errors.email ?? errors.phone}
-                  </ErrorText>
+                  <ErrorText>{sectionError(errors, "contact")}</ErrorText>
                 )}
                 <AccordionCard
                   dense
@@ -891,14 +886,7 @@ const BookScreen = () => {
                 </AccordionCard>
                 {addressOpen ? null : (
                   <ErrorText>
-                    {errors.deliveryStreet ??
-                      errors.deliveryCity ??
-                      errors.deliveryZip ??
-                      errors.pickupStreet ??
-                      errors.pickupCity ??
-                      errors.pickupZip ??
-                      errors.notes ??
-                      routeError}
+                    {sectionError(errors, "address") ?? routeError}
                   </ErrorText>
                 )}
               </>

@@ -230,8 +230,8 @@ export const CreamSheet = ({
   </View>
 );
 
-/** Toolbar height under the status bar, where the glass header floats. */
-const HEADER_BAND = 52;
+/** Pine band that keeps the glass header readable once content scrolls under it. */
+const HEADER_BAND = HEADER_ROW;
 
 /**
  * Scroll shell: hero goes edge to edge (no automatic top inset), and the bottom padding
@@ -276,7 +276,8 @@ export const VibrantScroll = ({
         onScroll={
           scrim
             ? (e) => {
-                const next = e.nativeEvent.contentOffset.y > scrim - band;
+                const next =
+                  e.nativeEvent.contentOffset.y > scrim - SHEET_OVERLAP - band;
                 if (next !== covered) {
                   setCovered(next);
                 }

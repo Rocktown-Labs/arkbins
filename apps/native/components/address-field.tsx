@@ -8,6 +8,7 @@ import { ErrorText, Field, Hint } from "@/components/ui";
 import { api } from "@/lib/api";
 import { failure, send } from "@/lib/http";
 import { cityState, isOutOfStateCity } from "@/lib/shared";
+import { placeLine } from "@/lib/wizard";
 
 type Choice = Extract<
   InferResponseType<(typeof api)["address-search"]["$post"], 200>,
@@ -96,9 +97,11 @@ export const AddressField = ({
       {verified ? (
         <Hint>
           {[
-            `✓ ${cityState(value.city)} ${value.zip}`,
+            `✓ ${placeLine(value.city, value.zip)}`,
             "Verified",
-            isOutOfStateCity(value.city) ? "Out of state" : "",
+            isOutOfStateCity(value.city) && !status?.includes("out-of-town")
+              ? "Out of state"
+              : "",
             status ?? "",
           ]
             .filter(Boolean)
