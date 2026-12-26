@@ -1557,19 +1557,6 @@ export const BookingWizard = ({
         <aside className="book-summary" aria-label="Order Summary">
           <h2>Order summary</h2>
 
-          <div className="summary-gear-pills">
-            <span>{totalBins} bins</span>
-            <span>
-              {totalDollies} {totalDollies === 1 ? "dolly" : "dollies"}
-            </span>
-            {totalDonationBins > 0 && (
-              <span>
-                {totalDonationBins} red{" "}
-                {totalDonationBins === 1 ? "donation bin" : "donation bins"}
-              </span>
-            )}
-          </div>
-
           <div className="summary-itemized-list">
             {pricing.lineItems.map((line) => (
               <div key={line.id} className="summary-line itemized">

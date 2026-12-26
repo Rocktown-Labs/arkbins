@@ -3,6 +3,7 @@ import {
   LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   extraWeeksFor,
+  formatRentalLength,
   includedRental,
 } from "./bundles";
 import type { PackageKey, RentalDays } from "./bundles";
@@ -192,8 +193,7 @@ export const calculateOrderPricing = (
   const lineItems: OrderLineItem[] = [
     {
       id: "package",
-      label: `${pkgSpec.name} (${pkgSpec.bins} bins, ${pkgSpec.dollies} ${dollyWord})`,
-      detail: `${included.label} · statewide delivery & pickup`,
+      label: `${pkgSpec.bins} bins · ${pkgSpec.dollies} ${dollyWord} · ${formatRentalLength(input.rentalDays)}`,
       amount: packagePrice,
     },
   ];
