@@ -12,7 +12,6 @@ import {
   formatCurrency,
   formatFullAddressLine,
   helperLaborTotal,
-  isOutOfStateCity,
   kitFromPackage,
   validateStep,
 } from "@/lib/shared";
@@ -93,7 +92,10 @@ export const routeRequest = (v: BookingFormValues): RouteBody | null => {
   if (!verified) {
     return null;
   }
-  return { delivery: deliveryLine(v), pickup: pickupLine(v) };
+  return {
+    delivery: deliveryLine({ ...v, deliveryUnit: "" }),
+    pickup: pickupLine({ ...v, pickupUnit: "" }),
+  };
 };
 
 // A route answer counts only for the addresses it was asked about.
@@ -129,7 +131,7 @@ export const validateUpTo = (
         step: 3,
         errors: {
           deliveryStreet:
-            "Pick a matching address and wait for the route check.",
+            "Select matching addresses and wait for the distance check.",
         },
       };
     }
@@ -149,7 +151,7 @@ export const quoteFor = (v: BookingFormValues) => {
     extraDollies: v.extraDollies,
     blanketPacks: v.blanketPacks,
     donationBins: v.donationBins,
-    outOfTownMove: v.outOfTownMove && !v.samePickupAddress,
+    outOfTownMove: v.outOfTownMove,
   });
   const labor = helperLaborTotal(v.helperOn, v.helperCrew, v.helperHours);
   return {
@@ -158,7 +160,7 @@ export const quoteFor = (v: BookingFormValues) => {
     pickupDate: addDaysToIsoDate(v.deliveryDate, v.rentalDays),
     pricing,
     labor,
-    taxRowLabel: isOutOfStateCity(v.deliveryCity) ? "Tax" : "Arkansas tax",
+    taxRowLabel: "Tax",
     taxLabel: "Added at checkout",
     due: formatCurrency(pricing.taxableSubtotal + labor),
   };

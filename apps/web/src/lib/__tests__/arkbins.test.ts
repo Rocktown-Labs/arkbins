@@ -175,9 +175,9 @@ describe("Statewide Arkansas tax, itemized add-ons & Stripe promo calculation", 
     expect(order.blanketPacksPrice).toBe(15);
     expect(order.extraDonationBinsCount).toBe(1);
     expect(order.extraDonationBinsPrice).toBe(10);
-    expect(order.outOfTownPrice).toBe(100);
-    expect(order.addonsPrice).toBe(239.98);
-    expect(order.taxableSubtotal).toBe(488.97);
+    expect(order.outOfTownPrice).toBe(45);
+    expect(order.addonsPrice).toBe(184.98);
+    expect(order.taxableSubtotal).toBe(433.97);
     expect(order.lineItems.map((l) => l.id)).toEqual([
       "package",
       "extra-weeks",

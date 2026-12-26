@@ -70,9 +70,9 @@ export const StatewideAndFaq = () => {
             <p>
               We deliver to your door and pick up at your new Arkansas address
               across all 75 counties. Delivery and pickup dates are scheduled in
-              2-hour windows, subject to route availability. Moves with pickup
-              more than {LONG_DISTANCE_FREE_MILES} miles from delivery add a{" "}
-              {LONG_DISTANCE_FEE} long-distance pickup fee at checkout.
+              2-hour windows, subject to availability. If either stop is over{" "}
+              {LONG_DISTANCE_FREE_MILES} driving miles from Searcy, a{" "}
+              {LONG_DISTANCE_FEE} distance fee applies once per booking.
             </p>
 
             <div className="region-grid">

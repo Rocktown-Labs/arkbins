@@ -75,27 +75,13 @@ describe("Details address status", () => {
     taxRateBps: null,
   };
 
-  test("one line joins verified and route checked", () => {
-    expect(
-      routeStatus({ verified: true, pending: false, route, last: false })
-    ).toBe("Route checked");
-    expect(
-      routeStatus({ verified: true, pending: false, route, last: true })
-    ).toBe("Route checked · 212 mi, out-of-town move");
-  });
-
-  test("pending and unverified addresses", () => {
-    expect(
-      routeStatus({
-        verified: true,
-        pending: true,
-        route: undefined,
-        last: true,
-      })
-    ).toBe("Checking route…");
-    expect(
-      routeStatus({ verified: false, pending: true, route, last: true })
-    ).toBeUndefined();
+  test("shows distance and price after both addresses are selected", () => {
+    expect(routeStatus({ pending: false, route })).toBe(
+      "212.4 mi from Searcy for the farthest stop · +$45 distance fee"
+    );
+    expect(routeStatus({ pending: true, route: undefined })).toBe(
+      "Checking driving distance…"
+    );
   });
 
   test("place line", () => {

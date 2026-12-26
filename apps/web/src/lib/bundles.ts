@@ -1,3 +1,7 @@
+import { DISTANCE_FEE_DOLLARS } from "../../../../packages/config/booking-coverage";
+
+export { LONG_DISTANCE_FREE_MILES } from "../../../../packages/config/booking-coverage";
+
 export type PackageKey = "mini" | "apartment" | "small-home" | "large-home";
 /** Rental length in days. 30 days bills as 4 weeks. */
 export type RentalDays = 7 | 14 | 21 | 28 | 30;
@@ -125,7 +129,7 @@ export const ADDON_PRICING = {
   extraDolly: 15,
   blanketPack: 15,
   extraDonationBin: 10,
-  outOfTownMove: 100,
+  outOfTownMove: DISTANCE_FEE_DOLLARS,
 } as const;
 
 export const REPLACEMENT_FEES = {
@@ -133,13 +137,6 @@ export const REPLACEMENT_FEES = {
   dolly: 40,
   blanket: 15,
 } as const;
-
-/**
- * Miles included before the long-distance pickup fee applies. Display copy
- * only: the authoritative check is `routeFee` in
- * apps/server/src/radar-route.ts — keep both values in sync.
- */
-export const LONG_DISTANCE_FREE_MILES = 50;
 
 export const isPackageKey = (value: unknown): value is PackageKey =>
   value === "mini" ||

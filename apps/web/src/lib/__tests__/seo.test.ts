@@ -314,7 +314,7 @@ describe("homepage structured data", () => {
       "same-day delivery online while a 2-hour window today hasn’t started yet"
     );
     expect(answerFor("Do you deliver outside")).toContain(
-      `more than ${LONG_DISTANCE_FREE_MILES} driving miles`
+      `over ${LONG_DISTANCE_FREE_MILES} driving miles`
     );
     expect(answerFor("What if I need extra time")).toContain(
       `$${ADDON_PRICING.extraWeek}`
@@ -326,7 +326,7 @@ describe("homepage structured data", () => {
       `$${ADDON_PRICING.extraDonationBin} each`
     );
     expect(answerFor("Do you deliver outside")).toContain(
-      `$${ADDON_PRICING.outOfTownMove} long-distance pickup fee`
+      `$${ADDON_PRICING.outOfTownMove} distance fee`
     );
   });
 

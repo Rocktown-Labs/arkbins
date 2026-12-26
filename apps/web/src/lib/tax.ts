@@ -1,6 +1,5 @@
 import {
   ADDON_PRICING,
-  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   extraWeeksFor,
   includedRental,
@@ -256,8 +255,7 @@ export const calculateOrderPricing = (
   if (outOfTownPrice > 0) {
     lineItems.push({
       id: "out-of-town",
-      label: `Long-distance pickup (>${LONG_DISTANCE_FREE_MILES} mi)`,
-      detail: "Cross-city / cross-state return trip",
+      label: "Distance fee",
       amount: outOfTownPrice,
     });
   }

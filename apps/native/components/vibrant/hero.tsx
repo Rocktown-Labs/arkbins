@@ -246,12 +246,14 @@ export const VibrantScroll = ({
   onRefresh,
   ref,
   scrim,
+  adjustKeyboardInsets,
 }: {
   children: ReactNode;
   clearance: keyof typeof CLEARANCE;
   refreshing?: boolean;
   onRefresh?: () => void;
   ref?: Ref<ScrollView>;
+  adjustKeyboardInsets?: boolean;
   /** Hero height; the scrim shows once this much has scrolled under the header. */
   scrim?: number;
 }) => {
@@ -269,6 +271,7 @@ export const VibrantScroll = ({
           backgroundColor: C.creamBg,
         }}
         contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustKeyboardInsets={adjustKeyboardInsets}
         automaticallyAdjustsScrollIndicatorInsets
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="interactive"

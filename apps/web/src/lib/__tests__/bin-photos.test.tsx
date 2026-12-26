@@ -31,7 +31,7 @@ describe("BinPhotos", () => {
       return Promise.resolve(Response.json({ photos }));
     }
     return Promise.resolve(
-      new Response(new Blob([new Uint8Array([0xff, 0xd8, 0xff])]), {
+      new Response(new Uint8Array([0xff, 0xd8, 0xff]), {
         headers: { "Content-Type": "image/jpeg" },
       })
     );

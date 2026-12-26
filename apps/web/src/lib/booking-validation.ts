@@ -772,7 +772,7 @@ export const createInitialBookingValues = (
     deliveryCity: "",
     deliveryZip: "",
     deliveryAddressVerified: false,
-    samePickupAddress: true,
+    samePickupAddress: false,
     pickupStreet: "",
     pickupUnit: "",
     pickupCity: "",

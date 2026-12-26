@@ -32,7 +32,6 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
-  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   REFUNDABLE_DEPOSIT,
   formatPriceCompact,
@@ -51,7 +50,6 @@ import {
   helperLine,
   helperMinHours,
   helperRecommendationFor,
-  isOutOfStateCity,
   packageShortName,
   shortWindowLabel,
 } from "../lib/packing-help";
@@ -126,8 +124,6 @@ const routeStatusText = (input: {
   request: string;
   ready: boolean;
   route?: { travel: boolean; miles: number };
-  samePickup: boolean;
-  outOfState: boolean;
   routeError: string;
 }): string => {
   if (!input.request) {
@@ -136,16 +132,10 @@ const routeStatusText = (input: {
   if (!input.ready || !input.route) {
     return input.routeError || "Checking driving distance…";
   }
-  let status = "No long-distance fee.";
-  if (!input.samePickup) {
-    const fee = input.route.travel
-      ? `${formatPriceCompact(ADDON_PRICING.outOfTownMove)} pickup fee included for routes over ${LONG_DISTANCE_FREE_MILES} miles.`
-      : "No long-distance fee.";
-    status = `${input.route.miles.toFixed(1)} driving miles. ${fee}`;
-  }
-  return input.outOfState
-    ? `${status} Out-of-state delivery: tax is calculated at checkout.`
-    : status;
+  const fee = input.route.travel
+    ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee`
+    : "Delivery & pickup included";
+  return `${input.route.miles.toFixed(1)} mi from Searcy for the farthest stop · ${fee}`;
 };
 
 // oxlint-disable-next-line complexity -- keep all five existing wizard panels in the same form.
@@ -276,17 +266,6 @@ export const BookingWizard = ({
     [values]
   );
   const activePkg = MOVE_PACKAGES[values.pkg];
-  const pricing = calculateOrderPricing({
-    pkg: values.pkg,
-    rentalDays: values.rentalDays,
-    city: values.deliveryCity || "Little Rock",
-    extraTenBins: values.extraTenBins,
-    extraDollies: values.extraDollies,
-    blanketPacks: values.blanketPacks,
-    donationBins: values.donationBins,
-    outOfTownMove: values.outOfTownMove && !values.samePickupAddress,
-  });
-
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.rentalDays);
   const {
     bins: totalBins,
@@ -318,8 +297,7 @@ export const BookingWizard = ({
   const helperPriceLabel = values.helperOn
     ? `+${formatPriceCompact(helperTotalDollars)}${helperPlanSuffix} · ${helperCountLabel(values.helperCrew)} × ${values.helperHours} hrs`
     : `+${formatPriceCompact(helperLaborTotal(true, helperPreviewCrew, helperPreviewHours))} for ${packageShortName(values.pkg)} · ${helperCountLabel(helperPreviewCrew)} × ${helperPreviewHours} hrs`;
-  const outOfState = isOutOfStateCity(values.deliveryCity);
-  const longDistance = values.outOfTownMove && !values.samePickupAddress;
+  const [helperOpen, setHelperOpen] = useState(true);
 
   const delivery = formatFullAddressLine({
     street: values.deliveryStreet,
@@ -338,7 +316,20 @@ export const BookingWizard = ({
   const request =
     values.deliveryAddressVerified &&
     (values.samePickupAddress || values.pickupAddressVerified)
-      ? JSON.stringify({ delivery, pickup })
+      ? JSON.stringify({
+          delivery: formatFullAddressLine({
+            street: values.deliveryStreet,
+            city: values.deliveryCity,
+            zip: values.deliveryZip,
+          }),
+          pickup: values.samePickupAddress
+            ? undefined
+            : formatFullAddressLine({
+                street: values.pickupStreet,
+                city: values.pickupCity,
+                zip: values.pickupZip,
+              }),
+        })
       : "";
   const [route, setRoute] = useState<{
     request: string;
@@ -356,19 +347,25 @@ export const BookingWizard = ({
   // Stripe Tax works out the tax for the customer's address at checkout, so checkout is
   // open for any address that passes the route check.
   const canCheckout = Boolean(ready) && !busy;
+  const pricing = calculateOrderPricing({
+    pkg: values.pkg,
+    rentalDays: values.rentalDays,
+    city: values.deliveryCity || "Little Rock",
+    extraTenBins: values.extraTenBins,
+    extraDollies: values.extraDollies,
+    blanketPacks: values.blanketPacks,
+    donationBins: values.donationBins,
+    outOfTownMove: Boolean(ready && route.travel),
+  });
+
   const preTaxTotal = pricing.taxableSubtotal + labor;
   const due = formatCurrency(preTaxTotal);
   const taxLabel = "Added at checkout";
-  const taxRowLabel = outOfState ? "Tax" : "Arkansas tax";
-  const taxNote = outOfState
-    ? `Out-of-state delivery (${cityState(values.deliveryCity)}): Stripe Tax calculates destination tax at checkout.`
-    : "";
+  const taxRowLabel = "Tax";
   const routeStatus = routeStatusText({
     request,
     ready: Boolean(ready && route),
     route,
-    samePickup: values.samePickupAddress,
-    outOfState,
     routeError,
   });
   useEffect(() => {
@@ -391,7 +388,11 @@ export const BookingWizard = ({
           }
         );
         if (!r.ok) {
-          setRouteError("Check the street number and ZIP or try again.");
+          if (!controller.signal.aborted) {
+            setRouteError(
+              "Could not check driving distance. Please try again."
+            );
+          }
           return;
         }
         const data = z
@@ -407,9 +408,7 @@ export const BookingWizard = ({
         }
       } catch {
         if (!controller.signal.aborted) {
-          setRouteError(
-            "Could not confirm this route. Select the address again."
-          );
+          setRouteError("Could not check driving distance. Please try again.");
         }
       }
     };
@@ -432,9 +431,13 @@ export const BookingWizard = ({
       return {
         valid: false,
         errors: {
-          deliveryStreet:
+          [!values.samePickupAddress &&
+          values.deliveryAddressVerified &&
+          !values.pickupAddressVerified
+            ? "pickupStreet"
+            : "deliveryStreet"]:
             (request && routeError) ||
-            "Select a matching address and wait for the route check.",
+            "Select matching addresses and wait for the distance check.",
         },
       };
     }
@@ -558,6 +561,7 @@ export const BookingWizard = ({
   };
 
   const toggleHelper = () => {
+    setHelperOpen(!values.helperOn);
     setValues((prev) => {
       if (prev.helperOn) {
         return { ...prev, helperOn: false, helperQueued: false };
@@ -1001,7 +1005,7 @@ export const BookingWizard = ({
 
                 <AddressAutocompleteInput
                   prefix="delivery"
-                  streetLabel="Delivery address"
+                  streetLabel="Drop-off address"
                   streetPlaceholder="Street and city or ZIP"
                   street={values.deliveryStreet}
                   unit={values.deliveryUnit}
@@ -1031,27 +1035,6 @@ export const BookingWizard = ({
                     })
                   }
                 />
-
-                <label
-                  className="checkbox-row"
-                  style={{ marginTop: 16, marginBottom: 14 }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={values.samePickupAddress}
-                    onChange={(e) =>
-                      updateField("samePickupAddress", e.target.checked)
-                    }
-                  />
-                  <span>
-                    <strong>Pick up from the same address</strong>
-                    <br />
-                    <span className="muted-inline">
-                      Uncheck if we should pick up empty bins at your new
-                      address.
-                    </span>
-                  </span>
-                </label>
 
                 {!values.samePickupAddress && (
                   <div className="sub-address-block">
@@ -1089,6 +1072,24 @@ export const BookingWizard = ({
                     />
                   </div>
                 )}
+                <label
+                  className="checkbox-row"
+                  style={{ marginTop: 16, marginBottom: 14 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={values.samePickupAddress}
+                    onChange={(e) =>
+                      updateField("samePickupAddress", e.target.checked)
+                    }
+                  />
+                  <span>
+                    <strong>
+                      Pick up empty bins from the drop-off address
+                    </strong>
+                  </span>
+                </label>
+
                 <p id="routeStatus" className="route-status" aria-live="polite">
                   {routeStatus}
                 </p>
@@ -1143,7 +1144,30 @@ export const BookingWizard = ({
                       <span>{helperPriceLabel}</span>
                     </div>
                     {values.helperOn && (
-                      <div className="xh-body">
+                      <button
+                        type="button"
+                        className="yb-edit"
+                        aria-expanded={helperOpen}
+                        aria-controls="helper-plan"
+                        onClick={() => setHelperOpen((open) => !open)}
+                      >
+                        {helperOpen
+                          ? "Hide helper details"
+                          : "Edit helper details"}
+                      </button>
+                    )}
+                    {values.helperOn && (
+                      <div
+                        id="helper-plan"
+                        className="xh-body"
+                        hidden={
+                          !helperOpen &&
+                          !errors.helperOtherDate &&
+                          !errors.helperOtherWindow &&
+                          !errors.helperCrew &&
+                          !errors.helperHours
+                        }
+                      >
                         <div className="xh-cells">
                           <div className="xh-cell" id="xh-crew" tabIndex={-1}>
                             <span>Helpers</span>
@@ -1299,6 +1323,13 @@ export const BookingWizard = ({
                           You bring and drive the SUV, truck, or container.
                           Helpers bring hands only.
                         </p>
+                        <button
+                          type="button"
+                          className="btn btn-outline"
+                          onClick={() => setHelperOpen(false)}
+                        >
+                          Done
+                        </button>
                       </div>
                     )}
                   </div>
@@ -1455,48 +1486,6 @@ export const BookingWizard = ({
                       </button>
                     </div>
                   </div>
-
-                  {longDistance && route && (
-                    <div className="route-included-row">
-                      <div>
-                        <strong>
-                          Long-distance pickup (&gt;{LONG_DISTANCE_FREE_MILES}{" "}
-                          mi) ·{" "}
-                          {formatPriceCompact(ADDON_PRICING.outOfTownMove)}{" "}
-                          included
-                        </strong>
-                        <span>
-                          {route.miles.toFixed(1)} driving miles · Cross-city /
-                          cross-state return trip
-                        </span>
-                      </div>
-                      <button
-                        type="button"
-                        className="yb-edit"
-                        onClick={() => {
-                          handleStepJump(3);
-                          scrollToStepTop();
-                        }}
-                      >
-                        Edit route
-                      </button>
-                    </div>
-                  )}
-                </div>
-                <div className="stripe-promo-hint">
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    aria-hidden="true"
-                  >
-                    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
-                    <circle cx="7" cy="7" r="1.5" />
-                  </svg>
-                  <span>Confirm the final amount at checkout.</span>
                 </div>
               </div>
             )}
@@ -1613,15 +1602,9 @@ export const BookingWizard = ({
           <div className="summary-divider" />
 
           <div className="summary-line">
-            <span>Subtotal</span>
-            <strong>{formatCurrency(pricing.taxableSubtotal + labor)}</strong>
-          </div>
-
-          <div className="summary-line">
             <span>{taxRowLabel}</span>
             <strong>{taxLabel}</strong>
           </div>
-          {taxNote && <span className="summary-tax-note">{taxNote}</span>}
 
           {REFUNDABLE_DEPOSIT > 0 && (
             <div className="summary-line">
@@ -1631,14 +1614,9 @@ export const BookingWizard = ({
           )}
 
           <div className="summary-total">
-            <span>Before tax</span>
+            <span>Subtotal</span>
             <strong>{due}</strong>
           </div>
-
-          <p className="summary-stripe-note">
-            Tax is calculated by Stripe at checkout for your address. Confirm
-            the final amount there.
-          </p>
 
           {step < 5 && (
             <div className="summary-schedule">
@@ -1728,7 +1706,6 @@ export const BookingWizard = ({
                 <span>{taxRowLabel}</span>
                 <strong>{taxLabel}</strong>
               </div>
-              {taxNote && <span className="summary-tax-note">{taxNote}</span>}
               {REFUNDABLE_DEPOSIT > 0 && (
                 <div className="summary-line">
                   <span>Refundable deposit (held separately)</span>

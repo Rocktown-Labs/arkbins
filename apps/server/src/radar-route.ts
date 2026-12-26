@@ -1,5 +1,10 @@
 import { z } from "zod";
 
+import { LONG_DISTANCE_FREE_MILES } from "../../../packages/config/booking-coverage";
+
+const HQ_ADDRESS = "13 Cloverdale Boulevard, Searcy, AR 72143";
+const METERS_PER_MILE = 1609.344;
+
 const address = z.object({
   addressLabel: z.string(),
   city: z.string(),
@@ -59,11 +64,13 @@ export const suggestions = async (key: string, value: string) => {
   });
 };
 const locate = async (key: string, value: string) => {
-  const data = z
-    .object({ addresses: z.array(z.unknown()) })
-    .parse(
-      await request(key, "geocode/forward", { query: value, country: "US" })
-    );
+  const data = z.object({ addresses: z.array(z.unknown()) }).parse(
+    await request(key, "geocode/forward", {
+      query: value,
+      country: "US",
+      layers: "address",
+    })
+  );
   const parsed = address.safeParse(data.addresses[0]);
   if (!parsed.success) {
     return null;
@@ -77,29 +84,27 @@ const locate = async (key: string, value: string) => {
   }
   return a;
 };
-export const routeFee = (meters: number) => meters > 50 * 1609.344;
-export const routeQuote = async (
+export const routeFee = (meters: number) =>
+  meters > LONG_DISTANCE_FREE_MILES * METERS_PER_MILE;
+
+// Checkout keeps the unit for the driver. Distance is measured to the building.
+const buildingAddress = (value: string) => {
+  const parts = value.split(", ");
+  return parts.length > 3 ? [parts[0], ...parts.slice(-2)].join(", ") : value;
+};
+
+const drivingMeters = async (
   key: string,
-  input: z.infer<typeof routeInput>
+  origin: z.infer<typeof address>,
+  stop: z.infer<typeof address>
 ) => {
-  const [a, b] = await Promise.all([
-    locate(key, input.delivery),
-    input.pickup ? locate(key, input.pickup) : null,
-  ]);
-  if (!a || (input.pickup && !b)) {
-    return null;
-  }
-  const city = a.stateCode === "AR" ? a.city : `${a.city}, ${a.stateCode}`;
-  if (!b) {
-    return { city, miles: 0, travel: false };
-  }
   const data = await request(key, "route/distance", {
-    origin: `${a.latitude},${a.longitude}`,
-    destination: `${b.latitude},${b.longitude}`,
+    origin: `${origin.latitude},${origin.longitude}`,
+    destination: `${stop.latitude},${stop.longitude}`,
     modes: "car",
     units: "metric",
   });
-  const meters = z
+  return z
     .object({
       routes: z.object({
         car: z.object({
@@ -108,7 +113,36 @@ export const routeQuote = async (
       }),
     })
     .parse(data).routes.car.distance.value;
-  return { city, miles: meters / 1609.344, travel: routeFee(meters) };
+};
+
+export const routeQuote = async (
+  key: string,
+  input: z.infer<typeof routeInput>
+) => {
+  const delivery = buildingAddress(input.delivery);
+  const pickup = input.pickup ? buildingAddress(input.pickup) : undefined;
+  const distinctPickup = pickup && pickup !== delivery ? pickup : undefined;
+  const [hq, dropoff, collection] = await Promise.all([
+    locate(key, HQ_ADDRESS),
+    locate(key, delivery),
+    distinctPickup ? locate(key, distinctPickup) : null,
+  ]);
+  if (!hq) {
+    throw new Error("Dispatch address unavailable");
+  }
+  if (!dropoff || (distinctPickup && !collection)) {
+    return null;
+  }
+  const [deliveryMeters, pickupMeters] = await Promise.all([
+    drivingMeters(key, hq, dropoff),
+    collection ? drivingMeters(key, hq, collection) : 0,
+  ]);
+  const meters = Math.max(deliveryMeters, pickupMeters);
+  const city =
+    dropoff.stateCode === "AR"
+      ? dropoff.city
+      : `${dropoff.city}, ${dropoff.stateCode}`;
+  return { city, miles: meters / METERS_PER_MILE, travel: routeFee(meters) };
 };
 
 // Bound both provider calls and memory per worker isolate.

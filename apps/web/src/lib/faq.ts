@@ -66,7 +66,7 @@ export const FAQ_ITEMS: FaqItem[] = [
   },
   {
     q: "Do you deliver outside Little Rock and Northwest Arkansas?",
-    a: `Yes. We deliver and pick up anywhere in Arkansas, including Little Rock, Conway, Bentonville, Fayetteville, Rogers, Jonesboro, Fort Smith, Hot Springs, Texarkana, and surrounding towns, subject to route availability. If your pickup address is more than ${LONG_DISTANCE_FREE_MILES} driving miles from your delivery address, a ${OUT_OF_TOWN} long-distance pickup fee applies.`,
+    a: `Yes. We deliver and pick up anywhere in Arkansas, including Little Rock, Conway, Bentonville, Fayetteville, Rogers, Jonesboro, Fort Smith, Hot Springs, Texarkana, and surrounding towns, subject to route availability. If either address is over ${LONG_DISTANCE_FREE_MILES} driving miles from our Searcy base, a ${OUT_OF_TOWN} distance fee applies once per booking.`,
   },
   {
     q: "Are the bins sanitized between moves?",

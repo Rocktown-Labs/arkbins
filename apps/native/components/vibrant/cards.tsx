@@ -211,15 +211,15 @@ export interface ReceiptLine {
   muted?: boolean;
 }
 
-const PERF = 14;
+const PERF = 10;
 
 const Perforation = () => (
   <View
     style={{
       height: PERF,
-      marginVertical: 6,
+      marginVertical: 2,
       justifyContent: "center",
-      marginHorizontal: -18,
+      marginHorizontal: -16,
     }}
     accessibilityElementsHidden
   >
@@ -249,14 +249,12 @@ const Perforation = () => (
 );
 
 export const ReceiptCard = ({
-  orderRef,
   lines,
   meta,
   totalLabel,
   total,
   footnote,
 }: {
-  orderRef?: string;
   lines: ReceiptLine[];
   meta: ReceiptLine[];
   totalLabel: string;
@@ -268,8 +266,8 @@ export const ReceiptCard = ({
       borderRadius: RADIUS.receipt,
       borderCurve: "continuous",
       boxShadow: SHADOW.receipt,
-      paddingHorizontal: 18,
-      paddingVertical: 14,
+      paddingHorizontal: 16,
+      paddingVertical: 12,
       overflow: "hidden",
     }}
   >
@@ -290,9 +288,6 @@ export const ReceiptCard = ({
         <ToteBrandMark size={30} />
         <Text style={[TYPE.wordmark, { fontSize: 15 }]}>ARKBINS</Text>
       </View>
-      <Text style={[TYPE.eyebrow, { color: C.coral }]}>
-        {orderRef ? `Order #${orderRef}` : "New order"}
-      </Text>
     </View>
     <Perforation />
     <View style={{ gap: 9 }}>
@@ -348,35 +343,38 @@ export const ReceiptCard = ({
       ))}
     </View>
     <Perforation />
-    <View style={{ gap: 6 }}>
+    <View style={{ gap: 8 }}>
       {meta.map((m) => (
-        <View
-          key={m.key}
-          style={{
-            flexDirection: "row",
-            justifyContent: "space-between",
-            alignItems: "flex-start",
-            gap: 12,
-          }}
-        >
-          <Text
-            style={[
-              TYPE.eyebrow,
-              { color: "rgba(255,240,214,0.6)", flexShrink: 0, paddingTop: 1 },
-            ]}
-          >
-            {m.label}
-          </Text>
-          <Text
+        <View key={m.key} style={{ gap: 2 }}>
+          <View
             style={{
-              fontFamily: FONTS.bodyBold,
-              fontSize: 12.5,
-              color: m.muted ? C.coral : C.cream,
-              flexShrink: 1,
-              textAlign: "right",
+              flexDirection: "row",
+              flexWrap: "wrap",
+              justifyContent: "space-between",
+              columnGap: 8,
             }}
           >
-            {m.value}
+            <Text style={[TYPE.eyebrow, { color: "rgba(255,240,214,0.7)" }]}>
+              {m.label}
+            </Text>
+            <Text
+              style={{
+                fontFamily: FONTS.bodyBold,
+                fontSize: 12,
+                color: C.cream,
+              }}
+            >
+              {m.value}
+            </Text>
+          </View>
+          <Text
+            style={{
+              fontFamily: FONTS.bodyMedium,
+              fontSize: 12,
+              color: "rgba(255,240,214,0.8)",
+            }}
+          >
+            {m.detail}
           </Text>
         </View>
       ))}

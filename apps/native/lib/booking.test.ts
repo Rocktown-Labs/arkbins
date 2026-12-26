@@ -28,6 +28,7 @@ const filled = (patch: Partial<BookingFormValues> = {}): BookingFormValues => ({
   deliveryCity: "Searcy",
   deliveryZip: "72143",
   deliveryAddressVerified: true,
+  samePickupAddress: true,
   acceptedPolicy: true,
   eSignature: "Pat Mover",
   ...patch,
@@ -39,7 +40,7 @@ describe("route check", () => {
   });
 
   test("asks with the full delivery line and no pickup when it is the same", () => {
-    expect(routeRequest(filled())).toEqual({
+    expect(routeRequest(filled({ deliveryUnit: "Unit B" }))).toEqual({
       delivery: "100 Main St, Searcy, AR 72143",
       pickup: undefined,
     });
@@ -80,7 +81,7 @@ describe("quote", () => {
     expect(q.pricing.taxableSubtotal).toBe(199);
     expect(q.labor).toBe(0);
     expect(q.taxLabel).toBe("Added at checkout");
-    expect(q.taxRowLabel).toBe("Arkansas tax");
+    expect(q.taxRowLabel).toBe("Tax");
     expect(q.due).toBe("$199.00");
     expect(q.pickupDate).toBe("2027-01-19");
   });

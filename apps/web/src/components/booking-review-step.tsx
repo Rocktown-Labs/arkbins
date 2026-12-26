@@ -1,11 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
-import {
-  formatReadableDate,
-  formatUsPhone,
-  sanitizeEmail,
-  sanitizeName,
-} from "../lib/booking-validation";
+import { formatReadableDate, sanitizeName } from "../lib/booking-validation";
 import type {
   BookingFormValues,
   BookingStep,
@@ -13,7 +8,6 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
-  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   REPLACEMENT_FEES,
   formatPriceCompact,
@@ -23,7 +17,6 @@ import {
   cityState,
   gearFor,
   helperCountLabel,
-  isOutOfStateCity,
   shortWindowLabel,
 } from "../lib/packing-help";
 import { formatCurrency } from "../lib/tax";
@@ -64,21 +57,8 @@ export const BookingReviewStep = ({
 }: BookingReviewStepProps) => {
   const hasDeposit = deposit > 0;
   const activePkg = MOVE_PACKAGES[values.pkg];
-  const {
-    bins: totalBins,
-    dollies: totalDollies,
-    donationBins: totalDonationBins,
-    hasBlankets,
-  } = gearFor(values);
-  const outOfStateDelivery = isOutOfStateCity(values.deliveryCity);
-  const outOfStatePickup =
-    !values.samePickupAddress && isOutOfStateCity(values.pickupCity);
-  const crossState = outOfStateDelivery || outOfStatePickup;
-  const longDistance = values.outOfTownMove && !values.samePickupAddress;
-  const coverageClause =
-    crossState || longDistance
-      ? `with delivery and pickup (subject to route availability; routes over ${LONG_DISTANCE_FREE_MILES} driving miles include a ${formatPriceCompact(ADDON_PRICING.outOfTownMove)} long-distance pickup fee).`
-      : "with statewide delivery and pickup (subject to route availability).";
+  const { bins: totalBins, dollies: totalDollies } = gearFor(values);
+  const longDistance = values.outOfTownMove;
   const helperWhen =
     values.helperDay === "other"
       ? `${formatReadableDate(values.helperOtherDate)} · ${shortWindowLabel(values.helperOtherWindow)}`
@@ -114,23 +94,16 @@ export const BookingReviewStep = ({
               <small> + tax</small>
             </b>
           </div>
-          <div className="yb-gear">
-            <span>{totalBins} bins</span>
-            <span>
-              {totalDollies} {totalDollies === 1 ? "dolly" : "dollies"}
-            </span>
-            <span>
-              {totalDonationBins} red donation{" "}
-              {totalDonationBins === 1 ? "bin" : "bins"}
-            </span>
-            {hasBlankets && <span>moving blankets</span>}
-            {longDistance && (
-              <span className="yb-gear-fee">
-                Long-distance pickup (+
-                {formatPriceCompact(ADDON_PRICING.outOfTownMove)})
-              </span>
-            )}
-          </div>
+          <p className="yb-package-detail">
+            {totalBins} bins · {totalDollies}{" "}
+            {totalDollies === 1 ? "dolly" : "dollies"} ·{" "}
+            {formatRentalLength(values.rentalDays)}
+          </p>
+          {longDistance && (
+            <p className="yb-package-detail">
+              Distance fee: {formatCurrency(ADDON_PRICING.outOfTownMove)}
+            </p>
+          )}
         </div>
 
         {values.helperOn && (
@@ -158,94 +131,63 @@ export const BookingReviewStep = ({
 
         <div className="yb-band">
           <div className="yb-bar">
-            <span className="yb-bl">Schedule</span>
-            <span className="yb-len">
-              {formatRentalLength(values.rentalDays)}
-            </span>
+            <span className="yb-bl">Drop-off &amp; pickup</span>
             <button
               type="button"
               className="yb-edit"
               aria-label="Edit schedule"
               onClick={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
             >
-              Edit
+              Edit dates
             </button>
-          </div>
-          <div className="yb-sched">
-            <div className="yb-cell">
-              <span className="yb-lab">
-                <i className="yb-dot t" aria-hidden="true" />
-                Drop-off
-              </span>
-              <strong>{formatReadableDate(values.deliveryDate)}</strong>
-              <span className="yb-time">
-                {shortWindowLabel(values.deliveryWindow)}
-              </span>
-            </div>
-            <div className="yb-cell">
-              <span className="yb-lab">
-                <i className="yb-dot p" aria-hidden="true" />
-                Pickup
-              </span>
-              <strong>{formatReadableDate(pickupDate)}</strong>
-              <span className="yb-time">
-                {shortWindowLabel(values.pickupWindow)}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div className="yb-band yb-foot">
-          <div className="yb-bar">
-            <span className="yb-bl">Delivery &amp; contact</span>
             <button
               type="button"
               className="yb-edit"
               aria-label="Edit delivery and contact"
               onClick={() => onEditStep(REVIEW_EDIT_STEP.details)}
             >
-              Edit
+              Edit addresses
             </button>
           </div>
-          <div className="yb-cols">
+          <div className="yb-sched">
             <div className="yb-cell">
-              <span className="yb-lab">
-                {values.samePickupAddress
-                  ? "Delivery address"
-                  : "Drop-off address"}
-              </span>
+              <span className="yb-lab">Drop-off</span>
               <strong>
+                {formatReadableDate(values.deliveryDate)} ·{" "}
+                {shortWindowLabel(values.deliveryWindow)}
+              </strong>
+              <span>
                 {values.deliveryStreet}
                 {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""}
-              </strong>
+              </span>
               <span>{deliveryCityLine}</span>
-              {!values.samePickupAddress && (
+            </div>
+            <div className="yb-cell">
+              <span className="yb-lab">Pickup</span>
+              <strong>
+                {formatReadableDate(pickupDate)} ·{" "}
+                {shortWindowLabel(values.pickupWindow)}
+              </strong>
+              {values.samePickupAddress ? (
+                <span>Same as drop-off</span>
+              ) : (
                 <>
-                  <span className="yb-lab yb-lab2">Pickup address</span>
-                  {values.pickupAddressVerified && (
-                    <strong>
-                      {values.pickupStreet}
-                      {values.pickupUnit ? `, ${values.pickupUnit}` : ""}
-                    </strong>
-                  )}
+                  <span>
+                    {values.pickupStreet}
+                    {values.pickupUnit ? `, ${values.pickupUnit}` : ""}
+                  </span>
                   <span>{pickupCityLine}</span>
                 </>
               )}
-            </div>
-            <div className="yb-cell">
-              <span className="yb-lab">Contact</span>
-              <strong>{sanitizeName(values.fullName)}</strong>
-              <span>{formatUsPhone(values.phone)}</span>
-              <span className="yb-em">{sanitizeEmail(values.email)}</span>
             </div>
           </div>
         </div>
       </section>
 
-      <section className="agreement" aria-labelledby="agreement-title">
-        <h3 id="agreement-title" className="review-section-title">
-          ArkBins Arkansas Rental Agreement
-        </h3>
+      <details className="agreement">
+        <summary className="review-section-title">
+          Read rental agreement
+        </summary>
         <ol className="agreement-terms">
           <li>
             <h4>Rental period and extensions</h4>
@@ -255,8 +197,9 @@ export const BookingReviewStep = ({
                 ? "priced as 4 weeks"
                 : `${values.rentalDays} days`}
               ), from drop-off on {formatReadableDate(values.deliveryDate)} to
-              pickup on {formatReadableDate(pickupDate)}, {coverageClause} Extra
-              weeks are {formatCurrency(ADDON_PRICING.extraWeek)} each.
+              pickup on {formatReadableDate(pickupDate)}, with delivery and
+              pickup as shown in your booking. Extra weeks are{" "}
+              {formatCurrency(ADDON_PRICING.extraWeek)} each.
             </p>
           </li>
           <li>
@@ -298,7 +241,7 @@ export const BookingReviewStep = ({
             </li>
           )}
         </ol>
-      </section>
+      </details>
 
       <fieldset className="sign-panel">
         <legend className="review-section-title">Agree and sign</legend>
@@ -316,7 +259,7 @@ export const BookingReviewStep = ({
             onChange={(e) => onAcceptChange(e.target.checked)}
           />
           <span>
-            I have read the agreement above and agree to the{" "}
+            I agree to the rental agreement,{" "}
             <Link to="/terms" className="auth-inline-link">
               Terms of Service
             </Link>
@@ -373,8 +316,7 @@ export const BookingReviewStep = ({
             </p>
           )}
           <span id="e-signature-hint" className="field-hint">
-            Your typed name is your electronic signature. Next you will pay on a
-            secure checkout page. No password needed.
+            Your typed name is your electronic signature.
           </span>
         </div>
       </fieldset>

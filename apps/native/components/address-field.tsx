@@ -7,7 +7,7 @@ import { Pressable, Text, View } from "react-native";
 import { ErrorText, Field, Hint } from "@/components/ui";
 import { api } from "@/lib/api";
 import { failure, send } from "@/lib/http";
-import { cityState, isOutOfStateCity } from "@/lib/shared";
+import { cityState } from "@/lib/shared";
 import { placeLine } from "@/lib/wizard";
 
 type Choice = Extract<
@@ -27,14 +27,11 @@ export const AddressField = ({
   label,
   value,
   error,
-  status,
   onChange,
 }: {
   label: string;
   value: AddressValue;
   error?: string;
-  /** Route status joined to the verified line, e.g. "Route checked". */
-  status?: string;
   onChange: (patch: Partial<AddressValue>) => void;
 }) => {
   const [items, setItems] = useState<Choice[]>([]);
@@ -95,18 +92,7 @@ export const AddressField = ({
         }
       />
       {verified ? (
-        <Hint>
-          {[
-            `✓ ${placeLine(value.city, value.zip)}`,
-            "Verified",
-            isOutOfStateCity(value.city) && !status?.includes("out-of-town")
-              ? "Out of state"
-              : "",
-            status ?? "",
-          ]
-            .filter(Boolean)
-            .join(" · ")}
-        </Hint>
+        <Hint>✓ {placeLine(value.city, value.zip)} · Verified</Hint>
       ) : null}
       {!verified && items.length > 0 ? (
         <View className="border-cream-border overflow-hidden rounded-xl border bg-white">

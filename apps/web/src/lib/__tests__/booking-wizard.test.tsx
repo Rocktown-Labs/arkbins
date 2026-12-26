@@ -35,9 +35,10 @@ vi.mock("../../components/turnstile-widget", () => ({
   TurnstileWidget: () => null,
 }));
 
-const initial = createInitialBookingValues("small-home");
-const nextDay = addDaysToIsoDate(initial.deliveryDate, 1);
-const dayAfter = addDaysToIsoDate(initial.deliveryDate, 2);
+const testNow = new Date("2027-01-11T18:00:00Z");
+let initial: ReturnType<typeof createInitialBookingValues>;
+let nextDay: string;
+let dayAfter: string;
 
 const jsonResponse = (body: unknown) => ({
   ok: true,
@@ -82,6 +83,10 @@ const advance = async (ms: number) => {
 
 beforeEach(() => {
   vi.useFakeTimers();
+  vi.setSystemTime(testNow);
+  initial = createInitialBookingValues("small-home");
+  nextDay = addDaysToIsoDate(initial.deliveryDate, 1);
+  dayAfter = addDaysToIsoDate(initial.deliveryDate, 2);
   Element.prototype.scrollIntoView = vi.fn();
   // oxlint-disable-next-line promise/prefer-await-to-callbacks -- browser API callback
   window.requestAnimationFrame = (callback: FrameRequestCallback) => {
@@ -112,7 +117,11 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     });
     render(<BookingWizard initialPackage="small-home" initialStep={3} />);
 
-    const street = screen.getByLabelText(/Delivery address/u);
+    expect(screen.getByLabelText(/Pickup address/u)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Pick up empty bins/u })
+    );
+    const street = screen.getByLabelText(/Drop-off address/u);
     expect(
       screen.getByText("Select an address from the suggestions.")
     ).toBeTruthy();
@@ -135,7 +144,7 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
 
     expect(
       screen.getByText(
-        "No long-distance fee. Out-of-state delivery: tax is calculated at checkout."
+        "137.4 mi from Searcy for the farthest stop · +$45 distance fee"
       )
     ).toBeTruthy();
     const aside = screen.getByRole("complementary", {
@@ -144,34 +153,33 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(within(aside).getByText("Tax")).toBeTruthy();
     expect(within(aside).queryByText("Arkansas tax")).toBeNull();
     expect(
-      within(aside).getByText(
-        "Out-of-state delivery (Memphis, TN): Stripe Tax calculates destination tax at checkout."
-      )
-    ).toBeTruthy();
-    expect(
       within(aside).getByText("125 N Main St, 4B · Memphis, TN 38103")
     ).toBeTruthy();
     expect(aside.textContent).not.toContain("AR 38103");
     expect(aside.textContent).not.toContain("Arkansas tax");
-    expect(within(aside).getByText("Before tax")).toBeTruthy();
-    expect(screen.getAllByText("$349.00 + tax ▴").length).toBeGreaterThan(0);
+    expect(within(aside).getByText("Subtotal")).toBeTruthy();
+    expect(screen.getAllByText("$394.00 + tax ▴").length).toBeGreaterThan(0);
 
     fireEvent.click(toggleMobileSummary());
     const sheet = document.querySelector(".mobile-book-summary-sheet");
-    expect(sheet?.textContent).toContain("Out-of-state delivery (Memphis, TN)");
+    expect(sheet?.textContent).toContain("Distance fee");
     expect(sheet?.textContent).not.toContain("Arkansas tax");
   });
 
   it("keeps the unit hidden until verified and clears verification when the street is edited", async () => {
-    stubFetch({
+    const fetchMock = stubFetch({
       suggestions: [
         { street: "1200 Main St", city: "Little Rock", zip: "72201" },
       ],
-      route: { travel: false, miles: 0, city: "Little Rock" },
+      route: { travel: false, miles: 54, city: "Little Rock" },
     });
     render(<BookingWizard initialPackage="small-home" initialStep={3} />);
 
-    const street = screen.getByLabelText(/Delivery address/u);
+    expect(screen.getByLabelText(/Pickup address/u)).toBeTruthy();
+    fireEvent.click(
+      screen.getByRole("checkbox", { name: /Pick up empty bins/u })
+    );
+    const street = screen.getByLabelText(/Drop-off address/u);
     fireEvent.change(street, { target: { value: "1200 Main" } });
     await advance(320);
     fireEvent.click(
@@ -184,15 +192,22 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(unit.value).toBe("");
     await advance(270);
 
-    expect(screen.getByText("No long-distance fee.")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "54.0 mi from Searcy for the farthest stop · Delivery & pickup included"
+      )
+    ).toBeTruthy();
+    fireEvent.change(unit, { target: { value: "4A" } });
+    await advance(320);
+    expect(
+      fetchMock.mock.calls.filter(([url]) =>
+        String(url).endsWith("/api/move-route")
+      )
+    ).toHaveLength(1);
     const aside = screen.getByRole("complementary", {
       name: "Order Summary",
     });
-    expect(within(aside).getByText("Arkansas tax")).toBeTruthy();
-    expect(within(aside).queryByText("Tax")).toBeNull();
-    expect(within(aside).getByText("Arkansas tax").textContent).toBe(
-      "Arkansas tax"
-    );
+    expect(within(aside).getByText("Tax")).toBeTruthy();
     expect(
       within(aside).queryByText(/Stripe Tax calculates destination tax/u)
     ).toBeNull();
@@ -233,7 +248,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     });
     expect(within(aside).queryByText("Packing & Loading Help")).toBeNull();
     expect(within(aside).getAllByText("$349.00").length).toBeGreaterThanOrEqual(
-      2
+      1
     );
 
     fireEvent.click(toggle);
@@ -255,7 +270,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     ).toBeTruthy();
     expect(within(aside).getByText("$330.00")).toBeTruthy();
     expect(within(aside).getAllByText("$679.00").length).toBeGreaterThanOrEqual(
-      2
+      1
     );
     expect(screen.getAllByText("$679.00 + tax ▴").length).toBeGreaterThan(0);
 
@@ -263,13 +278,13 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     const sheet = document.querySelector(".mobile-book-summary-sheet");
     expect(sheet?.textContent).toContain("Packing & Loading Help");
     expect(sheet?.textContent).toContain("$330.00");
-    expect(sheet?.textContent).toContain("Arkansas tax");
+    expect(sheet?.textContent).toContain("Tax");
 
     fireEvent.click(toggle);
     expect(toggle.getAttribute("aria-checked")).toBe("false");
     expect(within(aside).queryByText("Packing & Loading Help")).toBeNull();
     expect(within(aside).getAllByText("$349.00").length).toBeGreaterThanOrEqual(
-      2
+      1
     );
   });
 
@@ -367,6 +382,15 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     expect(screen.getByText("3. Optional add-ons")).toBeTruthy();
 
     fireEvent.change(day, { target: { value: dayAfter } });
+    fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    const collapsed = screen.getByRole("button", {
+      name: "Edit helper details",
+    });
+    expect(collapsed.getAttribute("aria-expanded")).toBe("false");
+    expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe(
+      "true"
+    );
     fireEvent.click(
       screen.getAllByRole("button", { name: "Continue to Sign & Pay →" })[0]
     );
@@ -391,7 +415,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     });
     expect(within(aside).getByText("Packing & Loading Help")).toBeTruthy();
     expect(within(aside).getAllByText("$679.00").length).toBeGreaterThanOrEqual(
-      2
+      1
     );
   });
 });

@@ -1,9 +1,10 @@
 // Packing & Loading Help (labor only, no truck) for the native Book flow: the Extras
 // card and the coral strip on Sign & Pay. Copy and rules match the website
 // (apps/web/src/components/booking-wizard.tsx and booking-review-step.tsx).
+import { useState } from "react";
 import { Switch, Text, View } from "react-native";
 
-import { Hint } from "@/components/ui";
+import { Button, Hint } from "@/components/ui";
 import { Icon, IconTile, Segments } from "@/components/vibrant/kit";
 import { PressScale, haptic } from "@/components/vibrant/motion";
 import { DatePickerField, SelectField } from "@/components/vibrant/pickers";
@@ -185,6 +186,15 @@ export const HelperCard = ({
   update: Update;
 }) => {
   const on = values.helperOn;
+  const [open, setOpen] = useState(false);
+  const expanded =
+    open ||
+    Boolean(
+      errors.helperCrew ||
+      errors.helperHours ||
+      errors.helperOtherDate ||
+      errors.helperOtherWindow
+    );
   return (
     <View
       testID="helper-card"
@@ -226,95 +236,58 @@ export const HelperCard = ({
           trackColor={{ true: C.pine, false: C.creamBorder }}
           onValueChange={() => {
             haptic.select();
+            setOpen(!on);
             update(toggleHelper);
           }}
         />
       </View>
-      <Text
-        numberOfLines={1}
-        adjustsFontSizeToFit
-        minimumFontScale={0.85}
-        style={{ fontFamily: FONTS.bodyMedium, fontSize: 12.5, color: C.sage }}
-      >
-        Labor only · Nationwide · Pack & load your vehicle · No truck
-      </Text>
       {on ? (
-        <HelperPlan values={values} errors={errors} update={update} />
-      ) : null}
+        <>
+          <PressScale
+            accessibilityRole="button"
+            accessibilityState={{ expanded }}
+            onPress={() => setOpen(!expanded)}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              minHeight: 40,
+            }}
+          >
+            <Text
+              style={{ flex: 1, fontFamily: FONTS.bodyMedium, color: C.pine }}
+            >
+              {helperWhen(values)}
+            </Text>
+            <Icon
+              name={expanded ? "chevron.up" : "chevron.down"}
+              size={14}
+              color={C.pine}
+            />
+          </PressScale>
+          {expanded ? (
+            <>
+              <HelperPlan values={values} errors={errors} update={update} />
+              <Button
+                label="Done"
+                compact
+                tone="soft"
+                onPress={() => setOpen(false)}
+              />
+            </>
+          ) : null}
+        </>
+      ) : (
+        <Text
+          style={{
+            fontFamily: FONTS.bodyMedium,
+            fontSize: 12.5,
+            color: C.sage,
+          }}
+        >
+          Labor only · We pack and load your vehicle.
+        </Text>
+      )}
     </View>
   );
 };
-
-/** Slim coral-dot row on Sign & Pay with its own Edit, under the receipt. */
-export const HelperStrip = ({
-  values,
-  onEdit,
-}: {
-  values: BookingFormValues;
-  onEdit: () => void;
-}) => (
-  <View
-    testID="helper-strip"
-    style={{
-      flexDirection: "row",
-      alignItems: "center",
-      gap: 10,
-      paddingVertical: 10,
-      paddingLeft: 14,
-      paddingRight: 10,
-      borderRadius: RADIUS.chip,
-      borderCurve: "continuous",
-      backgroundColor: C.pineCard,
-      borderWidth: 1,
-      borderColor: C.pineBorder,
-    }}
-  >
-    <View
-      style={{
-        width: 8,
-        height: 8,
-        borderRadius: 4,
-        backgroundColor: C.coral,
-      }}
-    />
-    <View style={{ flex: 1, gap: 1 }}>
-      <Text
-        style={{ fontFamily: FONTS.bodyBold, fontSize: 14, color: C.cream }}
-      >
-        Packing & Loading Help
-      </Text>
-      <Text
-        numberOfLines={2}
-        style={{
-          fontFamily: FONTS.bodyMedium,
-          fontSize: 12,
-          color: "rgba(255,240,214,0.72)",
-        }}
-      >
-        {helperCountLabel(values.helperCrew)} × {values.helperHours} hrs ·{" "}
-        {helperWhen(values)}
-      </Text>
-    </View>
-    <PressScale
-      accessibilityLabel="Edit Packing and Loading Help"
-      feedback="select"
-      onPress={onEdit}
-      hitSlop={6}
-      style={{
-        paddingHorizontal: 12,
-        height: 30,
-        justifyContent: "center",
-        borderRadius: RADIUS.pill,
-        borderWidth: 1,
-        borderColor: "rgba(255,240,214,0.35)",
-        backgroundColor: "rgba(255,240,214,0.12)",
-      }}
-    >
-      <Text
-        style={{ fontFamily: FONTS.bodyBold, fontSize: 12.5, color: C.cream }}
-      >
-        Edit
-      </Text>
-    </PressScale>
-  </View>
-);

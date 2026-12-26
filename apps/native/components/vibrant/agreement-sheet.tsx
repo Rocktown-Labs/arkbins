@@ -477,7 +477,7 @@ export const AgreementSection = ({
           flexDirection: "row",
           alignItems: "center",
           gap: 12,
-          padding: 14,
+          padding: 10,
           borderRadius: RADIUS.card,
           borderCurve: "continuous",
           borderWidth: error ? 1.5 : 1,
@@ -486,7 +486,7 @@ export const AgreementSection = ({
           boxShadow: SHADOW.card,
         }}
       >
-        <IconTile icon="doc.text.fill" size={40} />
+        <IconTile icon="doc.text.fill" size={32} />
         <View style={{ flex: 1, gap: 4 }}>
           <Text style={[TYPE.cardTitle, { fontSize: 16, lineHeight: 20 }]}>
             {TITLE}
@@ -500,11 +500,10 @@ export const AgreementSection = ({
           >
             {resign
               ? "Updated terms or name · Tap to re-sign"
-              : "Tap to read, scroll to bottom, and sign"}
+              : "Read and sign"}
           </Text>
         </View>
         <View style={{ alignItems: "flex-end", gap: 8 }}>
-          <Pill label="Required" tone="coralSoft" />
           <Icon name="chevron.right" size={14} color={C.sage} />
         </View>
       </PressScale>

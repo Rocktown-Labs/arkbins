@@ -1,0 +1,2 @@
+export const LONG_DISTANCE_FREE_MILES = 65;
+export const DISTANCE_FEE_DOLLARS = 45;

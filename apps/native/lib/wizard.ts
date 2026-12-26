@@ -3,7 +3,9 @@
 // one-line route status under an address.
 import type { RouteCheck } from "@/lib/booking";
 import {
+  ADDON_PRICING,
   MOVE_PACKAGES,
+  formatPriceCompact,
   cityState,
   formatUsPhone,
   formatCurrency,
@@ -124,31 +126,21 @@ export const addressSummary = (
     : `${where} → ${cityState(v.pickupCity)}`;
 };
 
-/**
- * One status line under a verified address, so "Verified" and "Route checked"
- * never stack as two blocks. `last` marks the address that carries the
- * out-of-town distance (the pickup address when it is separate).
- */
+/** Distance and fee, shown once below both address fields. */
 export const routeStatus = ({
-  verified,
   pending,
   route,
-  last,
 }: {
-  verified: boolean;
   pending: boolean;
   route: RouteCheck | undefined;
-  last: boolean;
 }): string | undefined => {
-  if (!verified) {
-    return;
-  }
   if (route) {
-    return last && route.travel
-      ? `Route checked · ${Math.round(route.miles)} mi, out-of-town move`
-      : "Route checked";
+    const fee = route.travel
+      ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee`
+      : "Delivery & pickup included";
+    return `${route.miles.toFixed(1)} mi from Searcy for the farthest stop · ${fee}`;
   }
-  return pending ? "Checking route…" : undefined;
+  return pending ? "Checking driving distance…" : undefined;
 };
 
 /** Verified address line: "Little Rock, AR 72201". */

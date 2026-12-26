@@ -90,10 +90,8 @@ describe("BookingReviewStep", () => {
     expect(text).toContain("4 dollies");
     expect(text).toContain("Drop-off");
     expect(text).toContain("Pickup");
-    expect(text).toContain("Delivery address");
     expect(text).toContain("100 Main St");
     expect(text).toContain("Little Rock, AR 72201");
-    expect(text).toContain("Qa Tester");
   });
 
   it("shows the Packing & Loading Help strip and clause when enabled", () => {
@@ -150,8 +148,8 @@ describe("BookingReviewStep", () => {
     expect(text).toContain("Dallas, TX 75201");
     expect(text).not.toContain("AR 38103");
     expect(text).not.toContain("AR 75201");
-    expect(text).toContain("Long-distance pickup (+$100)");
-    expect(text).toContain("Drop-off address");
+    expect(text).toContain("Distance fee: $45.00");
+    expect(text).toContain("Drop-off");
     expect(text).not.toContain("Delivery address");
   });
 

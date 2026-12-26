@@ -25,7 +25,7 @@ import {
 import { AgreementSection } from "@/components/vibrant/agreement-sheet";
 import { PackageCard, ReceiptCard } from "@/components/vibrant/cards";
 import type { ReceiptLine } from "@/components/vibrant/cards";
-import { HelperCard, HelperStrip } from "@/components/vibrant/helpers";
+import { HelperCard } from "@/components/vibrant/helpers";
 import {
   CreamSheet,
   HeroHeader,
@@ -47,6 +47,7 @@ import {
   MonthCalendar,
   SelectField,
 } from "@/components/vibrant/pickers";
+import { isAgreementSigned } from "@/lib/agreement";
 import { api } from "@/lib/api";
 import {
   SHOWN_STEPS,
@@ -64,18 +65,16 @@ import {
 } from "@/lib/booking";
 import type { RouteCheck, ShownStep } from "@/lib/booking";
 import { FONTS } from "@/lib/fonts";
-import { followBooking } from "@/lib/helpers";
+import { followBooking, helperWhen } from "@/lib/helpers";
 import { failure, send } from "@/lib/http";
 import { useServerInfo } from "@/lib/session";
 import {
   ADDON_PRICING,
-  LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   RENTAL_DAYS_OPTIONS,
   createInitialBookingValues,
   formatCurrency,
-  formatPriceCompact,
   getPackagePrice,
   formatReadableDate,
   formatRentalLength,
@@ -84,7 +83,6 @@ import {
   getMaxDeliveryDate,
   getMinDeliveryDate,
   helperLine,
-  isOutOfStateCity,
   reconcileDeliveryTiming,
   shortWindowLabel,
   validateFullBooking,
@@ -206,7 +204,10 @@ const BookScreen = () => {
   const request = routeRequest(values);
   const requestJson = request ? JSON.stringify(request) : "";
   const ready = routeReady(values, route);
-  const quote = quoteFor(values);
+  const quote = quoteFor({
+    ...values,
+    outOfTownMove: Boolean(ready && route?.travel),
+  });
   const pkg = MOVE_PACKAGES[values.pkg];
   const windows = getAvailableDeliveryWindows(values.deliveryDate);
   const pickupWindows = getAvailableDeliveryWindows(quote.pickupDate);
@@ -244,7 +245,7 @@ const BookScreen = () => {
           setRouteError(
             failure(
               reply,
-              "Could not confirm this route. Select the address again."
+              "Could not check driving distance. Please try again."
             )
           );
           return null;
@@ -353,8 +354,8 @@ const BookScreen = () => {
       checkoutBody(
         result.sanitized,
         route,
-        request?.delivery ?? "",
-        request?.pickup
+        deliveryLine(values),
+        pickupLine(values)
       )
     );
     const current = nextAttempt(attempt, body, newAttemptKey);
@@ -420,27 +421,13 @@ const BookScreen = () => {
   const receiptErrors = Object.values(otherErrors).filter(Boolean);
   const hero = HERO[step];
   const payBlocked = Boolean(info?.turnstileSiteKey && !token);
-  const crossState =
-    isOutOfStateCity(values.deliveryCity) ||
-    (!values.samePickupAddress && isOutOfStateCity(values.pickupCity));
-  const coverageClause =
-    crossState || (values.outOfTownMove && !values.samePickupAddress)
-      ? `with delivery and pickup (subject to route availability; routes over ${LONG_DISTANCE_FREE_MILES} driving miles include a ${formatPriceCompact(ADDON_PRICING.outOfTownMove)} long-distance pickup fee).`
-      : "with statewide delivery and pickup (subject to route availability).";
-
+  const coverageClause = "with delivery and pickup as shown in your booking.";
   const receiptLines: ReceiptLine[] = quote.pricing.lineItems.map((item) => {
     if (item.id === "package") {
-      const parts = [
-        `${pkg.bins} bins`,
-        `${pkg.dollies} ${pkg.dollies === 1 ? "dolly" : "dollies"}`,
-      ];
-      if (pkg.includesBlankets) {
-        parts.push("moving blankets");
-      }
       return {
         key: item.id,
         label: pkg.name,
-        detail: `${parts.join(" · ")}\n${formatRentalLength(values.rentalDays)} rental · Delivery & pickup included`,
+        detail: `${pkg.bins} bins · ${pkg.dollies} ${pkg.dollies === 1 ? "dolly" : "dollies"} · ${formatRentalLength(values.rentalDays)}`,
         value: formatCurrency(item.amount),
       };
     }
@@ -448,9 +435,7 @@ const BookScreen = () => {
     return {
       key: item.id,
       label: item.id === "donation-bin-free" ? "Red donation bin" : item.label,
-      detail:
-        item.id === "donation-bin-free" ? "Free with every order" : undefined,
-      value: formatCurrency(item.amount),
+      value: item.amount === 0 ? "Included" : formatCurrency(item.amount),
       dot: donation ? C.donationRed : undefined,
       muted: item.amount === 0,
     };
@@ -459,7 +444,7 @@ const BookScreen = () => {
     receiptLines.push({
       key: "helpers",
       label: "Packing & Loading Help",
-      detail: `${helperLine(values.helperCrew, values.helperHours)}\nLabor only, no truck`,
+      detail: `${helperLine(values.helperCrew, values.helperHours)} · ${helperWhen(values)}`,
       value: formatCurrency(quote.labor),
       dot: C.coral,
     });
@@ -472,39 +457,18 @@ const BookScreen = () => {
       muted: true,
     });
   }
-  const pickupAddress = pickupLine(values);
   const receiptMeta: ReceiptLine[] = [
     {
       key: "delivery",
-      label: "Delivery",
+      label: "Drop-off",
       value: `${formatReadableDate(values.deliveryDate)} · ${shortWindowLabel(values.deliveryWindow)}`,
+      detail: deliveryLine(values),
     },
     {
       key: "pickup",
       label: "Pickup",
       value: `${formatReadableDate(quote.pickupDate)} · ${shortWindowLabel(values.pickupWindow)}`,
-    },
-    {
-      key: "where",
-      label: "Where",
-      value: values.deliveryStreet.trim()
-        ? deliveryLine(values)
-        : "Address not added",
-    },
-    ...(pickupAddress
-      ? [
-          {
-            key: "pickup-address",
-            label: "Pickup address",
-            value: pickupAddress,
-          },
-        ]
-      : []),
-    {
-      key: "tax",
-      label: quote.taxRowLabel,
-      value: quote.taxLabel,
-      muted: true,
+      detail: pickupLine(values) ?? "Same as drop-off",
     },
   ];
 
@@ -575,7 +539,8 @@ const BookScreen = () => {
       />
       <VibrantScroll
         ref={scrollRef}
-        clearance="withBar"
+        clearance={step === 3 ? "tabsOnly" : "withBar"}
+        adjustKeyboardInsets={step === 3}
         scrim={step === 5 ? 250 : 262}
       >
         {step === 5 ? (
@@ -785,19 +750,13 @@ const BookScreen = () => {
                   leading={<IconTile icon="house.fill" size={40} />}
                 >
                   <AddressField
-                    label="Delivery address"
+                    label="Drop-off address"
                     value={delivery}
                     error={
                       errors.deliveryStreet ??
                       errors.deliveryCity ??
                       errors.deliveryZip
                     }
-                    status={routeStatus({
-                      verified: values.deliveryAddressVerified,
-                      pending: Boolean(request) && !ready && !routeError,
-                      route: ready ? route : undefined,
-                      last: values.samePickupAddress,
-                    })}
                     onChange={(p) =>
                       set({
                         deliveryStreet: p.street ?? values.deliveryStreet,
@@ -806,16 +765,6 @@ const BookScreen = () => {
                         deliveryZip: p.zip ?? values.deliveryZip,
                         deliveryAddressVerified:
                           p.verified ?? values.deliveryAddressVerified,
-                      })
-                    }
-                  />
-                  <Toggle
-                    label="Pick up from the same address"
-                    value={values.samePickupAddress}
-                    onChange={(same) =>
-                      set({
-                        samePickupAddress: same,
-                        outOfTownMove: same ? false : values.outOfTownMove,
                       })
                     }
                   />
@@ -828,12 +777,6 @@ const BookScreen = () => {
                         errors.pickupCity ??
                         errors.pickupZip
                       }
-                      status={routeStatus({
-                        verified: values.pickupAddressVerified,
-                        pending: Boolean(request) && !ready && !routeError,
-                        route: ready ? route : undefined,
-                        last: true,
-                      })}
                       onChange={(p) =>
                         set({
                           pickupStreet: p.street ?? values.pickupStreet,
@@ -846,10 +789,28 @@ const BookScreen = () => {
                       }
                     />
                   )}
+                  <Toggle
+                    label="Pick up empty bins from the drop-off address"
+                    value={values.samePickupAddress}
+                    onChange={(same) =>
+                      set({
+                        samePickupAddress: same,
+                        outOfTownMove: same ? false : values.outOfTownMove,
+                      })
+                    }
+                  />
+                  {request && !routeError ? (
+                    <Hint>
+                      {routeStatus({
+                        pending: !ready,
+                        route: ready ? route : undefined,
+                      })}
+                    </Hint>
+                  ) : null}
                   <ErrorText>{routeError}</ErrorText>
                   {routeError && request ? (
                     <Button
-                      label="Try the route check again"
+                      label="Check distance again"
                       tone="secondary"
                       onPress={() => setRouteRetry((n) => n + 1)}
                     />
@@ -889,6 +850,7 @@ const BookScreen = () => {
                     {sectionError(errors, "address") ?? routeError}
                   </ErrorText>
                 )}
+                <Button label="Continue" testID="next" onPress={nextStep} />
               </>
             )}
 
@@ -959,39 +921,20 @@ const BookScreen = () => {
                     onChange={(n) => set({ donationBins: n })}
                   />
                 </AccordionCard>
-                {values.outOfTownMove ? (
-                  <Notice tone="coral">
-                    Out-of-town move:{" "}
-                    {formatCurrency(ADDON_PRICING.outOfTownMove)} is added.
-                  </Notice>
-                ) : null}
               </>
             )}
 
             {step === 5 && (
               <>
-                <View style={{ marginTop: -26 }}>
-                  <ReceiptCard
-                    lines={receiptLines}
-                    meta={receiptMeta}
-                    totalLabel="Before tax"
-                    total={quote.due}
-                    footnote="Tax is calculated by Stripe at checkout for your address."
-                  />
-                </View>
-                {/* The receipt overlaps the hero, so errors render below it. */}
+                <ReceiptCard
+                  lines={receiptLines}
+                  meta={receiptMeta}
+                  totalLabel="Subtotal"
+                  total={quote.due}
+                  footnote="Tax added at checkout"
+                />
                 {receiptErrors.length > 0 ? (
                   <ErrorText>{receiptErrors[0]}</ErrorText>
-                ) : null}
-                {values.helperOn ? (
-                  <HelperStrip values={values} onEdit={() => goTo(4)} />
-                ) : null}
-                {info?.testPayments ? (
-                  <Notice tone="coral">
-                    Test checkout. Stripe opens in test mode: no real payment is
-                    taken and nothing will be delivered. Use card 4242 4242 4242
-                    4242, any future expiry, any 3-digit CVC.
-                  </Notice>
                 ) : null}
                 {ready ? null : (
                   <Notice>
@@ -1024,14 +967,14 @@ const BookScreen = () => {
         </CreamSheet>
       </VibrantScroll>
 
-      {step === 5 ? (
+      {step === 5 && (
         <GlassBar height={74}>
           <BarSummary
             icon="lock.fill"
             label={
               info?.testPayments
                 ? "Test mode · no real charge"
-                : "Secure checkout"
+                : "Subtotal + tax"
             }
             value={quote.due}
           />
@@ -1039,14 +982,15 @@ const BookScreen = () => {
             label="Pay now"
             testID="pay"
             busy={busy}
-            disabled={payBlocked}
+            disabled={payBlocked || !isAgreementSigned(values)}
             icon={<Icon name="lock.fill" size={14} color={C.white} />}
             onPress={() => {
               void pay();
             }}
           />
         </GlassBar>
-      ) : (
+      )}
+      {(step === 1 || step === 4) && (
         <GlassBar>
           <BarSummary
             label={`${quote.bins} bins · ${formatRentalLength(values.rentalDays)}`}

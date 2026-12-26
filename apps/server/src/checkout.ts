@@ -3,6 +3,7 @@ import type { D1Database } from "@cloudflare/workers-types";
 import type { Stripe } from "stripe";
 import { z } from "zod";
 
+import { DISTANCE_FEE_DOLLARS } from "../../../packages/config/booking-coverage";
 import type { AuthInstance } from "./auth";
 import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
@@ -246,6 +247,7 @@ interface CheckoutOptions {
 // inside automatic_tax: Stripe Tax decides the destination tax for each line, so we do
 // not hardcode a tax exemption for labor in the session (and the web summary's local
 // "tax on bins only" estimate is not a substitute for Stripe's calculation).
+const DISTANCE_FEE_CENTS = DISTANCE_FEE_DOLLARS * 100;
 const STRIPE_TAX_CODE = "txcd_99999999";
 const STRIPE_LABOR_TAX_CODE = "txcd_20030000";
 
@@ -260,7 +262,8 @@ const openStripeCheckout = async (
   const stripe = options.stripe ?? createStripeClient(options.env);
   const kit = kits[options.input.kit];
   const simulated = paymentsMode(options.env) === "test";
-  const rentalCents = amountCents - laborCents;
+  const distanceCents = options.input.extras?.travel ? DISTANCE_FEE_CENTS : 0;
+  const rentalCents = amountCents - laborCents - distanceCents;
   const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
     {
       quantity: 1,
@@ -274,6 +277,19 @@ const openStripeCheckout = async (
         },
       },
     },
+    ...(distanceCents > 0
+      ? [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "usd",
+              unit_amount: distanceCents,
+              tax_behavior: "exclusive",
+              product_data: { name: "Distance fee", tax_code: STRIPE_TAX_CODE },
+            },
+          },
+        ]
+      : []),
     ...(helpers && laborCents > 0
       ? [
           {
@@ -358,7 +374,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       extras.stacks * 4999 +
       (extras.dollies + extras.blankets) * 1500 +
       (extras.donations - 1) * 1000 +
-      (extras.travel ? 10_000 : 0);
+      (extras.travel ? DISTANCE_FEE_CENTS : 0);
   }
   const helpers = resolveHelpers(options.input.helpers, {
     startDate: options.input.startDate,

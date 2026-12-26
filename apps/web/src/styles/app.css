@@ -12268,26 +12268,16 @@ fieldset.book-acc-body {
   text-align: right;
   white-space: nowrap;
 }
-.yb-gear {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 12px;
-}
-.yb-gear span {
-  font-size: 12.5px;
-  line-height: 1;
-  padding: 6px 10px;
-  border-radius: 999px;
-  background: rgba(255, 240, 214, 0.1);
-  border: 1px solid rgba(255, 240, 214, 0.18);
+.yb-package-detail {
   color: var(--dark-band-ink);
-  white-space: nowrap;
+  font-size: 13px;
+  margin: 6px 0 0;
 }
-.yb-gear .yb-gear-fee {
-  background: rgba(255, 152, 104, 0.2);
-  border-color: rgba(255, 152, 104, 0.42);
-  color: #ffe8d8;
+.agreement > summary {
+  cursor: pointer;
+}
+.xh-body[hidden] {
+  display: none;
 }
 .yb-help {
   background: var(--ink);
