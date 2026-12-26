@@ -285,7 +285,10 @@ const openStripeCheckout = async (
               currency: "usd",
               unit_amount: distanceCents,
               tax_behavior: "exclusive",
-              product_data: { name: "Distance fee", tax_code: STRIPE_TAX_CODE },
+              product_data: {
+                name: `${simulated ? "TEST ORDER · " : ""}Distance fee`,
+                tax_code: STRIPE_TAX_CODE,
+              },
             },
           },
         ]

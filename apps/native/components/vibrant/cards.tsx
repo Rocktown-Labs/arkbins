@@ -367,15 +367,17 @@ export const ReceiptCard = ({
               {m.value}
             </Text>
           </View>
-          <Text
-            style={{
-              fontFamily: FONTS.bodyMedium,
-              fontSize: 12,
-              color: "rgba(255,240,214,0.8)",
-            }}
-          >
-            {m.detail}
-          </Text>
+          {m.detail ? (
+            <Text
+              style={{
+                fontFamily: FONTS.bodyMedium,
+                fontSize: 12,
+                color: "rgba(255,240,214,0.8)",
+              }}
+            >
+              {m.detail}
+            </Text>
+          ) : null}
         </View>
       ))}
     </View>

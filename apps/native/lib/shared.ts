@@ -53,20 +53,16 @@ export {
   windowText,
 } from "../../web/src/lib/order-display";
 export { stickerUrl } from "../../web/src/lib/stickers";
+export { cityState } from "../../web/src/lib/address-format";
 export {
   HELPER_MAX_CREW,
   HELPER_MAX_HOURS,
   HELPER_MIN_CREW,
-  HELPER_MIN_HOURS,
-  HELPER_RATE_LABEL,
-  cityState,
-  gearFor,
   helperCountLabel,
   helperLaborTotal,
   helperLine,
   helperMinHours,
   helperRecommendationFor,
-  isOutOfStateCity,
   packageShortName,
   shortWindowLabel,
 } from "../../web/src/lib/packing-help";

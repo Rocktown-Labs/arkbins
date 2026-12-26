@@ -7,7 +7,7 @@ const BIN_SPECS = [
   {
     title: "Stackable lids & rolling dollies",
     detail:
-      "Snap-on lids shut tight, bins stack evenly on top of each other, and a full column rolls to the truck on included dollies.",
+      "Snap the lids shut tight, stack bins evenly on top of each other, and roll a full column to the truck on included dollies.",
   },
   {
     title: "Delivered nested to save space",

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 
+import { cityState } from "../lib/address-format";
 import { formatReadableDate, sanitizeName } from "../lib/booking-validation";
 import type {
   BookingFormValues,
@@ -15,7 +16,6 @@ import {
   formatRentalLength,
 } from "../lib/bundles";
 import {
-  cityState,
   gearFor,
   helperCountLabel,
   shortWindowLabel,

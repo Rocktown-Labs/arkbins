@@ -7,7 +7,6 @@ import { Pressable, Text, View } from "react-native";
 import { ErrorText, Field, Hint } from "@/components/ui";
 import { api } from "@/lib/api";
 import { failure, send } from "@/lib/http";
-import { cityState } from "@/lib/shared";
 import { placeLine } from "@/lib/wizard";
 
 type Choice = Extract<
@@ -119,7 +118,7 @@ export const AddressField = ({
                 {item.unit ? `, ${item.unit}` : ""}
               </Text>
               <Text className="text-sage text-sm">
-                {cityState(item.city)} {item.zip}
+                {placeLine(item.city, item.zip)}
               </Text>
             </Pressable>
           ))}

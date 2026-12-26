@@ -44,12 +44,7 @@ export const Route = createFileRoute("/book/")({
       : undefined,
     step: search.step === "dates" ? "dates" : undefined,
     helpers:
-      search.helpers === "1" ||
-      search.helpers === "true" ||
-      search.helpers === 1 ||
-      search.helpers === true
-        ? "1"
-        : undefined,
+      search.helpers === "1" || search.helpers === "true" ? "1" : undefined,
   }),
   head: () =>
     publicPageHead({

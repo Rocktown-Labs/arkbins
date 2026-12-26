@@ -246,7 +246,7 @@ export const HelperCard = ({
           <PressScale
             accessibilityRole="button"
             accessibilityState={{ expanded }}
-            onPress={() => setOpen(!expanded)}
+            onPress={() => setOpen(!open)}
             style={{
               flexDirection: "row",
               alignItems: "center",

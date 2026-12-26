@@ -1,8 +1,10 @@
 import { z } from "zod";
 
-import { LONG_DISTANCE_FREE_MILES } from "../../../packages/config/booking-coverage";
+import {
+  DISPATCH_HQ_ADDRESS,
+  LONG_DISTANCE_FREE_MILES,
+} from "../../../packages/config/booking-coverage";
 
-const HQ_ADDRESS = "13 Cloverdale Boulevard, Searcy, AR 72143";
 const METERS_PER_MILE = 1609.344;
 
 const address = z.object({
@@ -87,10 +89,50 @@ const locate = async (key: string, value: string) => {
 export const routeFee = (meters: number) =>
   meters > LONG_DISTANCE_FREE_MILES * METERS_PER_MILE;
 
-// Checkout keeps the unit for the driver. Distance is measured to the building.
+// Checkout keeps the unit for the driver. Distance is measured to the building,
+// so drop any unit or trailing country segment from the formatted address.
+const STATE_ZIP = /^[A-Z]{2} \d{5}$/u;
 const buildingAddress = (value: string) => {
-  const parts = value.split(", ");
-  return parts.length > 3 ? [parts[0], ...parts.slice(-2)].join(", ") : value;
+  const parts = value
+    .split(",")
+    .map((part) => part.trim())
+    .filter(Boolean);
+  const stateZipIndex = parts.findIndex((part) => STATE_ZIP.test(part));
+  if (stateZipIndex < 2 || parts.length <= 3) {
+    return parts.join(", ");
+  }
+  return `${parts[0]}, ${parts[stateZipIndex - 1]}, ${parts[stateZipIndex]}`;
+};
+
+let hqLookup: {
+  key: string;
+  promise: ReturnType<typeof locate>;
+} | null = null;
+
+// Geocode the dispatch address once per worker isolate; retry on failure.
+const dispatchHq = (key: string) => {
+  if (hqLookup?.key === key) {
+    return hqLookup.promise;
+  }
+  const entry = {
+    key,
+    promise: locate(key, DISPATCH_HQ_ADDRESS),
+  };
+  hqLookup = entry;
+  void entry.promise
+    .then((hq) => {
+      if (!hq && hqLookup === entry) {
+        hqLookup = null;
+      }
+      return hq;
+    })
+    .catch(() => {
+      if (hqLookup === entry) {
+        hqLookup = null;
+      }
+      return null;
+    });
+  return entry.promise;
 };
 
 const drivingMeters = async (
@@ -123,7 +165,7 @@ export const routeQuote = async (
   const pickup = input.pickup ? buildingAddress(input.pickup) : undefined;
   const distinctPickup = pickup && pickup !== delivery ? pickup : undefined;
   const [hq, dropoff, collection] = await Promise.all([
-    locate(key, HQ_ADDRESS),
+    dispatchHq(key),
     locate(key, delivery),
     distinctPickup ? locate(key, distinctPickup) : null,
   ]);

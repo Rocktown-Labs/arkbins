@@ -6,18 +6,17 @@ import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { HelpersBand } from "../../components/helpers-band";
+import { cityState, isOutOfStateCity } from "../address-format";
 import { FAQ_ITEMS } from "../faq";
 import {
   HELPER_RECOMMENDATIONS,
   gearFor,
   helperCrewMinimumNote,
   helperHigherMinimumCrewRange,
-  cityState,
   helperCountLabel,
   helperLaborTotal,
   helperLine,
   helperMinHours,
-  isOutOfStateCity,
   packageShortName,
   shortWindowLabel,
 } from "../packing-help";
@@ -223,7 +222,7 @@ describe("production helper copy", () => {
   it("replaces hinged lids in BinsShowcase with snap-on lids", () => {
     const showcase = readSource("../../components/bins-showcase.tsx");
     expect(showcase).not.toContain("hinged lids");
-    expect(showcase).toContain("Snap-on lids");
+    expect(showcase).toContain("Snap the lids shut tight");
     expect(showcase).toContain('loading="lazy"');
   });
 

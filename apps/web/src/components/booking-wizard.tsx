@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
 
+import { cityState } from "../lib/address-format";
 import { formatFullAddressLine } from "../lib/address-lookup";
 import { request as apiRequest } from "../lib/api-request";
 import { authClient } from "../lib/auth-client";
@@ -44,7 +45,6 @@ import {
   HELPER_MAX_CREW,
   HELPER_MAX_HOURS,
   HELPER_MIN_CREW,
-  cityState,
   gearFor,
   helperCountLabel,
   helperLaborTotal,
@@ -268,11 +268,7 @@ export const BookingWizard = ({
   );
   const activePkg = MOVE_PACKAGES[values.pkg];
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.rentalDays);
-  const {
-    bins: totalBins,
-    dollies: totalDollies,
-    donationBins: totalDonationBins,
-  } = gearFor(values);
+  const { bins: totalBins } = gearFor(values);
   const helperRec = helperRecommendationFor(values.pkg);
   const helperMin = helperMinHours(values.helperCrew);
   const helperTotalDollars = helperLaborTotal(
@@ -1647,18 +1643,6 @@ export const BookingWizard = ({
                 >
                   Done
                 </button>
-              </div>
-              <div className="summary-gear-pills">
-                <span>{totalBins} bins</span>
-                <span>
-                  {totalDollies} {totalDollies === 1 ? "dolly" : "dollies"}
-                </span>
-                {totalDonationBins > 0 && (
-                  <span>
-                    {totalDonationBins} red{" "}
-                    {totalDonationBins === 1 ? "donation bin" : "donation bins"}
-                  </span>
-                )}
               </div>
               <div className="summary-itemized-list">
                 {pricing.lineItems.map((line) => (

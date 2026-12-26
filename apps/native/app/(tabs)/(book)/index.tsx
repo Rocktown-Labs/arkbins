@@ -332,6 +332,7 @@ const BookScreen = () => {
             setNotesOpen(false);
             setContactOpen(true);
             setAddressOpen(false);
+            setAddonsOpen(false);
           },
         },
       ]
@@ -973,9 +974,7 @@ const BookScreen = () => {
           <BarSummary
             icon="lock.fill"
             label={
-              info?.testPayments
-                ? "Test mode · no real charge"
-                : "Subtotal + tax"
+              info?.testPayments ? "Test mode · no real charge" : "Subtotal"
             }
             value={quote.due}
           />

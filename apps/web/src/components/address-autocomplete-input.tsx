@@ -96,9 +96,7 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           id={`${prefix}-street`}
           placeholder={p.streetPlaceholder}
           aria-invalid={Boolean(p.streetError)}
-          aria-describedby={
-            p.streetError ? `${prefix}-street-error` : undefined
-          }
+          aria-describedby={error ? `${prefix}-address-error` : undefined}
           aria-required="true"
           value={street}
           onChange={(e) => {
@@ -164,9 +162,9 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
               </span>
             </button>
           ))}
-        {(!verified || error || notice) && (
+        {(error || notice) && (
           <output
-            id={error ? `${prefix}-street-error` : undefined}
+            id={error ? `${prefix}-address-error` : undefined}
             className={error ? "route-err" : undefined}
           >
             {error}

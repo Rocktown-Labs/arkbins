@@ -193,7 +193,8 @@ export const calculateOrderPricing = (
   const lineItems: OrderLineItem[] = [
     {
       id: "package",
-      label: `${pkgSpec.bins} bins · ${pkgSpec.dollies} ${dollyWord} · ${formatRentalLength(input.rentalDays)}`,
+      label: pkgSpec.name,
+      detail: `${pkgSpec.bins} bins · ${pkgSpec.dollies} ${dollyWord} · ${formatRentalLength(input.rentalDays)}`,
       amount: packagePrice,
     },
   ];
