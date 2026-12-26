@@ -98,7 +98,7 @@ const buildingAddress = (value: string) => {
     .map((part) => part.trim())
     .filter(Boolean);
   const stateZipIndex = parts.findIndex((part) => STATE_ZIP.test(part));
-  if (stateZipIndex < 2 || parts.length <= 3) {
+  if (stateZipIndex < 2) {
     return parts.join(", ");
   }
   return `${parts[0]}, ${parts[stateZipIndex - 1]}, ${parts[stateZipIndex]}`;
@@ -133,6 +133,11 @@ const dispatchHq = (key: string) => {
       return null;
     });
   return entry.promise;
+};
+
+/** Clear the cached dispatch geocode between tests. */
+export const resetDispatchHqCache = () => {
+  hqLookup = null;
 };
 
 const drivingMeters = async (

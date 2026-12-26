@@ -1,11 +1,17 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { routeFee, routeQuote, suggestions } from "../src/radar-route";
+import {
+  resetDispatchHqCache,
+  routeFee,
+  routeQuote,
+  suggestions,
+} from "../src/radar-route";
 
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   globalThis.fetch = originalFetch;
+  resetDispatchHqCache();
 });
 
 const radarAddress = (over: Record<string, unknown> = {}) => ({
