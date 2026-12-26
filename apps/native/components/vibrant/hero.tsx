@@ -8,7 +8,7 @@ import type { ReactNode, Ref } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import Svg, { Path, Rect } from "react-native-svg";
+import Svg, { Path } from "react-native-svg";
 
 import {
   C,
@@ -33,39 +33,40 @@ export const PHOTOS = {
 const HEADER_ROW = 56;
 const SHEET_OVERLAP = 30;
 
-/** The B1 diamond stack mark (assets/brand/b1-diamond-mark.svg). */
-export const DiamondMark = ({
+// The website's tote logo (apps/web/public/assets/arkbins-tote-mark.svg and
+// arkbins-tote-mark-dark.svg): a snap lid over a tote body with a recessed handle.
+const TOTE_LID = "M0 36V26L7 19H121L128 26V36Z";
+const TOTE_BODY = "M6 44H122L114 95L106 103H22L14 95ZM40 56L45 68H83L88 56Z";
+const TOTE_COLORS = {
+  /** Coral lid and cream body, for pine and photo surfaces. */
+  dark: { lid: C.coral, body: C.cream },
+  /** Coral lid and pine body, for cream and white surfaces. */
+  light: { lid: C.coralText, body: C.pine },
+} as const;
+
+/** ArkBins tote mark; `size` is the width (the mark is 128 x 84). */
+export const ToteBrandMark = ({
   size = 36,
-  ring = C.pine,
+  variant = "dark",
 }: {
   size?: number;
-  ring?: string;
-}) => (
-  <Svg
-    width={size}
-    height={size}
-    viewBox="0 0 100 100"
-    accessibilityElementsHidden
-  >
-    <Rect
-      x={18}
-      y={18}
-      width={64}
-      height={64}
-      rx={12}
-      transform="rotate(45 50 50)"
-      fill={C.cream}
-      stroke={ring}
-      strokeWidth={6.5}
-    />
-    <Rect x={28} y={32} width={44} height={8.5} rx={2.5} fill={C.coral} />
-    <Path d="M 31 44 L 69 44 L 66.5 53 L 33.5 53 Z" fill={C.pine} />
-    <Path d="M 32.5 56 L 67.5 56 L 65 64 L 35 64 Z" fill={C.pine} />
-    <Path d="M 34.5 67 L 65.5 67 L 63.5 74 L 36.5 74 Z" fill={C.pine} />
-  </Svg>
-);
+  variant?: keyof typeof TOTE_COLORS;
+}) => {
+  const colors = TOTE_COLORS[variant];
+  return (
+    <Svg
+      width={size}
+      height={(size * 84) / 128}
+      viewBox="0 19 128 84"
+      accessibilityElementsHidden
+    >
+      <Path d={TOTE_LID} fill={colors.lid} fillRule="evenodd" />
+      <Path d={TOTE_BODY} fill={colors.body} fillRule="evenodd" />
+    </Svg>
+  );
+};
 
-/** Diamond mark + ARKBINS (or CREW) wordmark for the header's leading slot. */
+/** Tote mark + ARKBINS (or CREW) wordmark for the header's leading slot. */
 export const Wordmark = ({ label = "ARKBINS" }: { label?: string }) => (
   <View
     style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
@@ -73,7 +74,7 @@ export const Wordmark = ({ label = "ARKBINS" }: { label?: string }) => (
     accessibilityRole="header"
     accessibilityLabel={label === "CREW" ? "ArkBins crew" : "ArkBins"}
   >
-    <DiamondMark size={34} />
+    <ToteBrandMark size={34} />
     <Text style={TYPE.wordmark} maxFontSizeMultiplier={1.2}>
       {label}
     </Text>

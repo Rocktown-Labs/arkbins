@@ -3,12 +3,14 @@ import { describe, expect, test } from "bun:test";
 
 import {
   followBooking,
-  helperDayChoices,
+  helperCrewOptions,
+  helperHourOptions,
   helperPriceLabel,
   helperWhen,
   resetHelper,
-  setHelperDate,
+  setHelperCrew,
   setHelperDay,
+  setHelperHours,
   stepHelperCrew,
   stepHelperHours,
   toggleHelper,
@@ -102,21 +104,17 @@ describe("helper day", () => {
     expect(helperWhen(other)).toBe("Wed, Jan 6 · 10 AM–12 PM");
   });
 
-  test("day choices start on drop-off day", () => {
-    const days = helperDayChoices(base(), now);
-    expect(days[0]).toBe("2027-01-05");
-    expect(days).toHaveLength(28);
+  test("dropdowns offer 1-4 helpers and hours from the crew minimum", () => {
+    expect(helperCrewOptions()).toEqual([1, 2, 3, 4]);
+    expect(helperHourOptions(2)).toEqual([2, 3, 4, 5, 6]);
+    expect(helperHourOptions(3)[0]).toBe(3);
   });
 
-  test("a chosen day past the list stays selectable", () => {
-    const other = setHelperDate(
-      setHelperDay(base(), "other", now),
-      "2027-02-20",
-      now
-    );
-    const days = helperDayChoices(other, now);
-    expect(days.at(-1)).toBe("2027-02-20");
-    expect(days).toHaveLength(29);
+  test("picking a crew from the dropdown keeps hours at the minimum", () => {
+    const v = setHelperCrew(toggleHelper(base({ helperHours: 2 })), 4);
+    expect(v.helperCrew).toBe(4);
+    expect(v.helperHours).toBeGreaterThanOrEqual(helperHourOptions(4)[0]);
+    expect(setHelperHours(v, 6).helperHours).toBe(6);
   });
 
   test("turning help on asks for a new agreement", () => {

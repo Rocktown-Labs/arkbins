@@ -2,7 +2,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  addonSummary,
   checkoutBody,
+  deliveryLine,
+  pickupLine,
   isStripeCheckoutUrl,
   nextAttempt,
   quoteFor,
@@ -198,5 +201,36 @@ describe("checkout body", () => {
     expect(
       isStripeCheckoutUrl("https://evil.example/checkout.stripe.com")
     ).toBe(false);
+  });
+});
+
+describe("Sign & Pay summary lines", () => {
+  test("Where shows the full delivery address with the unit", () => {
+    expect(deliveryLine(filled({ deliveryUnit: "Apt 4B" }))).toBe(
+      "100 Main St, Apt 4B, Searcy, AR 72143"
+    );
+    expect(pickupLine(filled())).toBeUndefined();
+  });
+
+  test("a different pickup address gets its own line", () => {
+    expect(
+      pickupLine(
+        filled({
+          samePickupAddress: false,
+          pickupStreet: "9 Beale St",
+          pickupCity: "Memphis, TN",
+          pickupZip: "38103",
+        })
+      )
+    ).toBe("9 Beale St, Memphis, TN 38103");
+  });
+
+  test("closed Add-ons name the free donation bin or what was added", () => {
+    expect(addonSummary(filled())).toBe("1 free red donation bin");
+    expect(
+      addonSummary(
+        filled({ extraTenBins: 2, extraDollies: 1, donationBins: 3 })
+      )
+    ).toBe("20 extra bins · 1 extra dolly · 3 red donation bins");
   });
 });

@@ -61,6 +61,29 @@ export const pickupLine = (v: BookingFormValues) =>
         zip: v.pickupZip,
       });
 
+const count = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+/** Closed Add-ons summary: "1 free red donation bin" or what was added. */
+export const addonSummary = (v: BookingFormValues) => {
+  const parts: string[] = [];
+  if (v.extraTenBins > 0) {
+    parts.push(`${v.extraTenBins * 10} extra bins`);
+  }
+  if (v.extraDollies > 0) {
+    parts.push(count(v.extraDollies, "extra dolly", "extra dollies"));
+  }
+  if (v.blanketPacks > 0) {
+    parts.push(count(v.blanketPacks, "blanket pack", "blanket packs"));
+  }
+  parts.push(
+    v.donationBins > 1
+      ? `${v.donationBins} red donation bins`
+      : "1 free red donation bin"
+  );
+  return parts.join(" · ");
+};
+
 // The route check runs only once both addresses came from the address search.
 export const routeRequest = (v: BookingFormValues): RouteBody | null => {
   const verified =

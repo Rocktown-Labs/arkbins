@@ -148,30 +148,18 @@ export const followBooking = (
   return out;
 };
 
-// Day choices for "Pick another day": drop-off day onward, as many days as the
-// drop-off picker offers, capped at the booking limit. A chosen day outside that
-// window stays listed so the selection is always visible.
-export const helperDayChoices = (v: Values, now = new Date(), count = 28) => {
-  const max = getMaxDeliveryDate(now);
-  const days: string[] = [];
-  for (let i = 0; i < count; i += 1) {
-    const day = addDaysToIsoDate(v.deliveryDate, i);
-    if (day > max) {
-      break;
-    }
-    days.push(day);
-  }
-  const chosen = v.helperOtherDate;
-  if (
-    v.helperDay === "other" &&
-    chosen >= v.deliveryDate &&
-    chosen <= max &&
-    !days.includes(chosen)
-  ) {
-    days.push(chosen);
-  }
-  return days;
-};
+const range = (from: number, to: number) =>
+  Array.from({ length: to - from + 1 }, (_, i) => from + i);
+
+/** Dropdown choices: 1-4 helpers, and hours from the crew's minimum to 6. */
+export const helperCrewOptions = () => range(HELPER_MIN_CREW, HELPER_MAX_CREW);
+export const helperHourOptions = (crew: number) =>
+  range(helperMinHours(crew), HELPER_MAX_HOURS);
+
+export const setHelperCrew = (v: Values, crew: number) =>
+  stepHelperCrew(v, crew - v.helperCrew);
+export const setHelperHours = (v: Values, hours: number) =>
+  stepHelperHours(v, hours - v.helperHours);
 
 export const helperLabor = (v: Values) =>
   helperLaborTotal(v.helperOn, v.helperCrew, v.helperHours);

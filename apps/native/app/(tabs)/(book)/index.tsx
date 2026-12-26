@@ -44,13 +44,17 @@ import {
   ToteIcon,
 } from "@/components/vibrant/kit";
 import { haptic, useMotion } from "@/components/vibrant/motion";
+import { AccordionCard } from "@/components/vibrant/pickers";
 import { api } from "@/lib/api";
 import {
   SHOWN_STEPS,
+  addonSummary,
   checkoutBody,
+  deliveryLine,
   isStripeCheckoutUrl,
   newAttemptKey,
   nextAttempt,
+  pickupLine,
   quoteFor,
   routeReady,
   routeRequest,
@@ -171,6 +175,7 @@ const BookScreen = () => {
   const [attempt, setAttempt] = useState({ body: "", key: "" });
   const [busy, setBusy] = useState(false);
   const [failureText, setFailureText] = useState("");
+  const [addonsOpen, setAddonsOpen] = useState(false);
 
   // Helper plans follow package and drop-off changes (same rules as the website).
   const set = (patch: Partial<BookingFormValues>) =>
@@ -366,6 +371,9 @@ const BookScreen = () => {
   };
   const stepIndex = SHOWN_STEPS.findIndex((s) => s.id === step);
   const topErrors = Object.values(errors).filter(Boolean);
+  // The agreement card shows its own policy and signature errors on Sign & pay.
+  const { acceptedPolicy: _policy, eSignature: _sig, ...otherErrors } = errors;
+  const receiptErrors = Object.values(otherErrors).filter(Boolean);
   const hero = HERO[step];
   const payBlocked = Boolean(info?.turnstileSiteKey && !token);
   const crossState =
@@ -420,7 +428,7 @@ const BookScreen = () => {
       muted: true,
     });
   }
-  const whereCity = ready ? route.city : values.deliveryCity;
+  const pickupAddress = pickupLine(values);
   const receiptMeta: ReceiptLine[] = [
     {
       key: "delivery",
@@ -433,10 +441,19 @@ const BookScreen = () => {
       value: `${formatReadableDate(quote.pickupDate)} · ${shortWindow(values.pickupWindow)}`,
     },
     {
-      key: "city",
+      key: "where",
       label: "Where",
-      value: whereCity ? cityState(whereCity) : "Address not checked",
+      value: deliveryLine(values) || "Address not added",
     },
+    ...(pickupAddress
+      ? [
+          {
+            key: "pickup-address",
+            label: "Pickup address",
+            value: pickupAddress,
+          },
+        ]
+      : []),
     {
       key: "tax",
       label: quote.taxRowLabel,
@@ -741,10 +758,20 @@ const BookScreen = () => {
 
             {step === 4 && (
               <>
-                <SectionHead title="Help on moving day" aside="Optional" />
+                <SectionHead title="Moving day" aside="Optional" />
                 <HelperCard values={values} errors={errors} update={update} />
-                <SectionHead title="Add-ons" aside="Optional" />
-                <Card>
+                <AccordionCard
+                  testID="addons-accordion"
+                  title="Add-ons"
+                  summary={addonSummary(values)}
+                  open={addonsOpen}
+                  onToggle={() => setAddonsOpen((o) => !o)}
+                  leading={
+                    <ExtraTile>
+                      <ToteIcon size={22} lid={C.yellowLid} />
+                    </ExtraTile>
+                  }
+                >
                   <Stepper
                     leading={
                       <ExtraTile>
@@ -795,7 +822,7 @@ const BookScreen = () => {
                     max={4}
                     onChange={(n) => set({ donationBins: n })}
                   />
-                </Card>
+                </AccordionCard>
                 {values.outOfTownMove ? (
                   <Notice tone="coral">
                     Out-of-town move:{" "}
@@ -816,6 +843,10 @@ const BookScreen = () => {
                     footnote="Tax is calculated by Stripe at checkout for your address."
                   />
                 </View>
+                {/* The receipt overlaps the hero, so errors render below it. */}
+                {receiptErrors.length > 0 ? (
+                  <ErrorText>{receiptErrors[0]}</ErrorText>
+                ) : null}
                 {values.helperOn ? (
                   <HelperStrip values={values} onEdit={() => goTo(4)} />
                 ) : null}
