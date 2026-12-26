@@ -13,6 +13,8 @@ interface BookSearchParams {
   package?: PackageKey;
   days?: RentalDays;
   step?: "dates";
+  /** "1" pre-enables Packing & Loading Help (homepage #helpers CTA). */
+  helpers?: "1";
 }
 
 const BookPage = () => {
@@ -27,6 +29,7 @@ const BookPage = () => {
           initialPackage={search.package}
           initialRentalDays={search.days}
           initialStep={search.package && search.step ? 2 : 1}
+          initialHelpers={search.helpers === "1"}
         />
       </div>
     </section>
@@ -40,6 +43,13 @@ export const Route = createFileRoute("/book/")({
       ? (Number(search.days) as RentalDays)
       : undefined,
     step: search.step === "dates" ? "dates" : undefined,
+    helpers:
+      search.helpers === "1" ||
+      search.helpers === "true" ||
+      search.helpers === 1 ||
+      search.helpers === true
+        ? "1"
+        : undefined,
   }),
   head: () =>
     publicPageHead({

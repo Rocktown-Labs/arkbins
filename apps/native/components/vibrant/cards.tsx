@@ -9,7 +9,7 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 
-import { DiamondMark } from "@/components/vibrant/hero";
+import { ToteBrandMark } from "@/components/vibrant/hero";
 import { Icon, Pill } from "@/components/vibrant/kit";
 import type { PillTone } from "@/components/vibrant/kit";
 import { PressScale, SPRING, useMotion } from "@/components/vibrant/motion";
@@ -211,14 +211,21 @@ export interface ReceiptLine {
   muted?: boolean;
 }
 
+const PERF = 14;
+
 const Perforation = () => (
   <View
-    style={{ height: 22, justifyContent: "center", marginHorizontal: -18 }}
+    style={{
+      height: PERF,
+      marginVertical: 6,
+      justifyContent: "center",
+      marginHorizontal: -18,
+    }}
     accessibilityElementsHidden
   >
     <View
       style={{
-        marginHorizontal: 22,
+        marginHorizontal: PERF,
         borderTopWidth: 1.5,
         borderStyle: "dashed",
         borderColor: "rgba(255,240,214,0.28)",
@@ -229,11 +236,11 @@ const Perforation = () => (
         key={side}
         style={{
           position: "absolute",
-          [side]: -11,
+          [side]: -PERF / 2,
           top: 0,
-          width: 22,
-          height: 22,
-          borderRadius: 11,
+          width: PERF,
+          height: PERF,
+          borderRadius: PERF / 2,
           backgroundColor: C.creamBg,
         }}
       />
@@ -262,7 +269,7 @@ export const ReceiptCard = ({
       borderCurve: "continuous",
       boxShadow: SHADOW.receipt,
       paddingHorizontal: 18,
-      paddingVertical: 16,
+      paddingVertical: 14,
       overflow: "hidden",
     }}
   >
@@ -280,7 +287,7 @@ export const ReceiptCard = ({
       }}
     >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <DiamondMark size={26} />
+        <ToteBrandMark size={30} />
         <Text style={[TYPE.wordmark, { fontSize: 15 }]}>ARKBINS</Text>
       </View>
       <Text style={[TYPE.eyebrow, { color: C.coral }]}>
@@ -288,7 +295,7 @@ export const ReceiptCard = ({
       </Text>
     </View>
     <Perforation />
-    <View style={{ gap: 12 }}>
+    <View style={{ gap: 9 }}>
       {lines.map((l) => (
         <View
           key={l.key}
@@ -345,9 +352,19 @@ export const ReceiptCard = ({
       {meta.map((m) => (
         <View
           key={m.key}
-          style={{ flexDirection: "row", justifyContent: "space-between" }}
+          style={{
+            flexDirection: "row",
+            justifyContent: "space-between",
+            alignItems: "flex-start",
+            gap: 12,
+          }}
         >
-          <Text style={[TYPE.eyebrow, { color: "rgba(255,240,214,0.6)" }]}>
+          <Text
+            style={[
+              TYPE.eyebrow,
+              { color: "rgba(255,240,214,0.6)", flexShrink: 0, paddingTop: 1 },
+            ]}
+          >
             {m.label}
           </Text>
           <Text

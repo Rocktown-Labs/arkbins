@@ -307,6 +307,262 @@ describe("unauthenticated guest checkout", () => {
     expect(params.line_items[0].price_data.unit_amount).toBe(19_900);
   });
 
+  test("adds Packing & Loading Help as a separate Stripe line and persists it", async () => {
+    const startDate = future(500);
+    const email = "helper.renter@example.invalid";
+    const deliveryAddress = "77 Helper Lane, Searcy";
+    let params = {} as Stripe.Checkout.SessionCreateParams;
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      idempotencyKey: "helper-checkout-key",
+      input: parsedBooking({
+        email,
+        startDate,
+        deliveryAddress,
+        helpers: { crew: 2, hours: 3, dayMode: "same" },
+      }),
+      stripe: {
+        checkout: {
+          sessions: {
+            create: (p: Stripe.Checkout.SessionCreateParams) => {
+              params = p;
+              return Promise.resolve({
+                id: "cs_test_helpers",
+                url: "https://checkout.stripe.test/cs_test_helpers",
+              });
+            },
+          },
+        },
+      } as unknown as Stripe,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    // Apartment 2-week base $199 + 2 helpers × 3 hours × $55 = $529 before tax.
+    expect(created.body.amountCents).toBe(19_900 + 33_000);
+    expect(created.body.laborCents).toBe(33_000);
+    expect(created.body.helpers).toEqual({
+      crew: 2,
+      hours: 3,
+      dayMode: "same",
+      date: startDate,
+      window: "10-12",
+    });
+
+    expect(params.automatic_tax).toEqual({ enabled: true });
+    expect(params.billing_address_collection).toBe("required");
+    expect(params.line_items).toHaveLength(2);
+    expect(params.line_items?.[0]?.price_data).toMatchObject({
+      currency: "usd",
+      unit_amount: 19_900,
+      tax_behavior: "exclusive",
+      product_data: { tax_code: "txcd_99999999" },
+    });
+    expect(params.line_items?.[1]?.price_data).toMatchObject({
+      currency: "usd",
+      unit_amount: 33_000,
+      tax_behavior: "exclusive",
+      product_data: {
+        name: "TEST ORDER · Packing & Loading Help",
+        description: "2 helpers × 3 hrs @ $55/hr · Labor only, no truck",
+        tax_code: "txcd_20030000",
+      },
+    });
+
+    const pending = await db
+      .prepare(
+        `SELECT helpers,labor_cents AS laborCents,subtotal_cents AS subtotalCents,
+ amount_cents AS amountCents,tax_cents AS taxCents,total_cents AS totalCents
+ FROM pending_orders WHERE id=?`
+      )
+      .bind(created.body.orderId)
+      .first<{
+        helpers: string;
+        laborCents: number;
+        subtotalCents: number;
+        amountCents: number;
+        taxCents: number | null;
+        totalCents: number | null;
+      }>();
+    expect(pending).toEqual({
+      helpers: JSON.stringify({
+        crew: 2,
+        hours: 3,
+        dayMode: "same",
+        date: startDate,
+        window: "10-12",
+      }),
+      laborCents: 33_000,
+      subtotalCents: 52_900,
+      amountCents: 52_900,
+      taxCents: null,
+      totalCents: null,
+    });
+
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+    });
+    const fulfilled = await fulfillCheckoutSession({
+      db,
+      auth,
+      origin: ORIGIN,
+      session: {
+        id: "cs_test_helpers",
+        mode: "payment",
+        payment_status: "paid",
+        client_reference_id: created.body.orderId,
+        metadata: { orderId: created.body.orderId },
+        customer: "cus_helpers",
+        customer_email: email,
+        customer_details: { email, name: "Helper Renter" },
+        amount_total: 52_900,
+        total_details: { amount_tax: 0 },
+      } as unknown as Stripe.Checkout.Session,
+      sideEffects: false,
+    });
+    expect(fulfilled.handled).toBe(true);
+    const order = await db
+      .prepare(
+        `SELECT helpers,labor_cents AS laborCents,subtotal_cents AS subtotalCents,
+ total_cents AS totalCents,tax_cents AS taxCents FROM rental_orders WHERE pending_order_id=?`
+      )
+      .bind(created.body.orderId)
+      .first<{
+        helpers: string;
+        laborCents: number;
+        subtotalCents: number;
+        totalCents: number;
+        taxCents: number;
+      }>();
+    expect(order).toEqual({
+      helpers: JSON.stringify({
+        crew: 2,
+        hours: 3,
+        dayMode: "same",
+        date: startDate,
+        window: "10-12",
+      }),
+      laborCents: 33_000,
+      subtotalCents: 52_900,
+      totalCents: 52_900,
+      taxCents: 0,
+    });
+  });
+
+  test("rejects invalid helper crews, hours and helper days", async () => {
+    const invalidBodies = [
+      booking({ helpers: { crew: 0, hours: 2, dayMode: "same" } }),
+      booking({ helpers: { crew: 5, hours: 2, dayMode: "same" } }),
+      booking({ helpers: { crew: 1, hours: 1, dayMode: "same" } }),
+      booking({ helpers: { crew: 3, hours: 2, dayMode: "same" } }),
+      booking({ helpers: { crew: 2, hours: 7, dayMode: "same" } }),
+      booking({ helpers: { crew: 2, hours: 3, dayMode: "other" } }),
+      booking({
+        helpers: {
+          crew: 2,
+          hours: 3,
+          dayMode: "other",
+          date: future(8),
+        },
+      }),
+      booking({
+        helpers: { crew: 2, hours: 3, dayMode: "other", window: "10-12" },
+      }),
+      booking({
+        helpers: {
+          crew: 2,
+          hours: 3,
+          dayMode: "same",
+          date: future(8),
+          window: "10-12",
+        },
+      }),
+      booking({
+        helpers: {
+          crew: 2,
+          hours: 3,
+          dayMode: "same",
+          unexpected: true,
+        },
+      }),
+    ];
+    for (const body of invalidBodies) {
+      // oxlint-disable-next-line no-await-in-loop
+      const response = await request("/api/checkout", {
+        method: "POST",
+        body: JSON.stringify(body),
+      });
+      expect(response.status).toBe(400);
+    }
+    expect(
+      checkoutInput.safeParse(
+        booking({
+          helpers: { crew: 2, hours: 3, dayMode: "other" },
+        })
+      ).success
+    ).toBe(false);
+
+    const stripe = mockStripe("cs_test_bad_helper_day");
+    const beforeStart = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: parsedBooking({
+        email: "helper-before@example.invalid",
+        startDate: future(521),
+        deliveryAddress: "78 Helper Lane, Searcy",
+        helpers: {
+          crew: 2,
+          hours: 3,
+          dayMode: "other",
+          date: future(520),
+          window: "10-12",
+        },
+      }),
+      stripe,
+    });
+    expect(beforeStart).toMatchObject({
+      ok: false,
+      status: 400,
+      body: { error: "Helper day must be on or after your drop-off date" },
+    });
+
+    const otherDay = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: parsedBooking({
+        email: "helper-other@example.invalid",
+        startDate: future(522),
+        deliveryAddress: "79 Helper Lane, Searcy",
+        helpers: {
+          crew: 1,
+          hours: 2,
+          dayMode: "other",
+          date: future(524),
+          window: "14-16",
+        },
+      }),
+      stripe,
+    });
+    expect(otherDay.ok).toBe(true);
+    if (!otherDay.ok) {
+      return;
+    }
+    expect(otherDay.body.helpers).toEqual({
+      crew: 1,
+      hours: 2,
+      dayMode: "other",
+      date: future(524),
+      window: "14-16",
+    });
+    expect(otherDay.body.laborCents).toBe(11_000);
+    expect(otherDay.body.amountCents).toBe(19_900 + 11_000);
+  });
+
   test("duplicate address and start date is rejected", async () => {
     const first = await createPendingCheckout({
       db,

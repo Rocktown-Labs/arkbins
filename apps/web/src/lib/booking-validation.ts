@@ -1,5 +1,14 @@
 import { DEFAULT_RENTAL_DAYS, isPackageKey, isRentalDays } from "./bundles";
 import type { PackageKey, RentalDays } from "./bundles";
+import {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  helperMinHours,
+  helperRecommendationFor,
+} from "./packing-help";
+import type { HelperDayMode, HelperInput } from "./packing-help";
 
 /** Customer-facing labels. Order and times match the server window codes below. */
 export const DELIVERY_WINDOWS = [
@@ -59,6 +68,14 @@ export interface BookingFormValues {
   extraDollies: number;
   blanketPacks: number;
   outOfTownMove: boolean;
+  helperOn: boolean;
+  helperCrew: number;
+  helperHours: number;
+  helperEdited: boolean;
+  helperDay: HelperDayMode;
+  helperOtherDate: string;
+  helperOtherWindow: DeliveryWindow;
+  helperQueued: boolean;
   acceptedPolicy: boolean;
   eSignature: string;
 }
@@ -67,6 +84,8 @@ export interface SanitizedBookingPayload extends BookingFormValues {
   deliveryWindow: DeliveryWindow;
   pickupWindow: DeliveryWindow;
   pickupDate: string;
+  /** Checkout-ready helper selection, or null when help is off. */
+  helpers: HelperInput | null;
 }
 
 export type FieldErrors = Partial<Record<keyof BookingFormValues, string>>;
@@ -312,10 +331,10 @@ const validateStreetAddress = (raw: string): string | null => {
   return null;
 };
 
-const validateArkansasCity = (raw: string): string | null => {
+const validateCity = (raw: string): string | null => {
   const clean = sanitizeCity(raw);
   if (!clean) {
-    return "Enter your Arkansas city.";
+    return "Enter your city.";
   }
   if (!CITY_CHARS_RE.test(clean)) {
     return "Enter a valid city name.";
@@ -398,9 +417,12 @@ export const validateStep = (
     const deliveryStreetError = validateStreetAddress(values.deliveryStreet);
     if (deliveryStreetError) {
       errors.deliveryStreet = deliveryStreetError;
+    } else if (!values.deliveryAddressVerified) {
+      errors.deliveryStreet =
+        "Select a matching address from the suggestions to check your route.";
     }
 
-    const deliveryCityError = validateArkansasCity(values.deliveryCity);
+    const deliveryCityError = validateCity(values.deliveryCity);
     if (deliveryCityError) {
       errors.deliveryCity = deliveryCityError;
     }
@@ -411,15 +433,18 @@ export const validateStep = (
         : isValidArkansasZip(values.deliveryZip))
     ) {
       errors.deliveryZip =
-        "Enter a valid 5-digit Arkansas ZIP code (71601–72959).";
+        "Enter a valid 5-digit Arkansas ZIP code (71601–72959) or select a verified out-of-state address.";
     }
 
     if (!values.samePickupAddress) {
       const pickupStreetError = validateStreetAddress(values.pickupStreet);
       if (pickupStreetError) {
         errors.pickupStreet = pickupStreetError;
+      } else if (!values.pickupAddressVerified) {
+        errors.pickupStreet =
+          "Select a matching pickup address from the suggestions to check your route.";
       }
-      const pickupCityError = validateArkansasCity(values.pickupCity);
+      const pickupCityError = validateCity(values.pickupCity);
       if (pickupCityError) {
         errors.pickupCity = pickupCityError;
       }
@@ -428,7 +453,8 @@ export const validateStep = (
           ? /^\d{5}$/u.test(values.pickupZip)
           : isValidArkansasZip(values.pickupZip))
       ) {
-        errors.pickupZip = "Enter a valid 5-digit Arkansas pickup ZIP code.";
+        errors.pickupZip =
+          "Enter a valid 5-digit Arkansas pickup ZIP code (71601–72959) or select a verified out-of-state address.";
       }
     }
   }
@@ -462,6 +488,47 @@ export const validateStep = (
     ) {
       errors.donationBins =
         "Every order includes 1 free red-lid donation bin (1 to 4 max).";
+    }
+
+    if (values.helperOn) {
+      if (
+        !Number.isInteger(values.helperCrew) ||
+        values.helperCrew < HELPER_MIN_CREW ||
+        values.helperCrew > HELPER_MAX_CREW
+      ) {
+        errors.helperCrew = `Choose between ${HELPER_MIN_CREW} and ${HELPER_MAX_CREW} helpers.`;
+      }
+      const minimumHours = helperMinHours(values.helperCrew);
+      if (
+        !Number.isInteger(values.helperHours) ||
+        values.helperHours < HELPER_MIN_HOURS ||
+        values.helperHours > HELPER_MAX_HOURS
+      ) {
+        errors.helperHours = `Choose between ${HELPER_MIN_HOURS} and ${HELPER_MAX_HOURS} hours.`;
+      } else if (!errors.helperCrew && values.helperHours < minimumHours) {
+        errors.helperHours = `At least ${minimumHours} hours for ${values.helperCrew} helpers.`;
+      }
+      if (values.helperDay === "other") {
+        if (!isIsoDateValid(values.helperOtherDate)) {
+          errors.helperOtherDate = "Choose the day for helper help.";
+        } else if (values.helperOtherDate < values.deliveryDate) {
+          errors.helperOtherDate =
+            "Helper day must be on or after your drop-off date.";
+        } else if (values.helperOtherDate > getMaxDeliveryDate(now)) {
+          errors.helperOtherDate = `Helper day must be within 180 days (on or before ${getMaxDeliveryDate(now)}).`;
+        }
+        if (!isValidDeliveryWindow(values.helperOtherWindow)) {
+          errors.helperOtherWindow = "Choose a 2-hour arrival window.";
+        } else if (
+          !errors.helperOtherDate &&
+          !getAvailableDeliveryWindows(values.helperOtherDate, now).includes(
+            values.helperOtherWindow
+          )
+        ) {
+          errors.helperOtherWindow =
+            "That arrival window has already started. Choose a later window or day.";
+        }
+      }
     }
   }
 
@@ -536,6 +603,34 @@ export const sanitizeBookingPayload = (
     1,
     Math.min(4, Math.trunc(values.donationBins))
   );
+  const fallbackCrew = Math.max(
+    HELPER_MIN_CREW,
+    Math.min(HELPER_MAX_CREW, Math.trunc(values.helperCrew) || 2)
+  );
+  const { crew: helperCrew, hours: helperHours } = clampHelperSelection(
+    values.helperCrew,
+    values.helperHours,
+    { crew: fallbackCrew, hours: HELPER_MIN_HOURS }
+  );
+  const helperOtherWindow = isValidDeliveryWindow(values.helperOtherWindow)
+    ? values.helperOtherWindow
+    : DELIVERY_WINDOWS[1];
+  const helperOtherDate = isIsoDateValid(values.helperOtherDate)
+    ? values.helperOtherDate
+    : values.deliveryDate;
+  const helpers: HelperInput | null = values.helperOn
+    ? {
+        crew: helperCrew,
+        hours: helperHours,
+        dayMode: values.helperDay === "other" ? "other" : "same",
+        ...(values.helperDay === "other"
+          ? {
+              date: helperOtherDate,
+              window: deliveryWindowCode(helperOtherWindow),
+            }
+          : {}),
+      }
+    : null;
 
   return {
     pkg: isPackageKey(values.pkg) ? values.pkg : "small-home",
@@ -568,6 +663,15 @@ export const sanitizeBookingPayload = (
     extraDollies: Math.max(0, Math.min(4, Math.trunc(values.extraDollies))),
     blanketPacks: Math.max(0, Math.min(6, Math.trunc(values.blanketPacks))),
     outOfTownMove: Boolean(values.outOfTownMove),
+    helperOn: Boolean(values.helperOn),
+    helperCrew,
+    helperHours,
+    helperEdited: Boolean(values.helperEdited),
+    helperDay: values.helperDay === "other" ? "other" : "same",
+    helperOtherDate,
+    helperOtherWindow,
+    helperQueued: Boolean(values.helperQueued),
+    helpers,
     acceptedPolicy: Boolean(values.acceptedPolicy),
     eSignature: sanitizeName(values.eSignature),
   };
@@ -648,38 +752,52 @@ export const applySavedAddress = (
 
 export const createInitialBookingValues = (
   pkg?: PackageKey,
-  rentalDays?: RentalDays
-): BookingFormValues => ({
-  pkg: pkg ?? "small-home",
-  rentalDays: rentalDays ?? DEFAULT_RENTAL_DAYS,
-  deliveryDate: getDefaultDeliveryDate(),
-  deliveryWindow: DELIVERY_WINDOWS[1],
-  pickupWindow: DELIVERY_WINDOWS[2],
-  fullName: "",
-  email: "",
-  phone: "",
-  deliveryStreet: "",
-  deliveryUnit: "",
-  deliveryCity: "",
-  deliveryZip: "",
-  deliveryAddressVerified: false,
-  samePickupAddress: true,
-  pickupStreet: "",
-  pickupUnit: "",
-  pickupCity: "",
-  pickupZip: "",
-  pickupAddressVerified: false,
-  notes: "",
-  discountCode: "",
-  includeDonationTote: true,
-  donationBins: 1,
-  extraTenBins: 0,
-  extraDollies: 0,
-  blanketPacks: 0,
-  outOfTownMove: false,
-  acceptedPolicy: false,
-  eSignature: "",
-});
+  rentalDays?: RentalDays,
+  initialHelpers = false
+): BookingFormValues => {
+  const selectedPkg = isPackageKey(pkg) ? pkg : "small-home";
+  const recommendation = helperRecommendationFor(selectedPkg);
+  const defaultDate = getDefaultDeliveryDate();
+  return {
+    pkg: selectedPkg,
+    rentalDays: rentalDays ?? DEFAULT_RENTAL_DAYS,
+    deliveryDate: defaultDate,
+    deliveryWindow: DELIVERY_WINDOWS[1],
+    pickupWindow: DELIVERY_WINDOWS[2],
+    fullName: "",
+    email: "",
+    phone: "",
+    deliveryStreet: "",
+    deliveryUnit: "",
+    deliveryCity: "",
+    deliveryZip: "",
+    deliveryAddressVerified: false,
+    samePickupAddress: true,
+    pickupStreet: "",
+    pickupUnit: "",
+    pickupCity: "",
+    pickupZip: "",
+    pickupAddressVerified: false,
+    notes: "",
+    discountCode: "",
+    includeDonationTote: true,
+    donationBins: 1,
+    extraTenBins: 0,
+    extraDollies: 0,
+    blanketPacks: 0,
+    outOfTownMove: false,
+    helperOn: initialHelpers,
+    helperCrew: recommendation.crew,
+    helperHours: recommendation.hours,
+    helperEdited: false,
+    helperDay: "same",
+    helperOtherDate: addDaysToIsoDate(defaultDate, 1),
+    helperOtherWindow: DELIVERY_WINDOWS[1],
+    helperQueued: initialHelpers,
+    acceptedPolicy: false,
+    eSignature: "",
+  };
+};
 
 // Drafts saved before lengths were kept in days hold `weeks` (2 to 4) instead.
 const draftRentalDays = (
@@ -690,6 +808,77 @@ const draftRentalDays = (
   }
   const legacy = typeof values.weeks === "number" ? values.weeks * 7 : null;
   return isRentalDays(legacy) ? legacy : undefined;
+};
+
+const storedIntInRange = (
+  value: unknown,
+  min: number,
+  max: number,
+  fallback: number
+): number =>
+  typeof value === "number" &&
+  Number.isInteger(value) &&
+  value >= min &&
+  value <= max
+    ? value
+    : fallback;
+
+// Shared crew/hours clamp for drafts and outbound payloads: fall back to the
+// recommended selection when a stored value is missing or out of range, then
+// raise hours to the crew's minimum.
+const clampHelperSelection = (
+  crewValue: unknown,
+  hoursValue: unknown,
+  fallback: { crew: number; hours: number }
+): { crew: number; hours: number } => {
+  const crew = storedIntInRange(
+    crewValue,
+    HELPER_MIN_CREW,
+    HELPER_MAX_CREW,
+    fallback.crew
+  );
+  const hours = Math.max(
+    helperMinHours(crew),
+    storedIntInRange(
+      hoursValue,
+      HELPER_MIN_HOURS,
+      HELPER_MAX_HOURS,
+      fallback.hours
+    )
+  );
+  return { crew, hours };
+};
+
+// Restore the helper day/window saved in a draft, falling back to the next day
+// after drop-off and to the first window still open for that helper day.
+const restoreHelperSchedule = (
+  stored: Partial<BookingFormValues>,
+  draftDeliveryDate: string,
+  defaults: BookingFormValues,
+  now: Date
+): { helperOtherDate: string; helperOtherWindow: DeliveryWindow } => {
+  const fallbackDate =
+    draftDeliveryDate < getMaxDeliveryDate()
+      ? addDaysToIsoDate(draftDeliveryDate, 1)
+      : draftDeliveryDate;
+  const helperOtherDate =
+    typeof stored.helperOtherDate === "string" &&
+    isIsoDateValid(stored.helperOtherDate) &&
+    stored.helperOtherDate >= draftDeliveryDate &&
+    stored.helperOtherDate <= getMaxDeliveryDate()
+      ? stored.helperOtherDate
+      : fallbackDate;
+  const openWindows = getAvailableDeliveryWindows(helperOtherDate, now);
+  const storedWindow =
+    typeof stored.helperOtherWindow === "string" &&
+    isValidDeliveryWindow(stored.helperOtherWindow)
+      ? stored.helperOtherWindow
+      : undefined;
+  const helperOtherWindow =
+    storedWindow && openWindows.includes(storedWindow)
+      ? storedWindow
+      : (openWindows[0] ?? defaults.helperOtherWindow);
+  return { helperOtherDate, helperOtherWindow };
 };
 
 export const loadBookingDraft = (): PersistedBookingDraft | null => {
@@ -705,16 +894,42 @@ export const loadBookingDraft = (): PersistedBookingDraft | null => {
     if (!parsed.values || typeof parsed.step !== "number") {
       return null;
     }
+    const now = new Date();
     const defaults = createInitialBookingValues();
+    const storedValues = parsed.values;
+    const { crew: helperCrew, hours: helperHours } = clampHelperSelection(
+      storedValues.helperCrew,
+      storedValues.helperHours,
+      { crew: defaults.helperCrew, hours: defaults.helperHours }
+    );
+    const draftDeliveryDate =
+      typeof storedValues.deliveryDate === "string" &&
+      isIsoDateValid(storedValues.deliveryDate)
+        ? storedValues.deliveryDate
+        : defaults.deliveryDate;
+    const { helperOtherDate, helperOtherWindow } = restoreHelperSchedule(
+      storedValues,
+      draftDeliveryDate,
+      defaults,
+      now
+    );
     const merged: BookingFormValues = {
       ...defaults,
-      ...parsed.values,
+      ...storedValues,
       rentalDays: draftRentalDays(parsed.values) ?? defaults.rentalDays,
       includeDonationTote: true,
       donationBins:
         typeof parsed.values.donationBins === "number"
           ? Math.max(1, Math.min(4, Math.trunc(parsed.values.donationBins)))
           : 1,
+      helperOn: Boolean(storedValues.helperOn),
+      helperCrew,
+      helperHours,
+      helperEdited: Boolean(storedValues.helperEdited),
+      helperDay: storedValues.helperDay === "other" ? "other" : "same",
+      helperOtherDate,
+      helperOtherWindow,
+      helperQueued: Boolean(storedValues.helperQueued),
     };
     const maxAllowed = getFurthestValidStep(merged);
     const clampedStep = Math.min(

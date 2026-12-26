@@ -2,7 +2,10 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  addonSummary,
   checkoutBody,
+  deliveryLine,
+  pickupLine,
   isStripeCheckoutUrl,
   nextAttempt,
   quoteFor,
@@ -72,17 +75,28 @@ describe("steps", () => {
 });
 
 describe("quote", () => {
-  test("adds Searcy tax in whole cents", () => {
-    const q = quoteFor(filled(), 1125);
-    expect(q.taxKnown).toBe(true);
+  test("shows the pre-tax total; Stripe adds tax at checkout", () => {
+    const q = quoteFor(filled());
     expect(q.pricing.taxableSubtotal).toBe(199);
-    expect(q.taxLabel).toBe("$22.39");
-    expect(q.due).toBe("$221.39");
+    expect(q.labor).toBe(0);
+    expect(q.taxLabel).toBe("Added at checkout");
+    expect(q.taxRowLabel).toBe("Arkansas tax");
+    expect(q.due).toBe("$199.00");
     expect(q.pickupDate).toBe("2027-01-19");
   });
 
-  test("an unknown tax rate is never guessed", () => {
-    expect(quoteFor(filled(), null).taxLabel).toBe("Not calculated");
+  test("adds Packing & Loading Help as labor", () => {
+    const q = quoteFor(
+      filled({ helperOn: true, helperCrew: 2, helperHours: 3 })
+    );
+    expect(q.labor).toBe(330);
+    expect(q.due).toBe("$529.00");
+  });
+
+  test("an out-of-state address shows a plain Tax row", () => {
+    expect(quoteFor(filled({ deliveryCity: "Memphis, TN" })).taxRowLabel).toBe(
+      "Tax"
+    );
   });
 });
 
@@ -130,6 +144,48 @@ describe("checkout body", () => {
     });
   });
 
+  test("sends helpers for another day with date and window", () => {
+    const result = validateFullBooking(
+      filled({
+        helperOn: true,
+        helperCrew: 3,
+        helperHours: 4,
+        helperDay: "other",
+        helperOtherDate: "2027-01-06",
+        helperOtherWindow: "8:00 AM \u2013 10:00 AM",
+      }),
+      now
+    );
+    expect(result.valid).toBe(true);
+    if (!result.sanitized) {
+      throw new Error("expected a valid booking");
+    }
+    const body = checkoutBody(
+      result.sanitized,
+      { city: "Searcy" },
+      "x",
+      undefined
+    );
+    expect(body.helpers).toEqual({
+      crew: 3,
+      hours: 4,
+      dayMode: "other",
+      date: "2027-01-06",
+      window: "08-10",
+    });
+  });
+
+  test("leaves helpers out when help is off", () => {
+    const result = validateFullBooking(filled(), now);
+    if (!result.sanitized) {
+      throw new Error("expected a valid booking");
+    }
+    expect(
+      "helpers" in
+        checkoutBody(result.sanitized, { city: "Searcy" }, "x", undefined)
+    ).toBe(false);
+  });
+
   test("keeps the idempotency key while the body is unchanged", () => {
     let n = 0;
     const key = () => `key-${(n += 1)}`;
@@ -145,5 +201,39 @@ describe("checkout body", () => {
     expect(
       isStripeCheckoutUrl("https://evil.example/checkout.stripe.com")
     ).toBe(false);
+  });
+});
+
+describe("Sign & Pay summary lines", () => {
+  test("Where shows the full delivery address with the unit", () => {
+    expect(deliveryLine(filled({ deliveryUnit: "Apt 4B" }))).toBe(
+      "100 Main St, Apt 4B, Searcy, AR 72143"
+    );
+    expect(pickupLine(filled())).toBeUndefined();
+  });
+
+  test("a different pickup address gets its own line", () => {
+    expect(
+      pickupLine(
+        filled({
+          samePickupAddress: false,
+          pickupStreet: "9 Beale St",
+          pickupCity: "Memphis, TN",
+          pickupZip: "38103",
+        })
+      )
+    ).toBe("9 Beale St, Memphis, TN 38103");
+    expect(
+      pickupLine(filled({ samePickupAddress: false, pickupStreet: "" }))
+    ).toBeUndefined();
+  });
+
+  test("closed Add-ons name the free donation bin or what was added", () => {
+    expect(addonSummary(filled())).toBe("1 free red donation bin");
+    expect(
+      addonSummary(
+        filled({ extraTenBins: 2, extraDollies: 1, donationBins: 3 })
+      )
+    ).toBe("20 extra bins · 1 extra dolly · 3 red donation bins");
   });
 });

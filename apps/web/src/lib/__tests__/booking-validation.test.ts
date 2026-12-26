@@ -1,11 +1,13 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import {
   DELIVERY_WINDOWS,
   applySavedAddress,
+  createInitialBookingValues,
   formatUsPhone,
   getFurthestValidStep,
   isValidArkansasZip,
+  loadBookingDraft,
   sanitizeAddress,
   sanitizeBookingPayload,
   sanitizeCity,
@@ -58,6 +60,14 @@ const makeValidValues = (
   extraDollies: 0,
   blanketPacks: 0,
   outOfTownMove: false,
+  helperOn: false,
+  helperCrew: 2,
+  helperHours: 3,
+  helperEdited: false,
+  helperDay: "same",
+  helperOtherDate: "2026-12-19",
+  helperOtherWindow: DELIVERY_WINDOWS[1],
+  helperQueued: false,
   acceptedPolicy: true,
   eSignature: "Alex Carter",
   ...overrides,
@@ -311,6 +321,18 @@ describe("multi-step booking validation", () => {
     expect(validateStep(3, values, FIXED_NOW).valid).toBe(true);
   });
 
+  it("requires a verified suggestion before accepting an address", () => {
+    const unverified = validateStep(
+      3,
+      makeValidValues({ deliveryAddressVerified: false }),
+      FIXED_NOW
+    );
+    expect(unverified.valid).toBe(false);
+    expect(unverified.errors.deliveryStreet).toBe(
+      "Select a matching address from the suggestions to check your route."
+    );
+  });
+
   it("locks future steps when Step 3 details are incomplete", () => {
     const blocked = getFurthestValidStep(
       makeValidValues({ fullName: "", email: "", deliveryStreet: "" }),
@@ -430,6 +452,230 @@ describe("multi-step booking validation", () => {
       expect(result.errors.rentalDays).toBe(
         "Choose a rental length (1 to 4 weeks or 30 days)."
       );
+    }
+  });
+});
+
+describe("Packing & Loading Help validation", () => {
+  it("accepts the recommended crew and default same-day window on Step 4", () => {
+    const res = validateStep(
+      4,
+      makeValidValues({ helperOn: true, helperCrew: 2, helperHours: 3 }),
+      FIXED_NOW
+    );
+    expect(res.valid).toBe(true);
+  });
+
+  it("enforces 1-4 helpers, 2-6 hours, and crew minimum hours", () => {
+    expect(
+      validateStep(
+        4,
+        makeValidValues({ helperOn: true, helperCrew: 0, helperHours: 3 }),
+        FIXED_NOW
+      ).errors.helperCrew
+    ).toBe("Choose between 1 and 4 helpers.");
+    const tooManyCrew = validateStep(
+      4,
+      makeValidValues({ helperOn: true, helperCrew: 5, helperHours: 3 }),
+      FIXED_NOW
+    );
+    expect(tooManyCrew.errors.helperCrew).toBe(
+      "Choose between 1 and 4 helpers."
+    );
+    expect(tooManyCrew.errors.helperHours).toBeUndefined();
+    expect(
+      validateStep(
+        4,
+        makeValidValues({ helperOn: true, helperCrew: 2, helperHours: 1 }),
+        FIXED_NOW
+      ).errors.helperHours
+    ).toBe("Choose between 2 and 6 hours.");
+    expect(
+      validateStep(
+        4,
+        makeValidValues({ helperOn: true, helperCrew: 2, helperHours: 7 }),
+        FIXED_NOW
+      ).errors.helperHours
+    ).toBe("Choose between 2 and 6 hours.");
+    expect(
+      validateStep(
+        4,
+        makeValidValues({ helperOn: true, helperCrew: 3, helperHours: 2 }),
+        FIXED_NOW
+      ).errors.helperHours
+    ).toBe("At least 3 hours for 3 helpers.");
+    expect(
+      validateStep(
+        4,
+        makeValidValues({ helperOn: true, helperCrew: 4, helperHours: 2 }),
+        FIXED_NOW
+      ).errors.helperHours
+    ).toBe("At least 4 hours for 4 helpers.");
+  });
+
+  it("allows another helper day on or after drop-off with a future window", () => {
+    const ok = validateStep(
+      4,
+      makeValidValues({
+        helperOn: true,
+        helperDay: "other",
+        helperOtherDate: "2026-12-20",
+        helperOtherWindow: DELIVERY_WINDOWS[1],
+      }),
+      FIXED_NOW
+    );
+    expect(ok.valid).toBe(true);
+
+    const beforeDropoff = validateStep(
+      4,
+      makeValidValues({
+        helperOn: true,
+        helperDay: "other",
+        helperOtherDate: "2026-12-17",
+      }),
+      FIXED_NOW
+    );
+    expect(beforeDropoff.errors.helperOtherDate).toBe(
+      "Helper day must be on or after your drop-off date."
+    );
+
+    const pastWindow = validateStep(
+      4,
+      makeValidValues({
+        deliveryDate: "2026-12-16",
+        helperOn: true,
+        helperDay: "other",
+        helperOtherDate: "2026-12-16",
+        helperOtherWindow: DELIVERY_WINDOWS[1],
+      }),
+      FIXED_NOW
+    );
+    expect(pastWindow.errors.helperOtherWindow).toBe(
+      "That arrival window has already started. Choose a later window or day."
+    );
+  });
+
+  it("builds helper payloads only when help is enabled", () => {
+    const off = sanitizeBookingPayload(makeValidValues({ helperOn: false }));
+    expect(off.helpers).toBeNull();
+
+    const same = sanitizeBookingPayload(
+      makeValidValues({ helperOn: true, helperCrew: 3, helperHours: 4 })
+    );
+    expect(same.helpers).toEqual({ crew: 3, hours: 4, dayMode: "same" });
+
+    const other = sanitizeBookingPayload(
+      makeValidValues({
+        helperOn: true,
+        helperCrew: 2,
+        helperHours: 3,
+        helperDay: "other",
+        helperOtherDate: "2026-12-20",
+        helperOtherWindow: DELIVERY_WINDOWS[2],
+      })
+    );
+    expect(other.helpers).toEqual({
+      crew: 2,
+      hours: 3,
+      dayMode: "other",
+      date: "2026-12-20",
+      window: "12-14",
+    });
+    expect(other.helperOtherDate).toBe("2026-12-20");
+
+    const fallback = sanitizeBookingPayload(
+      makeValidValues({
+        helperOn: true,
+        helperDay: "other",
+        helperOtherDate: "2026-12-99",
+        helperOtherWindow: DELIVERY_WINDOWS[2],
+      })
+    );
+    expect(fallback.helperOtherDate).toBe(fallback.deliveryDate);
+    expect(fallback.helpers?.date).toBe(fallback.deliveryDate);
+  });
+});
+
+describe("helper defaults and draft recovery", () => {
+  it("falls back to Small Home when an unknown package is passed", () => {
+    const values = createInitialBookingValues(
+      "mystery" as unknown as Parameters<typeof createInitialBookingValues>[0]
+    );
+    expect(values.pkg).toBe("small-home");
+    expect(values.helperCrew).toBe(2);
+    expect(values.helperHours).toBe(3);
+  });
+
+  it("recovers another helper day from the draft delivery date and clamps invalid crews", () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    try {
+      window.localStorage.setItem(
+        "arkbins-booking-draft-v2",
+        JSON.stringify({
+          step: 4,
+          highestStep: 4,
+          updatedAt: new Date().toISOString(),
+          values: makeValidValues({
+            deliveryDate: "2027-03-10",
+            helperOn: true,
+            helperDay: "other",
+            helperOtherDate: "1999-01-01",
+            helperCrew: 5,
+            helperHours: 2,
+          }),
+        })
+      );
+      const draft = loadBookingDraft();
+      expect(draft?.values.helperOtherDate).toBe("2027-03-11");
+      expect(draft?.values.helperCrew).toBe(2);
+      expect(draft?.step).toBe(4);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("reconciles a restored helper window with the windows still open", () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(FIXED_NOW);
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      localStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => store.set(key, value),
+        removeItem: (key: string) => store.delete(key),
+      },
+    });
+    try {
+      window.localStorage.setItem(
+        "arkbins-booking-draft-v2",
+        JSON.stringify({
+          step: 4,
+          highestStep: 4,
+          updatedAt: FIXED_NOW.toISOString(),
+          values: makeValidValues({
+            deliveryDate: "2026-12-16",
+            deliveryWindow: DELIVERY_WINDOWS[2],
+            helperOn: true,
+            helperDay: "other",
+            helperOtherDate: "2026-12-16",
+            helperOtherWindow: DELIVERY_WINDOWS[0],
+          }),
+        })
+      );
+      const open = getAvailableDeliveryWindows("2026-12-16", FIXED_NOW);
+      expect(open).not.toContain(DELIVERY_WINDOWS[0]);
+      const draft = loadBookingDraft();
+      expect(draft?.values.helperOtherWindow).toBe(open[0]);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.useRealTimers();
     }
   });
 });

@@ -8,11 +8,16 @@ import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation } from "./order-ops";
 import type { Capacity } from "./order-ops";
-import type { PricedWeeks, windows } from "./order-policy";
+import type { OrderHelpers, PricedWeeks, windows } from "./order-policy";
 import {
   bookingTimeError,
+  helperLineDescription,
+  helperScheduleError,
   kits,
+  laborCentsFor,
   orderFields,
+  parseStoredHelpers,
+  resolveHelpers,
   withRentalLength,
   quote,
   rentalLengthLabel,
@@ -71,6 +76,8 @@ export interface PendingOrder {
   pickupAddress: string | null;
   contactPhone: string;
   notes: string | null;
+  helpers: OrderHelpers | null;
+  laborCents: number;
   subtotalCents: number;
   taxRateBps: number | null;
   taxCents: number | null;
@@ -91,11 +98,18 @@ export interface PendingOrder {
 
 const pendingColumns = `id,email,kit,weeks,totes,dollies,donation_totes AS donationTotes,city,
 start_date AS startDate,end_date AS endDate,delivery_window AS deliveryWindow,delivery_address AS deliveryAddress,
-pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,subtotal_cents AS subtotalCents,
+pickup_address AS pickupAddress,contact_phone AS contactPhone,notes,helpers,labor_cents AS laborCents,
+subtotal_cents AS subtotalCents,
 tax_rate_bps AS taxRateBps,tax_cents AS taxCents,total_cents AS totalCents,amount_cents AS amountCents,status,
 stripe_checkout_session_id AS stripeCheckoutSessionId,stripe_customer_id AS stripeCustomerId,user_id AS userId,
 rental_order_id AS rentalOrderId,checkout_url AS checkoutUrl,idempotency_key AS idempotencyKey,
 expires_at AS expiresAt,magic_link_sent_at AS magicLinkSentAt,simulated`;
+
+type PendingRow = Omit<PendingOrder, "helpers"> & { helpers: string | null };
+const toPendingOrder = (row: PendingRow): PendingOrder => ({
+  ...row,
+  helpers: parseStoredHelpers(row.helpers),
+});
 
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
 
@@ -209,6 +223,8 @@ const replayCheckout = (row: PendingOrder) => {
         checkoutUrl: row.checkoutUrl,
         sessionId: row.stripeCheckoutSessionId,
         amountCents: row.amountCents,
+        laborCents: row.laborCents,
+        helpers: row.helpers,
       },
     };
   }
@@ -224,19 +240,58 @@ interface CheckoutOptions {
   preview?: boolean;
 }
 
-// Stripe product tax code for the rental. General tangible goods is the safe default;
-// confirm the code with the accountant before going live.
+// Stripe product tax codes. Rentals keep the existing general tangible-goods code.
+// Packing & Loading Help is labor only (no truck), so its separate line uses Stripe's
+// published General - Services code. Both lines use exclusive tax behavior and stay
+// inside automatic_tax: Stripe Tax decides the destination tax for each line, so we do
+// not hardcode a tax exemption for labor in the session (and the web summary's local
+// "tax on bins only" estimate is not a substitute for Stripe's calculation).
 const STRIPE_TAX_CODE = "txcd_99999999";
+const STRIPE_LABOR_TAX_CODE = "txcd_20030000";
 
 const openStripeCheckout = async (
   options: CheckoutOptions,
   id: string,
   email: string,
-  amountCents: number
+  amountCents: number,
+  laborCents: number,
+  helpers: OrderHelpers | null
 ) => {
   const stripe = options.stripe ?? createStripeClient(options.env);
   const kit = kits[options.input.kit];
   const simulated = paymentsMode(options.env) === "test";
+  const rentalCents = amountCents - laborCents;
+  const lineItems: Stripe.Checkout.SessionCreateParams.LineItem[] = [
+    {
+      quantity: 1,
+      price_data: {
+        currency: "usd",
+        unit_amount: rentalCents,
+        tax_behavior: "exclusive",
+        product_data: {
+          name: `${simulated ? "TEST ORDER · " : ""}${kit.name} · ${rentalLengthLabel(options.input.days)}`,
+          tax_code: STRIPE_TAX_CODE,
+        },
+      },
+    },
+    ...(helpers && laborCents > 0
+      ? [
+          {
+            quantity: 1,
+            price_data: {
+              currency: "usd",
+              unit_amount: laborCents,
+              tax_behavior: "exclusive",
+              product_data: {
+                name: `${simulated ? "TEST ORDER · " : ""}Packing & Loading Help`,
+                description: helperLineDescription(helpers),
+                tax_code: STRIPE_LABOR_TAX_CODE,
+              },
+            },
+          },
+        ]
+      : []),
+  ];
   try {
     const session = await stripe.checkout.sessions.create({
       mode: "payment",
@@ -254,20 +309,7 @@ const openStripeCheckout = async (
       // Stripe Tax: the price is before tax and Stripe adds the tax for the customer's address.
       automatic_tax: { enabled: true },
       billing_address_collection: "required",
-      line_items: [
-        {
-          quantity: 1,
-          price_data: {
-            currency: "usd",
-            unit_amount: amountCents,
-            tax_behavior: "exclusive",
-            product_data: {
-              name: `${simulated ? "TEST ORDER · " : ""}${kit.name} · ${rentalLengthLabel(options.input.days)}`,
-              tax_code: STRIPE_TAX_CODE,
-            },
-          },
-        },
-      ],
+      line_items: lineItems,
     });
     const attached = await options.db
       .prepare(
@@ -287,6 +329,8 @@ const openStripeCheckout = async (
         checkoutUrl: session.url,
         sessionId: session.id,
         amountCents,
+        laborCents,
+        helpers,
       },
     };
   } catch {
@@ -316,6 +360,13 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       (extras.donations - 1) * 1000 +
       (extras.travel ? 10_000 : 0);
   }
+  const helpers = resolveHelpers(options.input.helpers, {
+    startDate: options.input.startDate,
+    deliveryWindow: options.input.deliveryWindow,
+  });
+  const laborCents = laborCentsFor(helpers);
+  // subtotal_cents is the pre-tax checkout subtotal: bin rental + extras + labor.
+  quoted.subtotalCents += laborCents;
   // Stripe Tax adds tax on the Checkout page, so the amount we store before payment is the
   // pre-tax subtotal. The real tax and total are saved from the paid Stripe session.
   const amountCents = quoted.subtotalCents;
@@ -328,8 +379,8 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
         `SELECT ${pendingColumns} FROM pending_orders WHERE idempotency_key=?1`
       )
       .bind(options.idempotencyKey)
-      .first<PendingOrder>();
-    const replayed = existing ? replayCheckout(existing) : null;
+      .first<PendingRow>();
+    const replayed = existing ? replayCheckout(toPendingOrder(existing)) : null;
     if (replayed) {
       return replayed;
     }
@@ -346,14 +397,22 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       body: { error: timeError },
     };
   }
+  const helperTimeError = helperScheduleError(helpers, options.input.startDate);
+  if (helperTimeError) {
+    return {
+      ok: false as const,
+      status: 400 as const,
+      body: { error: helperTimeError },
+    };
+  }
   const id = crypto.randomUUID();
   const reserved = await options.db
     .prepare(
       `INSERT INTO pending_orders(id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
- delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,
+ delivery_window,delivery_address,pickup_address,contact_phone,notes,helpers,labor_cents,subtotal_cents,tax_rate_bps,tax_cents,
  total_cents,amount_cents,status,idempotency_key,expires_at,simulated)
  SELECT ?4,?3,?5,?6,?7,?8,?9,?10,?1,date(?1,'+'||?2||' days'),
- ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'pending',?21,?22,?23
+ ?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,'pending',?23,?24,?25
  FROM (${capacitySql}) cap
  WHERE ?7<=cap.freeTotes AND ?8<=cap.freeDollies
  AND (cap.freeDonationTotes IS NULL OR ?9<=cap.freeDonationTotes)
@@ -379,6 +438,8 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
       agreement || extras
         ? JSON.stringify({ agreement, extras, notes: options.input.notes })
         : (options.input.notes ?? null),
+      helpers ? JSON.stringify(helpers) : null,
+      laborCents,
       quoted.subtotalCents,
       quoted.taxRateBps,
       quoted.taxCents,
@@ -407,7 +468,14 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
     );
   }
 
-  return openStripeCheckout(options, id, email, amountCents);
+  return openStripeCheckout(
+    options,
+    id,
+    email,
+    amountCents,
+    laborCents,
+    helpers
+  );
 };
 
 const findUserByEmail = (db: D1Database, email: string) =>
@@ -489,8 +557,8 @@ const attachPaidOrder = async (
     await db
       .prepare(
         `INSERT INTO rental_orders(id,user_id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
- delivery_window,delivery_address,pickup_address,contact_phone,notes,subtotal_cents,tax_rate_bps,tax_cents,total_cents,status,pending_order_id,simulated)
- VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,'booked',?21,?22)`
+ delivery_window,delivery_address,pickup_address,contact_phone,notes,helpers,labor_cents,subtotal_cents,tax_rate_bps,tax_cents,total_cents,status,pending_order_id,simulated)
+ VALUES (?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,'booked',?23,?24)`
       )
       .bind(
         orderId,
@@ -509,6 +577,8 @@ const attachPaidOrder = async (
         pending.pickupAddress,
         pending.contactPhone,
         pending.notes,
+        pending.helpers ? JSON.stringify(pending.helpers) : null,
+        pending.laborCents,
         pending.subtotalCents,
         pending.taxRateBps,
         pending.taxCents,
@@ -645,13 +715,14 @@ export const fulfillCheckoutSession = async (options: {
   if (!orderId) {
     return { handled: false as const };
   }
-  const pending = await options.db
+  const pendingRow = await options.db
     .prepare(`SELECT ${pendingColumns} FROM pending_orders WHERE id=?1`)
     .bind(orderId)
-    .first<PendingOrder>();
-  if (!pending) {
+    .first<PendingRow>();
+  if (!pendingRow) {
     return { handled: false as const };
   }
+  const pending = toPendingOrder(pendingRow);
   const email = sessionEmail(options.session, pending.email);
   const name = sessionName(options.session, email);
   if (pending.status === "paid" && pending.rentalOrderId && pending.userId) {
@@ -809,15 +880,16 @@ export const cancelPendingCheckout = async (
 
 export const checkoutStatus = async (db: D1Database, sessionId: string) => {
   await expireStalePendingOrders(db);
-  const pending = await db
+  const pendingRow = await db
     .prepare(
       `SELECT ${pendingColumns} FROM pending_orders WHERE stripe_checkout_session_id=?1`
     )
     .bind(sessionId)
-    .first<PendingOrder>();
-  if (!pending) {
+    .first<PendingRow>();
+  if (!pendingRow) {
     return { status: "not_found" as const };
   }
+  const pending = toPendingOrder(pendingRow);
   if (pending.status === "paid") {
     return {
       status: "paid" as const,
@@ -878,8 +950,10 @@ export const verifyStripeEvent = async (options: {
   }
 };
 
-export const readPendingOrder = (db: D1Database, id: string) =>
-  db
+export const readPendingOrder = async (db: D1Database, id: string) => {
+  const row = await db
     .prepare(`SELECT ${pendingColumns} FROM pending_orders WHERE id=?1`)
     .bind(id)
-    .first<PendingOrder>();
+    .first<PendingRow>();
+  return row ? toPendingOrder(row) : null;
+};

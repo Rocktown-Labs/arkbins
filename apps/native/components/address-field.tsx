@@ -7,6 +7,8 @@ import { Pressable, Text, View } from "react-native";
 import { ErrorText, Field, Hint } from "@/components/ui";
 import { api } from "@/lib/api";
 import { failure, send } from "@/lib/http";
+import { cityState, isOutOfStateCity } from "@/lib/shared";
+import { placeLine } from "@/lib/wizard";
 
 type Choice = Extract<
   InferResponseType<(typeof api)["address-search"]["$post"], 200>,
@@ -25,11 +27,14 @@ export const AddressField = ({
   label,
   value,
   error,
+  status,
   onChange,
 }: {
   label: string;
   value: AddressValue;
   error?: string;
+  /** Route status joined to the verified line, e.g. "Route checked". */
+  status?: string;
   onChange: (patch: Partial<AddressValue>) => void;
 }) => {
   const [items, setItems] = useState<Choice[]>([]);
@@ -77,26 +82,44 @@ export const AddressField = ({
         value={street}
         autoComplete="street-address"
         textContentType="fullStreetAddress"
-        placeholder="Start typing your street address"
+        placeholder="Street and city or ZIP"
         error={error}
         onChangeText={(text) =>
-          onChange({ street: text, verified: false, city: "", zip: "" })
+          onChange({
+            street: text,
+            unit: "",
+            verified: false,
+            city: "",
+            zip: "",
+          })
         }
       />
       {verified ? (
         <Hint>
-          ✓ {value.city} {value.zip}
+          {[
+            `✓ ${placeLine(value.city, value.zip)}`,
+            "Verified",
+            isOutOfStateCity(value.city) && !status?.includes("out-of-town")
+              ? "Out of state"
+              : "",
+            status ?? "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </Hint>
       ) : null}
       {!verified && items.length > 0 ? (
         <View className="border-cream-border overflow-hidden rounded-xl border bg-white">
           {items.map((item) => (
             <Pressable
-              key={`${item.street}-${item.zip}`}
+              key={`${item.street}-${item.city}-${item.zip}-${item.unit ?? ""}`}
               accessibilityRole="button"
               onPress={() => {
+                // Typing already cleared the unit, so a suggestion only
+                // brings its own (website rule).
                 onChange({
                   street: item.street,
+                  unit: item.unit ?? "",
                   city: item.city,
                   zip: item.zip,
                   verified: true,
@@ -105,20 +128,25 @@ export const AddressField = ({
               }}
               className="border-cream-border active:bg-cream min-h-12 justify-center border-b px-3 py-2"
             >
-              <Text className="text-pine-deep text-base">{item.street}</Text>
+              <Text className="text-pine-deep text-base">
+                {item.street}
+                {item.unit ? `, ${item.unit}` : ""}
+              </Text>
               <Text className="text-sage text-sm">
-                {item.city} {item.zip}
+                {cityState(item.city)} {item.zip}
               </Text>
             </Pressable>
           ))}
         </View>
       ) : null}
       {!verified && <ErrorText>{notice}</ErrorText>}
-      <Field
-        label="Apt, suite or unit (optional)"
-        value={value.unit}
-        onChangeText={(text) => onChange({ unit: text })}
-      />
+      {verified ? (
+        <Field
+          label="Apt, suite or unit (optional)"
+          value={value.unit}
+          onChangeText={(text) => onChange({ unit: text })}
+        />
+      ) : null}
     </View>
   );
 };

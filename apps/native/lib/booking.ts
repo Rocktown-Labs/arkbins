@@ -3,6 +3,7 @@
 import type { CheckoutSchema, RouteSchema } from "@arkbins/api-client";
 import type { z } from "zod";
 
+import { plural } from "@/lib/crew";
 import {
   MOVE_PACKAGES,
   addDaysToIsoDate,
@@ -10,6 +11,8 @@ import {
   deliveryWindowCode,
   formatCurrency,
   formatFullAddressLine,
+  helperLaborTotal,
+  isOutOfStateCity,
   kitFromPackage,
   validateStep,
 } from "@/lib/shared";
@@ -50,7 +53,7 @@ export const deliveryLine = (v: BookingFormValues) =>
   });
 
 export const pickupLine = (v: BookingFormValues) =>
-  v.samePickupAddress
+  v.samePickupAddress || !v.pickupStreet.trim()
     ? undefined
     : formatFullAddressLine({
         street: v.pickupStreet,
@@ -58,6 +61,29 @@ export const pickupLine = (v: BookingFormValues) =>
         city: v.pickupCity,
         zip: v.pickupZip,
       });
+
+/** Bins in one "Extra 10 bins" add-on pack. */
+export const BINS_PER_EXTRA_PACK = 10;
+
+/** Closed Add-ons summary: "1 free red donation bin" or what was added. */
+export const addonSummary = (v: BookingFormValues) => {
+  const parts: string[] = [];
+  if (v.extraTenBins > 0) {
+    parts.push(`${v.extraTenBins * BINS_PER_EXTRA_PACK} extra bins`);
+  }
+  if (v.extraDollies > 0) {
+    parts.push(plural(v.extraDollies, "extra dolly", "extra dollies"));
+  }
+  if (v.blanketPacks > 0) {
+    parts.push(plural(v.blanketPacks, "blanket pack", "blanket packs"));
+  }
+  parts.push(
+    v.donationBins > 1
+      ? `${v.donationBins} red donation bins`
+      : "1 free red donation bin"
+  );
+  return parts.join(" · ");
+};
 
 // The route check runs only once both addresses came from the address search.
 export const routeRequest = (v: BookingFormValues): RouteBody | null => {
@@ -111,7 +137,9 @@ export const validateUpTo = (
   return null;
 };
 
-export const quoteFor = (v: BookingFormValues, taxRateBps: number | null) => {
+// Tax is calculated by Stripe at checkout for the delivery address, so the app shows
+// the pre-tax total (gear plus any Packing & Loading Help), like the website.
+export const quoteFor = (v: BookingFormValues) => {
   const pkg = MOVE_PACKAGES[v.pkg];
   const pricing = calculateOrderPricing({
     pkg: v.pkg,
@@ -123,19 +151,16 @@ export const quoteFor = (v: BookingFormValues, taxRateBps: number | null) => {
     donationBins: v.donationBins,
     outOfTownMove: v.outOfTownMove && !v.samePickupAddress,
   });
-  // Same rounding as the website: whole cents of tax on the taxable subtotal.
-  const tax =
-    Math.round(
-      (Math.round(pricing.taxableSubtotal * 100) * (taxRateBps ?? 0)) / 10_000
-    ) / 100;
+  const labor = helperLaborTotal(v.helperOn, v.helperCrew, v.helperHours);
   return {
     bins: pkg.bins + v.extraTenBins * 10,
     dollies: pkg.dollies + v.extraDollies,
     pickupDate: addDaysToIsoDate(v.deliveryDate, v.rentalDays),
     pricing,
-    taxKnown: taxRateBps !== null,
-    taxLabel: taxRateBps === null ? "Not calculated" : formatCurrency(tax),
-    due: formatCurrency(pricing.taxableSubtotal + tax),
+    labor,
+    taxRowLabel: isOutOfStateCity(v.deliveryCity) ? "Tax" : "Arkansas tax",
+    taxLabel: "Added at checkout",
+    due: formatCurrency(pricing.taxableSubtotal + labor),
   };
 };
 
@@ -155,6 +180,7 @@ export const checkoutBody = (
   pickupAddress: pickup,
   contactPhone: v.phone,
   notes: v.notes || undefined,
+  ...(v.helpers ? { helpers: v.helpers } : {}),
   extras: {
     stacks: v.extraTenBins,
     dollies: v.extraDollies,

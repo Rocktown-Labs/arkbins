@@ -8,7 +8,7 @@ import { Text, View } from "react-native";
 import Animated, { FadeIn, ZoomIn } from "react-native-reanimated";
 import Svg, { Path, Rect } from "react-native-svg";
 
-import { DiamondMark } from "@/components/vibrant/hero";
+import { ToteBrandMark } from "@/components/vibrant/hero";
 import { useMotion } from "@/components/vibrant/motion";
 import { FONTS } from "@/lib/fonts";
 import { stickerUrl } from "@/lib/shared";
@@ -145,7 +145,7 @@ export const QrDecalCard = ({
               gap: 8,
             }}
           >
-            <DiamondMark size={24} ring={D.topInk} />
+            <ToteBrandMark size={28} />
             <Text style={[TYPE.wordmark, { fontSize: 16, color: D.topInk }]}>
               ARKBINS
             </Text>
