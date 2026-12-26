@@ -443,7 +443,9 @@ const BookScreen = () => {
     {
       key: "where",
       label: "Where",
-      value: deliveryLine(values) || "Address not added",
+      value: values.deliveryStreet.trim()
+        ? deliveryLine(values)
+        : "Address not added",
     },
     ...(pickupAddress
       ? [

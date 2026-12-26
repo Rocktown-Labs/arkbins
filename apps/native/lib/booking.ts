@@ -3,6 +3,7 @@
 import type { CheckoutSchema, RouteSchema } from "@arkbins/api-client";
 import type { z } from "zod";
 
+import { plural } from "@/lib/crew";
 import {
   MOVE_PACKAGES,
   addDaysToIsoDate,
@@ -52,7 +53,7 @@ export const deliveryLine = (v: BookingFormValues) =>
   });
 
 export const pickupLine = (v: BookingFormValues) =>
-  v.samePickupAddress
+  v.samePickupAddress || !v.pickupStreet.trim()
     ? undefined
     : formatFullAddressLine({
         street: v.pickupStreet,
@@ -61,20 +62,20 @@ export const pickupLine = (v: BookingFormValues) =>
         zip: v.pickupZip,
       });
 
-const count = (n: number, one: string, many: string) =>
-  `${n} ${n === 1 ? one : many}`;
+/** Bins in one "Extra 10 bins" add-on pack. */
+export const BINS_PER_EXTRA_PACK = 10;
 
 /** Closed Add-ons summary: "1 free red donation bin" or what was added. */
 export const addonSummary = (v: BookingFormValues) => {
   const parts: string[] = [];
   if (v.extraTenBins > 0) {
-    parts.push(`${v.extraTenBins * 10} extra bins`);
+    parts.push(`${v.extraTenBins * BINS_PER_EXTRA_PACK} extra bins`);
   }
   if (v.extraDollies > 0) {
-    parts.push(count(v.extraDollies, "extra dolly", "extra dollies"));
+    parts.push(plural(v.extraDollies, "extra dolly", "extra dollies"));
   }
   if (v.blanketPacks > 0) {
-    parts.push(count(v.blanketPacks, "blanket pack", "blanket packs"));
+    parts.push(plural(v.blanketPacks, "blanket pack", "blanket packs"));
   }
   parts.push(
     v.donationBins > 1

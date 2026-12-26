@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { Modal, Pressable, ScrollView, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import Animated from "react-native-reanimated";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { ErrorText } from "@/components/ui";
 import { Icon } from "@/components/vibrant/kit";
@@ -25,8 +26,8 @@ import { FONTS } from "@/lib/fonts";
 import { formatReadableDate } from "@/lib/shared";
 import { C, RADIUS, SHADOW, TYPE } from "@/theme/tokens";
 
-/** Space under the last row for the home indicator (the sheet is full-bleed). */
-const HOME_INDICATOR_GAP = 30;
+/** Breathing room under the last row, on top of the home-indicator inset. */
+const SHEET_BOTTOM_GAP = 12;
 
 // ---------------------------------------------------------------------------
 // Shared pieces: the dropdown-styled trigger and the bottom sheet.
@@ -35,6 +36,7 @@ const FieldTrigger = ({
   label,
   value,
   icon,
+  hint,
   error,
   disabled = false,
   testID,
@@ -43,19 +45,21 @@ const FieldTrigger = ({
   label: string;
   value: string;
   icon: SymbolName;
+  hint: string;
   error?: string;
   disabled?: boolean;
   testID?: string;
   onPress: () => void;
 }) => (
-  <View style={{ gap: 6 }}>
+  // Dim the wrapper, not PressScale: its Reduce Motion style resets opacity.
+  <View style={{ gap: 6, opacity: disabled ? 0.5 : 1 }}>
     <Text style={[TYPE.eyebrow, { color: C.sage, fontSize: 10.5 }]}>
       {label}
     </Text>
     <PressScale
       testID={testID}
       accessibilityLabel={`${label}: ${value}`}
-      accessibilityHint="Opens a list to choose from"
+      accessibilityHint={hint}
       disabled={disabled}
       onPress={onPress}
       style={{
@@ -69,7 +73,6 @@ const FieldTrigger = ({
         borderWidth: error ? 1.5 : 1,
         borderColor: error ? C.donationRed : C.creamBorder,
         backgroundColor: C.white,
-        opacity: disabled ? 0.5 : 1,
       }}
     >
       <Text
@@ -98,82 +101,85 @@ const Sheet = ({
   title: string;
   onClose: () => void;
   children: ReactNode;
-}) => (
-  <Modal
-    visible={open}
-    transparent
-    animationType="fade"
-    onRequestClose={onClose}
-    statusBarTranslucent
-  >
-    <View style={{ flex: 1, justifyContent: "flex-end" }}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel="Close"
-        onPress={onClose}
-        style={{
-          position: "absolute",
-          inset: 0,
-          backgroundColor: "rgba(11,46,39,0.45)",
-        }}
-      />
-      <View
-        accessibilityViewIsModal
-        style={{
-          maxHeight: "80%",
-          paddingTop: 10,
-          paddingBottom: HOME_INDICATOR_GAP,
-          borderTopLeftRadius: RADIUS.sheet,
-          borderTopRightRadius: RADIUS.sheet,
-          borderCurve: "continuous",
-          backgroundColor: C.creamBg,
-          boxShadow: SHADOW.sheet,
-        }}
-      >
-        <View
+}) => {
+  const insets = useSafeAreaInsets();
+  return (
+    <Modal
+      visible={open}
+      transparent
+      animationType="fade"
+      onRequestClose={onClose}
+      statusBarTranslucent
+    >
+      <View style={{ flex: 1, justifyContent: "flex-end" }}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Close"
+          onPress={onClose}
           style={{
-            alignSelf: "center",
-            width: 40,
-            height: 5,
-            borderRadius: 3,
-            backgroundColor: C.creamBorder,
+            position: "absolute",
+            inset: 0,
+            backgroundColor: "rgba(11,46,39,0.45)",
           }}
         />
         <View
+          accessibilityViewIsModal
           style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-            paddingHorizontal: 20,
-            paddingTop: 12,
-            paddingBottom: 10,
+            maxHeight: "80%",
+            paddingTop: 10,
+            paddingBottom: insets.bottom + SHEET_BOTTOM_GAP,
+            borderTopLeftRadius: RADIUS.sheet,
+            borderTopRightRadius: RADIUS.sheet,
+            borderCurve: "continuous",
+            backgroundColor: C.creamBg,
+            boxShadow: SHADOW.sheet,
           }}
         >
-          <Text accessibilityRole="header" style={TYPE.cardTitle}>
-            {title}
-          </Text>
-          <PressScale
-            accessibilityLabel="Close"
-            feedback="select"
-            onPress={onClose}
-            hitSlop={10}
+          <View
             style={{
-              width: 32,
-              height: 32,
-              borderRadius: 16,
+              alignSelf: "center",
+              width: 40,
+              height: 5,
+              borderRadius: 3,
+              backgroundColor: C.creamBorder,
+            }}
+          />
+          <View
+            style={{
+              flexDirection: "row",
               alignItems: "center",
-              justifyContent: "center",
-              backgroundColor: C.cream,
+              justifyContent: "space-between",
+              paddingHorizontal: 20,
+              paddingTop: 12,
+              paddingBottom: 10,
             }}
           >
-            <Icon name="xmark" size={12} color={C.pine} />
-          </PressScale>
+            <Text accessibilityRole="header" style={TYPE.cardTitle}>
+              {title}
+            </Text>
+            <PressScale
+              accessibilityLabel="Close"
+              feedback="select"
+              onPress={onClose}
+              hitSlop={10}
+              style={{
+                width: 32,
+                height: 32,
+                borderRadius: 16,
+                alignItems: "center",
+                justifyContent: "center",
+                backgroundColor: C.cream,
+              }}
+            >
+              <Icon name="xmark" size={12} color={C.pine} />
+            </PressScale>
+          </View>
+          {children}
         </View>
-        {children}
       </View>
-    </View>
-  </Modal>
-);
+    </Modal>
+  );
+};
 
 // ---------------------------------------------------------------------------
 // SelectField: dropdown-styled field with a sheet of options.
@@ -216,6 +222,7 @@ export const SelectField = <T extends string | number>({
         label={label}
         value={empty ? emptyText : (current?.label ?? "Choose")}
         icon="chevron.down"
+        hint="Opens a list to choose from"
         error={error}
         disabled={empty}
         testID={testID}
@@ -315,26 +322,27 @@ const NavButton = ({
   disabled: boolean;
   onPress: () => void;
 }) => (
-  <PressScale
-    accessibilityLabel={label}
-    feedback="select"
-    disabled={disabled}
-    onPress={onPress}
-    hitSlop={8}
-    style={{
-      width: 36,
-      height: 36,
-      borderRadius: 18,
-      alignItems: "center",
-      justifyContent: "center",
-      backgroundColor: C.white,
-      borderWidth: 1,
-      borderColor: C.creamBorder,
-      opacity: disabled ? 0.35 : 1,
-    }}
-  >
-    <Icon name={icon} size={13} color={C.pine} />
-  </PressScale>
+  <View style={{ opacity: disabled ? 0.35 : 1 }}>
+    <PressScale
+      accessibilityLabel={label}
+      feedback="select"
+      disabled={disabled}
+      onPress={onPress}
+      hitSlop={8}
+      style={{
+        width: 36,
+        height: 36,
+        borderRadius: 18,
+        alignItems: "center",
+        justifyContent: "center",
+        backgroundColor: C.white,
+        borderWidth: 1,
+        borderColor: C.creamBorder,
+      }}
+    >
+      <Icon name={icon} size={13} color={C.pine} />
+    </PressScale>
+  </View>
 );
 
 /** How one calendar day looks: selection, drop-off anchor and pickup end. */
@@ -395,36 +403,37 @@ const DayCell = ({
           }}
         />
       ) : null}
-      <PressScale
-        accessibilityRole="button"
-        accessibilityLabel={`${formatReadableDate(iso)}${badge ? `, ${badge}` : ""}`}
-        accessibilityState={{ selected, disabled: !bookable }}
-        disabled={!bookable}
-        onPress={() => onPick(iso)}
-        style={{
-          marginTop: 4,
-          width: 36,
-          height: 36,
-          borderRadius: 18,
-          alignItems: "center",
-          justifyContent: "center",
-          backgroundColor: selected ? C.pine : "transparent",
-          borderWidth: ring ? 1.5 : 0,
-          borderColor: anchor ? C.coralText : C.pine,
-          opacity: bookable || ring ? 1 : 0.3,
-        }}
-      >
-        <Text
+      <View style={{ marginTop: 4, opacity: bookable || ring ? 1 : 0.3 }}>
+        <PressScale
+          accessibilityRole="button"
+          accessibilityLabel={`${formatReadableDate(iso)}${badge ? `, ${badge}` : ""}`}
+          accessibilityState={{ selected, disabled: !bookable }}
+          disabled={!bookable}
+          hitSlop={4}
+          onPress={() => onPick(iso)}
           style={{
-            fontFamily: selected || anchor ? FONTS.bodyHeavy : FONTS.bodyBold,
-            fontSize: 15,
-            color: ink,
-            fontVariant: ["tabular-nums"],
+            width: 36,
+            height: 36,
+            borderRadius: 18,
+            alignItems: "center",
+            justifyContent: "center",
+            backgroundColor: selected ? C.pine : "transparent",
+            borderWidth: ring ? 1.5 : 0,
+            borderColor: anchor ? C.coralText : C.pine,
           }}
         >
-          {Number(iso.slice(8))}
-        </Text>
-      </PressScale>
+          <Text
+            style={{
+              fontFamily: selected || anchor ? FONTS.bodyHeavy : FONTS.bodyBold,
+              fontSize: 15,
+              color: ink,
+              fontVariant: ["tabular-nums"],
+            }}
+          >
+            {Number(iso.slice(8))}
+          </Text>
+        </PressScale>
+      </View>
       {badge ? (
         <Text
           numberOfLines={1}
@@ -457,7 +466,9 @@ export const CalendarSheet = ({
   onPick: (iso: string) => void;
 }) => {
   const { value, minDate, maxDate } = props;
-  const [month, setMonth] = useState(() => monthOf(value || minDate || ""));
+  const [month, setMonth] = useState(() =>
+    monthOf(value || minDate || new Date().toISOString().slice(0, 10))
+  );
   const prev = addMonths(month, -1);
   const next = addMonths(month, 1);
   return (
@@ -560,6 +571,7 @@ export const DatePickerField = ({
         label={label}
         value={formatReadableDate(calendar.value)}
         icon="calendar"
+        hint="Opens a calendar"
         error={error}
         testID={testID}
         onPress={() => {

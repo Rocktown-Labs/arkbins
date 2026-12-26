@@ -223,6 +223,9 @@ describe("Sign & Pay summary lines", () => {
         })
       )
     ).toBe("9 Beale St, Memphis, TN 38103");
+    expect(
+      pickupLine(filled({ samePickupAddress: false, pickupStreet: "" }))
+    ).toBeUndefined();
   });
 
   test("closed Add-ons name the free donation bin or what was added", () => {

@@ -209,7 +209,7 @@ export const HelperCard = ({
             Packing & Loading Help
           </Text>
           <Text
-            numberOfLines={1}
+            numberOfLines={2}
             style={{
               fontFamily: FONTS.bodyBold,
               fontSize: 13,
