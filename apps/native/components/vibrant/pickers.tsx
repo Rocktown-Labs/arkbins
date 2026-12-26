@@ -18,9 +18,9 @@ import {
   canShowMonth,
   isBetween,
   isBookable,
-  monthGrid,
   monthLabel,
   monthOf,
+  visibleWeeks,
 } from "@/lib/calendar";
 import { FONTS } from "@/lib/fonts";
 import { formatReadableDate } from "@/lib/shared";
@@ -356,6 +356,7 @@ const dayLook = (iso: string, props: CalendarProps) => {
   let ink: string = C.pine;
   if (selected) {
     ink = C.cream;
+    badge = rangeEndDate ? "Delivery" : undefined;
   } else if (anchor) {
     badge = anchorLabel;
     ink = C.coralText;
@@ -453,6 +454,118 @@ const DayCell = ({
   );
 };
 
+/**
+ * Inline month grid with prev/next. `lastShown` lets navigation reach a day
+ * past `maxDate` (the pickup of a long rental) while only `maxDate` stays
+ * bookable, like the web RentalCalendar.
+ */
+export const MonthCalendar = ({
+  onPick,
+  lastShown,
+  ...props
+}: CalendarProps & {
+  onPick: (iso: string) => void;
+  lastShown?: string;
+}) => {
+  const { value, minDate, maxDate, rangeEndDate } = props;
+  const navMax =
+    lastShown && maxDate && lastShown > maxDate ? lastShown : maxDate;
+  const [month, setMonth] = useState(() =>
+    monthOf(value || minDate || new Date().toISOString().slice(0, 10))
+  );
+  const prev = addMonths(month, -1);
+  const next = addMonths(month, 1);
+  const endMonth = rangeEndDate ? monthOf(rangeEndDate) : undefined;
+  const pickupLater = Boolean(
+    endMonth && endMonth > month && monthOf(value) <= month
+  );
+  return (
+    <View style={{ gap: 8 }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <NavButton
+          icon="chevron.left"
+          label="Previous month"
+          disabled={!canShowMonth(prev, minDate, navMax)}
+          onPress={() => setMonth(prev)}
+        />
+        <Text
+          accessibilityRole="header"
+          style={{ fontFamily: FONTS.bodyHeavy, fontSize: 16, color: C.pine }}
+        >
+          {monthLabel(month)}
+        </Text>
+        <NavButton
+          icon="chevron.right"
+          label="Next month"
+          disabled={!canShowMonth(next, minDate, navMax)}
+          onPress={() => setMonth(next)}
+        />
+      </View>
+      <View style={{ flexDirection: "row" }}>
+        {WEEKDAYS.map((d) => (
+          <Text
+            key={d}
+            style={[
+              TYPE.eyebrow,
+              { flex: 1, textAlign: "center", color: C.sage, fontSize: 10.5 },
+            ]}
+          >
+            {d}
+          </Text>
+        ))}
+      </View>
+      <View
+        style={{
+          padding: 6,
+          borderRadius: RADIUS.card,
+          borderCurve: "continuous",
+          backgroundColor: C.white,
+          borderWidth: 1,
+          borderColor: C.creamBorder,
+        }}
+      >
+        {visibleWeeks(month, minDate, navMax).map((week) => (
+          <View key={week.find(Boolean)} style={{ flexDirection: "row" }}>
+            {week.map((iso, i) => (
+              <DayCell
+                // Empty cells have no date; their place in the week is stable.
+                key={iso ?? `pad-${i}`}
+                iso={iso}
+                props={props}
+                onPick={(day) => {
+                  haptic.select();
+                  onPick(day);
+                }}
+              />
+            ))}
+          </View>
+        ))}
+      </View>
+      {pickupLater && endMonth && rangeEndDate ? (
+        <PressScale
+          accessibilityRole="button"
+          feedback="select"
+          hitSlop={8}
+          onPress={() => setMonth(endMonth)}
+          style={{ alignSelf: "flex-end", paddingVertical: 2 }}
+        >
+          <Text
+            style={{ fontFamily: FONTS.bodyBold, fontSize: 13, color: C.pine }}
+          >
+            {`Continues to pickup ${formatReadableDate(rangeEndDate)} →`}
+          </Text>
+        </PressScale>
+      ) : null}
+    </View>
+  );
+};
+
 export const CalendarSheet = ({
   open,
   title,
@@ -464,87 +577,19 @@ export const CalendarSheet = ({
   title: string;
   onClose: () => void;
   onPick: (iso: string) => void;
-}) => {
-  const { value, minDate, maxDate } = props;
-  const [month, setMonth] = useState(() =>
-    monthOf(value || minDate || new Date().toISOString().slice(0, 10))
-  );
-  const prev = addMonths(month, -1);
-  const next = addMonths(month, 1);
-  return (
-    <Sheet open={open} title={title} onClose={onClose}>
-      <View style={{ paddingHorizontal: 16, gap: 8 }}>
-        <View
-          style={{
-            flexDirection: "row",
-            alignItems: "center",
-            justifyContent: "space-between",
-          }}
-        >
-          <NavButton
-            icon="chevron.left"
-            label="Previous month"
-            disabled={!canShowMonth(prev, minDate, maxDate)}
-            onPress={() => setMonth(prev)}
-          />
-          <Text
-            accessibilityRole="header"
-            style={{ fontFamily: FONTS.bodyHeavy, fontSize: 16, color: C.pine }}
-          >
-            {monthLabel(month)}
-          </Text>
-          <NavButton
-            icon="chevron.right"
-            label="Next month"
-            disabled={!canShowMonth(next, minDate, maxDate)}
-            onPress={() => setMonth(next)}
-          />
-        </View>
-        <View style={{ flexDirection: "row" }}>
-          {WEEKDAYS.map((d) => (
-            <Text
-              key={d}
-              style={[
-                TYPE.eyebrow,
-                { flex: 1, textAlign: "center", color: C.sage, fontSize: 10.5 },
-              ]}
-            >
-              {d}
-            </Text>
-          ))}
-        </View>
-        <View
-          style={{
-            padding: 6,
-            borderRadius: RADIUS.card,
-            borderCurve: "continuous",
-            backgroundColor: C.white,
-            borderWidth: 1,
-            borderColor: C.creamBorder,
-          }}
-        >
-          {monthGrid(month).map((week) => (
-            <View key={week.find(Boolean)} style={{ flexDirection: "row" }}>
-              {week.map((iso, i) => (
-                <DayCell
-                  // Empty cells have no date; their place in the week is stable.
-                  key={iso ?? `pad-${i}`}
-                  iso={iso}
-                  props={props}
-                  onPick={(day) => {
-                    haptic.select();
-                    onPick(day);
-                    onClose();
-                  }}
-                />
-              ))}
-            </View>
-          ))}
-        </View>
-      </View>
-    </Sheet>
-  );
-};
+}) => (
+  <Sheet open={open} title={title} onClose={onClose}>
+    <View style={{ paddingHorizontal: 16 }}>
+      <MonthCalendar
+        {...props}
+        onPick={(day) => {
+          onPick(day);
+          onClose();
+        }}
+      />
+    </View>
+  </Sheet>
+);
 
 /** Dropdown-styled date field that opens the month calendar. */
 export const DatePickerField = ({
@@ -603,9 +648,12 @@ export const AccordionCard = ({
   open,
   onToggle,
   testID,
+  dense = false,
   children,
 }: {
   title: string;
+  /** Tighter body spacing for stacked form fields (Details). */
+  dense?: boolean;
   /** One line shown while closed. */
   summary?: string;
   leading?: ReactNode;
@@ -684,7 +732,7 @@ export const AccordionCard = ({
             paddingHorizontal: 14,
             paddingBottom: 14,
             paddingTop: 12,
-            gap: 14,
+            gap: dense ? 10 : 14,
             borderTopWidth: 1,
             borderTopColor: C.creamBorder,
           }}

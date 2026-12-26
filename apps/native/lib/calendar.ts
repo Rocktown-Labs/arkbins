@@ -64,6 +64,24 @@ export const monthGrid = (month: string): (string | null)[][] => {
   return weeks;
 };
 
+/**
+ * The month grid with days before `firstShown` and after `lastShown` turned into
+ * blanks, and weeks left empty dropped (web RentalCalendar rule), so past days
+ * never show at all.
+ */
+export const visibleWeeks = (
+  month: string,
+  firstShown?: string,
+  lastShown?: string
+): (string | null)[][] =>
+  monthGrid(month)
+    .map((week) =>
+      week.map((iso) =>
+        iso && isBookable(iso, firstShown, lastShown) ? iso : null
+      )
+    )
+    .filter((week) => week.some(Boolean));
+
 /** True when `iso` is inside the bookable range (both ends included). */
 export const isBookable = (iso: string, minDate?: string, maxDate?: string) =>
   (!minDate || iso >= minDate) && (!maxDate || iso <= maxDate);

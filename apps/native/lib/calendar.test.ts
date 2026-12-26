@@ -9,6 +9,7 @@ import {
   monthGrid,
   monthLabel,
   monthOf,
+  visibleWeeks,
 } from "./calendar";
 
 describe("monthGrid", () => {
@@ -71,5 +72,29 @@ describe("days", () => {
     expect(isBetween("2026-12-30", "2026-12-26", "2027-01-09")).toBe(true);
     expect(isBetween("2026-12-26", "2026-12-26", "2027-01-09")).toBe(false);
     expect(isBetween("2026-12-30", "2026-12-26")).toBe(false);
+  });
+});
+
+describe("visible days (web rule)", () => {
+  test("past days are blank and fully past weeks are dropped", () => {
+    const weeks = visibleWeeks("2026-12", "2026-12-26", "2027-06-20");
+    expect(weeks).toEqual([
+      [null, null, null, null, null, null, "2026-12-26"],
+      [
+        "2026-12-27",
+        "2026-12-28",
+        "2026-12-29",
+        "2026-12-30",
+        "2026-12-31",
+        null,
+        null,
+      ],
+    ]);
+  });
+
+  test("a pickup past the horizon still shows, later days do not", () => {
+    const weeks = visibleWeeks("2027-01", "2026-12-26", "2027-01-09");
+    expect(weeks.flat().findLast(Boolean)).toBe("2027-01-09");
+    expect(weeks).toHaveLength(2);
   });
 });

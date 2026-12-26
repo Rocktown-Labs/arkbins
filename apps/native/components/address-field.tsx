@@ -26,11 +26,14 @@ export const AddressField = ({
   label,
   value,
   error,
+  status,
   onChange,
 }: {
   label: string;
   value: AddressValue;
   error?: string;
+  /** Route status joined to the verified line, e.g. "Route checked". */
+  status?: string;
   onChange: (patch: Partial<AddressValue>) => void;
 }) => {
   const [items, setItems] = useState<Choice[]>([]);
@@ -78,7 +81,7 @@ export const AddressField = ({
         value={street}
         autoComplete="street-address"
         textContentType="fullStreetAddress"
-        placeholder="Start typing your street address"
+        placeholder="Street and city or ZIP"
         error={error}
         onChangeText={(text) =>
           onChange({
@@ -92,10 +95,14 @@ export const AddressField = ({
       />
       {verified ? (
         <Hint>
-          ✓ {cityState(value.city)} {value.zip}
-          {isOutOfStateCity(value.city)
-            ? " · Verified · Out of state"
-            : " · Verified"}
+          {[
+            `✓ ${cityState(value.city)} ${value.zip}`,
+            "Verified",
+            isOutOfStateCity(value.city) ? "Out of state" : "",
+            status ?? "",
+          ]
+            .filter(Boolean)
+            .join(" · ")}
         </Hint>
       ) : null}
       {!verified && items.length > 0 ? (

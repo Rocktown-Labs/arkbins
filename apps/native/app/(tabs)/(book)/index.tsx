@@ -3,8 +3,9 @@
 // checkout body. Payment happens on Stripe's hosted page (test mode outside production).
 // v2 look: photo hero + cream sheet, package cards, receipt ticket and a floating glass bar.
 import { useRouter } from "expo-router";
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Alert, ScrollView, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Text, View } from "react-native";
+import type { ScrollView } from "react-native";
 import Animated from "react-native-reanimated";
 
 import { AddressField } from "@/components/address-field";
@@ -14,11 +15,8 @@ import { AppHeader } from "@/components/nav/header-menu";
 import { Turnstile } from "@/components/turnstile";
 import {
   Button,
-  Card,
-  Chip,
   ErrorText,
   Field,
-  Heading,
   Hint,
   Notice,
   Stepper,
@@ -43,8 +41,12 @@ import {
   StepHeader,
   ToteIcon,
 } from "@/components/vibrant/kit";
-import { haptic, useMotion } from "@/components/vibrant/motion";
-import { AccordionCard } from "@/components/vibrant/pickers";
+import { PressScale, haptic, useMotion } from "@/components/vibrant/motion";
+import {
+  AccordionCard,
+  MonthCalendar,
+  SelectField,
+} from "@/components/vibrant/pickers";
 import { api } from "@/lib/api";
 import {
   SHOWN_STEPS,
@@ -61,6 +63,7 @@ import {
   validateUpTo,
 } from "@/lib/booking";
 import type { RouteCheck, ShownStep } from "@/lib/booking";
+import { FONTS } from "@/lib/fonts";
 import { followBooking } from "@/lib/helpers";
 import { failure, send } from "@/lib/http";
 import { useServerInfo } from "@/lib/session";
@@ -70,8 +73,6 @@ import {
   MOVE_PACKAGES,
   PACKAGE_ORDER,
   RENTAL_DAYS_OPTIONS,
-  addDaysToIsoDate,
-  cityState,
   createInitialBookingValues,
   formatCurrency,
   formatPriceCompact,
@@ -80,18 +81,30 @@ import {
   formatRentalLength,
   formatUsPhone,
   getAvailableDeliveryWindows,
+  getMaxDeliveryDate,
   getMinDeliveryDate,
   helperLine,
   isOutOfStateCity,
   reconcileDeliveryTiming,
+  shortWindowLabel,
   validateFullBooking,
 } from "@/lib/shared";
 import type { BookingFormValues, FieldErrors, RentalDays } from "@/lib/shared";
+import {
+  addressSummary,
+  binsSummary,
+  contactSummary,
+  deliverySummary,
+  lastShownDate,
+  rentalSpanLine,
+  routeStatus,
+  sectionsWithErrors,
+} from "@/lib/wizard";
 import { C } from "@/theme/tokens";
 
-const DATE_CHOICES = 28;
 const POPULAR = "small-home";
-const shortWindow = (w: string) => w.replaceAll(":00", "").replace(" – ", "–");
+const windowOptions = (windows: string[]) =>
+  windows.map((w) => ({ value: w, label: shortWindowLabel(w) }));
 const DURATION_LABEL: Record<RentalDays, string> = {
   7: "1 wk",
   14: "2 wks",
@@ -176,6 +189,13 @@ const BookScreen = () => {
   const [busy, setBusy] = useState(false);
   const [failureText, setFailureText] = useState("");
   const [addonsOpen, setAddonsOpen] = useState(false);
+  // Bins & dates: pick a package, then the delivery calendar opens below it.
+  const [binsOpen, setBinsOpen] = useState(true);
+  const [deliveryOpen, setDeliveryOpen] = useState(false);
+  // Details: contact first, then the address opens below it.
+  const [contactOpen, setContactOpen] = useState(true);
+  const [addressOpen, setAddressOpen] = useState(false);
+  const [notesOpen, setNotesOpen] = useState(() => values.notes.trim() !== "");
 
   // Helper plans follow package and drop-off changes (same rules as the website).
   const set = (patch: Partial<BookingFormValues>) =>
@@ -188,12 +208,9 @@ const BookScreen = () => {
   const quote = quoteFor(values);
   const pkg = MOVE_PACKAGES[values.pkg];
   const windows = getAvailableDeliveryWindows(values.deliveryDate);
-  const dates = useMemo(() => {
-    const first = getMinDeliveryDate();
-    return Array.from({ length: DATE_CHOICES }, (_, i) =>
-      addDaysToIsoDate(first, i)
-    );
-  }, []);
+  const pickupWindows = getAvailableDeliveryWindows(quote.pickupDate);
+  const minDate = getMinDeliveryDate();
+  const maxDate = getMaxDeliveryDate();
 
   // Keep the delivery date and window valid as the clock moves (same rule as the website).
   useEffect(() => {
@@ -247,6 +264,27 @@ const BookScreen = () => {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies -- routeRetry is the retry trigger.
   }, [requestJson, routeRetry]);
 
+  // An error inside a closed accordion opens it, so the fix is on screen.
+  const showErrors = (next: FieldErrors) => {
+    setErrors(next);
+    const open = sectionsWithErrors(next);
+    if (open.includes("bins")) {
+      setBinsOpen(true);
+    }
+    if (open.includes("delivery")) {
+      setDeliveryOpen(true);
+    }
+    if (open.includes("contact")) {
+      setContactOpen(true);
+    }
+    if (open.includes("address")) {
+      setAddressOpen(true);
+    }
+    if (next.notes) {
+      setNotesOpen(true);
+    }
+  };
+
   const goTo = (target: ShownStep) => {
     if (target < step) {
       setErrors({});
@@ -257,7 +295,7 @@ const BookScreen = () => {
     if (blocked) {
       haptic.error();
       setStep(blocked.step);
-      setErrors(blocked.errors);
+      showErrors(blocked.errors);
       return;
     }
     setErrors({});
@@ -287,6 +325,11 @@ const BookScreen = () => {
             setFailureText("");
             setAttempt({ body: "", key: "" });
             setStep(1);
+            setBinsOpen(true);
+            setDeliveryOpen(false);
+            setNotesOpen(false);
+            setContactOpen(true);
+            setAddressOpen(false);
           },
         },
       ]
@@ -298,7 +341,7 @@ const BookScreen = () => {
     if (!(result.valid && result.sanitized) || !ready) {
       const blocked = validateUpTo(values, 5, ready);
       // A valid form can still be blocked by the route check; show that reason too.
-      setErrors({ ...result.errors, ...blocked?.errors });
+      showErrors({ ...result.errors, ...blocked?.errors });
       haptic.error();
       if (blocked) {
         setStep(blocked.step);
@@ -433,12 +476,12 @@ const BookScreen = () => {
     {
       key: "delivery",
       label: "Delivery",
-      value: `${formatReadableDate(values.deliveryDate)} · ${shortWindow(values.deliveryWindow)}`,
+      value: `${formatReadableDate(values.deliveryDate)} · ${shortWindowLabel(values.deliveryWindow)}`,
     },
     {
       key: "pickup",
       label: "Pickup",
-      value: `${formatReadableDate(quote.pickupDate)} · ${shortWindow(values.pickupWindow)}`,
+      value: `${formatReadableDate(quote.pickupDate)} · ${shortWindowLabel(values.pickupWindow)}`,
     },
     {
       key: "where",
@@ -487,14 +530,20 @@ const BookScreen = () => {
             label: "Change package",
             icon: "shippingbox",
             hidden: step === 1,
-            onPress: () => goTo(1),
+            onPress: () => {
+              setBinsOpen(true);
+              goTo(1);
+            },
           },
           {
             key: "date",
             label: "Change date",
             icon: "calendar",
             hidden: step === 1,
-            onPress: () => goTo(1),
+            onPress: () => {
+              setDeliveryOpen(true);
+              goTo(1);
+            },
           },
           {
             key: "helpers",
@@ -508,7 +557,11 @@ const BookScreen = () => {
             label: "Contact & address",
             icon: "person.text.rectangle",
             hidden: step === 3,
-            onPress: () => goTo(3),
+            onPress: () => {
+              setContactOpen(true);
+              setAddressOpen(true);
+              goTo(3);
+            },
           },
           {
             key: "clear",
@@ -519,7 +572,11 @@ const BookScreen = () => {
           },
         ]}
       />
-      <VibrantScroll ref={scrollRef} clearance="withBar">
+      <VibrantScroll
+        ref={scrollRef}
+        clearance="withBar"
+        scrim={step === 5 ? 250 : 262}
+      >
         {step === 5 ? (
           <HeroHeader
             minHeight={250}
@@ -559,11 +616,19 @@ const BookScreen = () => {
                   value={values.rentalDays}
                   onChange={(d) => set({ rentalDays: d })}
                 />
-                <SectionHead
+                <AccordionCard
+                  testID="bins-accordion"
                   title="Bins"
-                  aside={`Prices for ${formatRentalLength(values.rentalDays)}`}
-                />
-                <View style={{ gap: 12 }}>
+                  summary={binsSummary(values.pkg, values.rentalDays)}
+                  open={binsOpen}
+                  onToggle={() => setBinsOpen((o) => !o)}
+                  leading={
+                    <ExtraTile>
+                      <ToteIcon size={22} lid={C.yellowLid} />
+                    </ExtraTile>
+                  }
+                >
+                  <Hint>{`Prices for ${formatRentalLength(values.rentalDays)}`}</Hint>
                   {PACKAGE_ORDER.map((key) => {
                     const p = MOVE_PACKAGES[key];
                     return (
@@ -579,76 +644,101 @@ const BookScreen = () => {
                         )}
                         popular={key === POPULAR}
                         selected={values.pkg === key}
-                        onPress={() => set({ pkg: key })}
+                        onPress={() => {
+                          set({ pkg: key });
+                          setBinsOpen(false);
+                          setDeliveryOpen(true);
+                        }}
                       />
                     );
                   })}
-                </View>
-                <SectionHead
+                  <ErrorText>{errors.pkg ?? errors.rentalDays}</ErrorText>
+                </AccordionCard>
+                {binsOpen ? null : (
+                  <ErrorText>{errors.pkg ?? errors.rentalDays}</ErrorText>
+                )}
+                <AccordionCard
+                  testID="delivery-accordion"
                   title="Delivery"
-                  aside={`Pickup ${formatReadableDate(quote.pickupDate)}`}
-                />
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  style={{ marginHorizontal: -20 }}
-                  contentContainerStyle={{ gap: 8, paddingHorizontal: 20 }}
+                  summary={deliverySummary(values, quote.pickupDate)}
+                  open={deliveryOpen}
+                  onToggle={() => setDeliveryOpen((o) => !o)}
+                  leading={<IconTile icon="calendar" size={40} />}
                 >
-                  {dates.map((iso) => {
-                    const [weekday, ...rest] =
-                      formatReadableDate(iso).split(", ");
-                    return (
-                      <Chip
-                        key={iso}
-                        sublabel={weekday}
-                        label={rest.join(", ") || weekday}
-                        selected={values.deliveryDate === iso}
-                        onPress={() => set({ deliveryDate: iso })}
-                      />
-                    );
-                  })}
-                </ScrollView>
-                <Card>
-                  <Heading>Delivery time</Heading>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
+                  <Text
+                    style={{
+                      fontFamily: FONTS.bodyBold,
+                      fontSize: 14,
+                      color: C.pine,
+                    }}
                   >
-                    {windows.map((w) => (
-                      <Chip
-                        key={w}
-                        label={shortWindow(w)}
-                        selected={values.deliveryWindow === w}
-                        onPress={() => set({ deliveryWindow: w })}
-                      />
-                    ))}
+                    {rentalSpanLine(
+                      values.deliveryDate,
+                      quote.pickupDate,
+                      values.rentalDays
+                    )}
+                  </Text>
+                  <MonthCalendar
+                    value={values.deliveryDate}
+                    minDate={minDate}
+                    maxDate={maxDate}
+                    lastShown={lastShownDate(maxDate, quote.pickupDate)}
+                    rangeEndDate={quote.pickupDate}
+                    onPick={(iso) => set({ deliveryDate: iso })}
+                  />
+                  <ErrorText>{errors.deliveryDate}</ErrorText>
+                  <View style={{ flexDirection: "row", gap: 10 }}>
+                    <SelectField
+                      style={{ flex: 1 }}
+                      testID="delivery-window"
+                      label="Delivery time"
+                      sheetTitle={`Delivery · ${formatReadableDate(values.deliveryDate)}`}
+                      value={values.deliveryWindow}
+                      options={windowOptions(windows)}
+                      emptyText="No windows left"
+                      error={errors.deliveryWindow}
+                      onChange={(w) => set({ deliveryWindow: w })}
+                    />
+                    <SelectField
+                      style={{ flex: 1 }}
+                      testID="pickup-window"
+                      label="Pickup time"
+                      sheetTitle={`Pickup · ${formatReadableDate(quote.pickupDate)}`}
+                      value={values.pickupWindow}
+                      options={windowOptions(pickupWindows)}
+                      emptyText="No windows left"
+                      error={errors.pickupWindow}
+                      onChange={(w) => set({ pickupWindow: w })}
+                    />
                   </View>
-                  <ErrorText>{errors.deliveryWindow}</ErrorText>
-                  <Heading>Pickup time</Heading>
-                  <Hint>
-                    {formatReadableDate(quote.pickupDate)},{" "}
-                    {formatRentalLength(values.rentalDays)} after delivery
-                  </Hint>
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}
-                  >
-                    {getAvailableDeliveryWindows(quote.pickupDate).map((w) => (
-                      <Chip
-                        key={w}
-                        label={shortWindow(w)}
-                        selected={values.pickupWindow === w}
-                        onPress={() => set({ pickupWindow: w })}
-                      />
-                    ))}
-                  </View>
-                  <ErrorText>{errors.pickupWindow}</ErrorText>
-                </Card>
+                  <Button
+                    compact
+                    tone="soft"
+                    label="Done"
+                    onPress={() => setDeliveryOpen(false)}
+                  />
+                </AccordionCard>
+                {deliveryOpen ? null : (
+                  <ErrorText>
+                    {errors.deliveryDate ??
+                      errors.deliveryWindow ??
+                      errors.pickupWindow}
+                  </ErrorText>
+                )}
               </>
             )}
 
             {step === 3 && (
               <>
-                <SectionHead title="Contact" />
-                <Card>
+                <AccordionCard
+                  dense
+                  testID="contact-accordion"
+                  title="Contact"
+                  summary={contactSummary(values)}
+                  open={contactOpen}
+                  onToggle={() => setContactOpen((o) => !o)}
+                  leading={<IconTile icon="person.fill" size={40} />}
+                >
                   <Field
                     label="Full name"
                     value={values.fullName}
@@ -675,9 +765,30 @@ const BookScreen = () => {
                     error={errors.phone}
                     onChangeText={(t) => set({ phone: formatUsPhone(t) })}
                   />
-                </Card>
-                <SectionHead title="Address" />
-                <Card>
+                  <Button
+                    compact
+                    tone="soft"
+                    label="Next: address"
+                    onPress={() => {
+                      setContactOpen(false);
+                      setAddressOpen(true);
+                    }}
+                  />
+                </AccordionCard>
+                {contactOpen ? null : (
+                  <ErrorText>
+                    {errors.fullName ?? errors.email ?? errors.phone}
+                  </ErrorText>
+                )}
+                <AccordionCard
+                  dense
+                  testID="address-accordion"
+                  title="Address"
+                  summary={addressSummary(values)}
+                  open={addressOpen}
+                  onToggle={() => setAddressOpen((o) => !o)}
+                  leading={<IconTile icon="house.fill" size={40} />}
+                >
                   <AddressField
                     label="Delivery address"
                     value={delivery}
@@ -686,6 +797,12 @@ const BookScreen = () => {
                       errors.deliveryCity ??
                       errors.deliveryZip
                     }
+                    status={routeStatus({
+                      verified: values.deliveryAddressVerified,
+                      pending: Boolean(request) && !ready && !routeError,
+                      route: ready ? route : undefined,
+                      last: values.samePickupAddress,
+                    })}
                     onChange={(p) =>
                       set({
                         deliveryStreet: p.street ?? values.deliveryStreet,
@@ -716,6 +833,12 @@ const BookScreen = () => {
                         errors.pickupCity ??
                         errors.pickupZip
                       }
+                      status={routeStatus({
+                        verified: values.pickupAddressVerified,
+                        pending: Boolean(request) && !ready && !routeError,
+                        route: ready ? route : undefined,
+                        last: true,
+                      })}
                       onChange={(p) =>
                         set({
                           pickupStreet: p.street ?? values.pickupStreet,
@@ -728,17 +851,6 @@ const BookScreen = () => {
                       }
                     />
                   )}
-                  {request && !ready && !routeError ? (
-                    <Hint>Checking the route…</Hint>
-                  ) : null}
-                  {ready ? (
-                    <Notice tone="sage">
-                      ✓ Route checked: {cityState(route.city)}
-                      {route.travel
-                        ? `, ${Math.round(route.miles)} miles (out-of-town move)`
-                        : ""}
-                    </Notice>
-                  ) : null}
                   <ErrorText>{routeError}</ErrorText>
                   {routeError && request ? (
                     <Button
@@ -747,14 +859,48 @@ const BookScreen = () => {
                       onPress={() => setRouteRetry((n) => n + 1)}
                     />
                   ) : null}
-                  <Field
-                    label="Notes for the driver (optional)"
-                    value={values.notes}
-                    multiline
-                    error={errors.notes}
-                    onChangeText={(t) => set({ notes: t })}
-                  />
-                </Card>
+                  {notesOpen ? (
+                    <Field
+                      label="Notes for the driver (optional)"
+                      placeholder="Gate code, porch or parking tips"
+                      value={values.notes}
+                      multiline
+                      error={errors.notes}
+                      onChangeText={(t) => set({ notes: t })}
+                    />
+                  ) : (
+                    <PressScale
+                      testID="add-notes"
+                      accessibilityRole="button"
+                      feedback="select"
+                      hitSlop={6}
+                      onPress={() => setNotesOpen(true)}
+                      style={{ minHeight: 40, justifyContent: "center" }}
+                    >
+                      <Text
+                        style={{
+                          fontFamily: FONTS.bodyBold,
+                          fontSize: 14.5,
+                          color: C.pine,
+                        }}
+                      >
+                        + Add gate code or porch instructions (optional)
+                      </Text>
+                    </PressScale>
+                  )}
+                </AccordionCard>
+                {addressOpen ? null : (
+                  <ErrorText>
+                    {errors.deliveryStreet ??
+                      errors.deliveryCity ??
+                      errors.deliveryZip ??
+                      errors.pickupStreet ??
+                      errors.pickupCity ??
+                      errors.pickupZip ??
+                      errors.notes ??
+                      routeError}
+                  </ErrorText>
+                )}
               </>
             )}
 

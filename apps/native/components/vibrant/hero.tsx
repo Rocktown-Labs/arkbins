@@ -4,9 +4,11 @@
 import { Image } from "expo-image";
 import type { ImageSource } from "expo-image";
 import { LinearGradient } from "expo-linear-gradient";
+import { useState } from "react";
 import type { ReactNode, Ref } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
+import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { Path } from "react-native-svg";
 
@@ -228,9 +230,14 @@ export const CreamSheet = ({
   </View>
 );
 
+/** Toolbar height under the status bar, where the glass header floats. */
+const HEADER_BAND = 52;
+
 /**
  * Scroll shell: hero goes edge to edge (no automatic top inset), and the bottom padding
  * keeps the last card clear of the floating glass bar and the native tab bar.
+ * With `scrim`, a pine band fades in behind the floating header once the hero has
+ * scrolled under it, so the cream wordmark never sits on a light card.
  */
 export const VibrantScroll = ({
   children,
@@ -238,47 +245,84 @@ export const VibrantScroll = ({
   refreshing,
   onRefresh,
   ref,
+  scrim,
 }: {
   children: ReactNode;
   clearance: keyof typeof CLEARANCE;
   refreshing?: boolean;
   onRefresh?: () => void;
   ref?: Ref<ScrollView>;
-}) => (
-  <ScrollView
-    ref={ref}
-    style={{ flex: 1, backgroundColor: C.creamBg }}
-    contentContainerStyle={{
-      flexGrow: 1,
-      paddingBottom: CLEARANCE[clearance],
-      backgroundColor: C.creamBg,
-    }}
-    contentInsetAdjustmentBehavior="never"
-    automaticallyAdjustsScrollIndicatorInsets
-    keyboardShouldPersistTaps="handled"
-    keyboardDismissMode="interactive"
-    refreshControl={
-      onRefresh ? (
-        <RefreshControl
-          refreshing={Boolean(refreshing)}
-          onRefresh={onRefresh}
-          tintColor={C.cream}
+  /** Hero height; the scrim shows once this much has scrolled under the header. */
+  scrim?: number;
+}) => {
+  const insets = useSafeAreaInsets();
+  const band = insets.top + HEADER_BAND;
+  const [covered, setCovered] = useState(false);
+  return (
+    <>
+      <ScrollView
+        ref={ref}
+        style={{ flex: 1, backgroundColor: C.creamBg }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingBottom: CLEARANCE[clearance],
+          backgroundColor: C.creamBg,
+        }}
+        contentInsetAdjustmentBehavior="never"
+        automaticallyAdjustsScrollIndicatorInsets
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="interactive"
+        scrollEventThrottle={32}
+        onScroll={
+          scrim
+            ? (e) => {
+                const next = e.nativeEvent.contentOffset.y > scrim - band;
+                if (next !== covered) {
+                  setCovered(next);
+                }
+              }
+            : undefined
+        }
+        refreshControl={
+          onRefresh ? (
+            <RefreshControl
+              refreshing={Boolean(refreshing)}
+              onRefresh={onRefresh}
+              tintColor={C.cream}
+            />
+          ) : undefined
+        }
+      >
+        {/* Pine behind the overscroll bounce at the top, cream below the sheet. */}
+        <View
+          pointerEvents="none"
+          style={{
+            position: "absolute",
+            top: -800,
+            left: 0,
+            right: 0,
+            height: 800,
+            backgroundColor: C.pine,
+          }}
         />
-      ) : undefined
-    }
-  >
-    {/* Pine behind the overscroll bounce at the top, cream below the sheet. */}
-    <View
-      pointerEvents="none"
-      style={{
-        position: "absolute",
-        top: -800,
-        left: 0,
-        right: 0,
-        height: 800,
-        backgroundColor: C.pine,
-      }}
-    />
-    {children}
-  </ScrollView>
-);
+        {children}
+      </ScrollView>
+      {covered ? (
+        <Animated.View
+          pointerEvents="none"
+          entering={FadeIn.duration(160)}
+          exiting={FadeOut.duration(160)}
+          style={{
+            position: "absolute",
+            top: 0,
+            left: 0,
+            right: 0,
+            height: band,
+            backgroundColor: C.pine,
+            boxShadow: "0 6px 16px rgba(10, 46, 36, 0.18)",
+          }}
+        />
+      ) : null}
+    </>
+  );
+};
