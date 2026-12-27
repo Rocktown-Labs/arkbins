@@ -226,7 +226,7 @@ const EditChip = ({
     accessibilityLabel={accessibilityLabel ?? label}
     hitSlop={6}
     style={{
-      paddingHorizontal: 12,
+      paddingHorizontal: 11,
       paddingVertical: 6,
       borderRadius: 999,
       borderWidth: 1,
@@ -440,7 +440,6 @@ export const BookingCard = ({
       <View
         style={{
           flexDirection: "row",
-          flexWrap: "wrap",
           alignItems: "center",
           gap: 8,
           paddingHorizontal: 14,
@@ -449,9 +448,11 @@ export const BookingCard = ({
           borderColor: C.creamBorder,
         }}
       >
-        <Text style={[TYPE.eyebrow, { color: C.inkSoft, flexGrow: 1 }]}>
-          Drop-off & pickup
-        </Text>
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[TYPE.eyebrow, { color: C.inkSoft }]}>
+            Drop-off & pickup
+          </Text>
+        </View>
         <EditChip
           label="Edit dates"
           accessibilityLabel="Edit schedule"
