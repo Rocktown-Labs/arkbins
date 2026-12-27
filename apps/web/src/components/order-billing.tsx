@@ -87,7 +87,8 @@ const useCharges = (orderId: string, enabled: boolean) => {
       setCharges(list);
     }
   }, [orderId]);
-  return { charges, reload };
+  // Hide anything read earlier once the order no longer takes charges.
+  return { charges: enabled ? charges : [], reload };
 };
 
 const ChargeList = ({
@@ -281,8 +282,8 @@ export const OrderBilling = ({
   order: Order;
   admin: boolean;
 }) => {
-  const returned = order.status === "delivered" || order.status === "picked_up";
-  const { charges, reload } = useCharges(order.id, returned);
+  const totesOut = order.status === "delivered" || order.status === "picked_up";
+  const { charges, reload } = useCharges(order.id, totesOut);
   const note = useMemo(() => returnNote(order.id), [order.id]);
   const [error, setError] = useState("");
   const active = order.status === "booked" || order.status === "delivered";
@@ -314,7 +315,7 @@ export const OrderBilling = ({
           void waive(id);
         }}
       />
-      {admin && returned && (
+      {admin && totesOut && (
         <RaiseCharge
           orderId={order.id}
           onDone={() => {

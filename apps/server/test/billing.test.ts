@@ -95,7 +95,13 @@ interface Created {
   line_items?: { quantity: number; price_data: { unit_amount: number } }[];
   success_url?: string;
 }
-const fakeStripe = (id: string, created: Created[] = []) =>
+// `earlier` is what Stripe says about the page from a previous visit.
+const fakeStripe = (
+  id: string,
+  created: Created[] = [],
+  earlier: "open" | "complete" = "open",
+  expired: string[] = []
+) =>
   ({
     checkout: {
       sessions: {
@@ -106,6 +112,15 @@ const fakeStripe = (id: string, created: Created[] = []) =>
             url: `https://checkout.stripe.test/${id}`,
           });
         },
+        expire: (sessionId: string) => {
+          if (earlier === "complete") {
+            return Promise.reject(new Error("Session is complete"));
+          }
+          expired.push(sessionId);
+          return Promise.resolve({ id: sessionId, status: "expired" });
+        },
+        retrieve: (sessionId: string) =>
+          Promise.resolve({ id: sessionId, status: earlier }),
       },
     },
   }) as unknown as Stripe;
@@ -421,6 +436,28 @@ describe("damage charges", () => {
       checkoutUrl: "https://checkout.stripe.test/cs_test_chg_1",
     });
     expect(created[0]?.metadata).toMatchObject({ kind: "charge", chargeId });
+
+    // A second visit closes the first page before it opens a new one.
+    const expired: string[] = [];
+    const again = await openChargeCheckout({
+      env: bindings(),
+      stripe: fakeStripe("cs_test_chg_1b", [], "open", expired),
+      chargeId,
+    });
+    expect(again).toMatchObject({ ok: true });
+    expect(expired).toEqual(["cs_test_chg_1"]);
+
+    // If the page from the last visit was already paid, no new page opens.
+    const pending: Created[] = [];
+    const paidEarlier = await openChargeCheckout({
+      env: bindings(),
+      stripe: fakeStripe("cs_never", pending, "complete"),
+      chargeId,
+    });
+    expect("settled" in paidEarlier && paidEarlier.settled).toContain(
+      "/dashboard?tab=rentals&order=chg-1"
+    );
+    expect(pending).toHaveLength(0);
 
     const paid = {
       id: "evt_chg_paid",

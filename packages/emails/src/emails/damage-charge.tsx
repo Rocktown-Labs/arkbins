@@ -31,10 +31,13 @@ export interface DamageChargeEmailInput {
 const itemText = (input: DamageChargeEmailInput) =>
   input.binCode ? `Tote ${input.binCode}` : "Tote";
 
+const toteText = (input: DamageChargeEmailInput) =>
+  input.binCode ? `tote ${input.binCode}` : "a tote";
+
 const intro = (input: DamageChargeEmailInput) =>
   input.kind === "missing"
     ? `${itemText(input)} from order ${shortRef(input.orderId)} did not come back with the rest of your return.`
-    : `We found damage on ${input.binCode ? `tote ${input.binCode}` : "a tote"} from order ${shortRef(input.orderId)} when we checked in your return.`;
+    : `We found damage on ${toteText(input)} from order ${shortRef(input.orderId)} when we checked in your return.`;
 
 const rows = (input: DamageChargeEmailInput): Detail[] => [
   { label: "Order", value: shortRef(input.orderId) },
@@ -88,7 +91,7 @@ export const DamageChargeEmail = ({
   const name = firstName(input.customerName);
   return (
     <Layout
-      preview={`${money(input.amountCents)} plus tax for ${input.binCode ? `tote ${input.binCode}` : "a tote"} on order ${shortRef(input.orderId)}.`}
+      preview={`${money(input.amountCents)} plus tax for ${toteText(input)} on order ${shortRef(input.orderId)}.`}
       ctx={ctx}
       reason="You are getting this because ArkBins checked in the return for your rental."
     >

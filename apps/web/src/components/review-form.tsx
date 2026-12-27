@@ -13,6 +13,7 @@ const STARS = [1, 2, 3, 4, 5] as const;
 type Load =
   | { state: "loading" }
   | { state: "invalid" }
+  | { state: "offline" }
   | { state: "early"; ref: string }
   | { state: "ready"; ref: string; rating: number; comment: string };
 
@@ -37,7 +38,11 @@ const useReview = (order: string, token: string, initial: number) => {
       if (!live) {
         return;
       }
-      if (!response?.ok) {
+      if (!response) {
+        setLoad({ state: "offline" });
+        return;
+      }
+      if (!response.ok) {
         setLoad({ state: "invalid" });
         return;
       }
@@ -173,6 +178,14 @@ export const ReviewPage = ({
   const load = useReview(order, token, rating);
   if (load.state === "loading") {
     return <p className="table-sub">Loading…</p>;
+  }
+  if (load.state === "offline") {
+    return (
+      <div role="alert">
+        <h1>We could not reach ArkBins</h1>
+        <p>Check your connection, then reload this page.</p>
+      </div>
+    );
   }
   if (load.state === "invalid") {
     return (

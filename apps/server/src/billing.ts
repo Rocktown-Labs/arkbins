@@ -11,6 +11,7 @@ import { validator } from "hono/validator";
 import type { Stripe } from "stripe";
 import { z } from "zod";
 
+import { closeStripeSession } from "./checkout";
 import { sendDamageChargeEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql } from "./order-ops";
@@ -333,7 +334,22 @@ export const applyExtension = async (
     return { applied: false, extension: null };
   }
   const applied = Boolean(update?.meta.changes);
-  if (!applied && order.status !== "booked" && order.status !== "delivered") {
+  const replay =
+    !applied &&
+    Boolean(
+      await db
+        .prepare(
+          `SELECT 1 FROM audit_events WHERE entity='order' AND entity_id=?1
+ AND action='order.extension_paid' AND request_id=?2`
+        )
+        .bind(orderId, session.id)
+        .first()
+    );
+  if (
+    !(applied || replay) &&
+    order.status !== "booked" &&
+    order.status !== "delivered"
+  ) {
     // Paid after the rental ended or was cancelled: nothing to extend, so a
     // person has to refund it.
     console.error(
@@ -484,10 +500,19 @@ export const openChargeCheckout = async (options: {
   }
   // Close the page from the last visit so only one can ever be paid.
   if (charge.sessionId) {
-    try {
-      await options.stripe.checkout.sessions.expire(charge.sessionId);
-    } catch {
-      // Already expired or completed. Completed means the webhook marks it paid.
+    const closed = await closeStripeSession(
+      options.stripe,
+      charge.sessionId
+    ).catch((error: unknown) => {
+      logStripeError("charge.checkout_close_failed", error, charge.id);
+      return "unavailable" as const;
+    });
+    if (closed === "unavailable") {
+      return fail(503, "Payments are unavailable right now");
+    }
+    if (closed === "paid") {
+      // Paid on the last page; the webhook is on its way.
+      return { ok: true, settled: back };
     }
   }
   try {
@@ -573,8 +598,12 @@ export const markChargePaid = async (
       )
       .bind(chargeId)
       .first<{ status: string; sessionId: string | null }>();
-    if (prior && prior.sessionId !== session.id) {
-      // Paid twice (or paid after a waive). A person has to refund one.
+    // A replay of the session that paid it is fine. Anything else (a second
+    // page, or paying after a waive) took money a person has to refund.
+    if (
+      prior &&
+      (prior.status === "waived" || prior.sessionId !== session.id)
+    ) {
       console.error(
         JSON.stringify({
           event: "charge.paid_again",
@@ -737,12 +766,26 @@ export const billing = new Hono<BillingEnv>()
       }
       const waived = await c.env.DB.prepare(
         `UPDATE order_charges SET status='waived',paid_at=${now} WHERE id=?1 AND status='open'
- RETURNING order_id AS orderId`
+ RETURNING order_id AS orderId, stripe_checkout_session_id AS sessionId`
       )
         .bind(c.req.param("id"))
-        .first<{ orderId: string }>();
+        .first<{ orderId: string; sessionId: string | null }>();
       if (!waived) {
         return c.json({ error: "No open charge with that id" }, 409);
+      }
+      // Close the pay page so the customer cannot pay a waived charge. If it
+      // was already paid, the webhook logs charge.paid_again for a refund.
+      const stripe = waived.sessionId ? stripeFor(c.env) : null;
+      if (stripe && waived.sessionId) {
+        await closeStripeSession(stripe, waived.sessionId).catch(
+          (error: unknown) => {
+            logStripeError(
+              "charge.waive_close_failed",
+              error,
+              c.req.param("id")
+            );
+          }
+        );
       }
       await c.env.DB.prepare(
         `INSERT INTO audit_events(entity,entity_id,action,actor_id,request_id,detail)

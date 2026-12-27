@@ -846,7 +846,7 @@ export const expireCheckoutSession = async (
 
 // Closes the Stripe page so a cancelled order cannot be paid later. Stripe
 // refuses to expire a completed session; that payment is then kept.
-const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
+export const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
   try {
     await stripe.checkout.sessions.expire(sessionId);
     return "closed" as const;
