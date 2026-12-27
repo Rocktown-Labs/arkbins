@@ -72,6 +72,7 @@ jobs:
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           TURNSTILE_SITE_KEY: ${{ vars.TURNSTILE_SITE_KEY || secrets.TURNSTILE_SITE_KEY }}
           TURNSTILE_SECRET_KEY: ${{ secrets.TURNSTILE_SECRET_KEY }}
+          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
             echo "CLOUDFLARE_API_TOKEN is not available to this workflow." >&2
@@ -95,6 +96,25 @@ jobs:
           done
           if [ -n "$missing" ]; then
             echo "Missing required production secrets/vars:$missing" >&2
+            exit 1
+          fi
+
+          # Catch a key/mode mismatch here, before the cutover step detaches
+          # any custom domain. Only the key prefix is checked, never printed.
+          case "$ARKBINS_PAYMENTS_MODE" in
+            live) key_pattern='^(sk|rk)_live_[^[:space:]]+$' ;;
+            test) key_pattern='^(sk|rk)_test_[^[:space:]]+$' ;;
+            *)
+              echo "Set the repo or production variable ARKBINS_PAYMENTS_MODE to test or live." >&2
+              exit 1
+              ;;
+          esac
+          if ! printf '%s' "$STRIPE_SECRET_KEY" | grep -Eq "$key_pattern"; then
+            echo "STRIPE_SECRET_KEY does not match ARKBINS_PAYMENTS_MODE=$ARKBINS_PAYMENTS_MODE. Set the repo or production variable ARKBINS_PAYMENTS_MODE to match the key." >&2
+            exit 1
+          fi
+          if ! printf '%s' "$STRIPE_WEBHOOK_SECRET" | grep -Eq '^whsec_[^[:space:]]+$'; then
+            echo "STRIPE_WEBHOOK_SECRET must be the whsec_ signing secret of the production webhook endpoint." >&2
             exit 1
           fi
       - name: Check Cloudflare credentials
@@ -135,8 +155,20 @@ jobs:
               return 0
             fi
             local state_json current_name
-            state_json=$(bunx alchemy state read --backend cloudflare --no-input "arkbins-production/production/$resource")
-            current_name=$(printf '%s' "$state_json" | jq -r '.props.name // .attr.workerName // empty')
+            local raw
+            raw=$(bunx alchemy state read --backend cloudflare --no-input "arkbins-production/production/$resource")
+            # The CLI can print status lines before the JSON document. Keep
+            # only the pretty-printed JSON object, from its opening to its closing brace.
+            state_json=$(printf '%s\n' "$raw" | awk 'found { print; if (/^\}$/) exit; next } /^\{/ { found = 1; print }')
+            if [ -z "$state_json" ]; then
+              echo "No JSON document in alchemy state output for $resource ($(printf '%s\n' "$raw" | wc -l) lines, none starting with '{')." >&2
+              exit 1
+            fi
+            if ! current_name=$(printf '%s' "$state_json" | jq -r '.props.name // .attr.workerName // empty'); then
+              echo "Could not parse alchemy state for $resource. Non-JSON lines before it:" >&2
+              printf '%s\n' "$raw" | awk '/^\{/ { exit } { print substr($0, 1, 120) }' | head -5 >&2
+              exit 1
+            fi
             if [ "$current_name" = "$legacy_name" ]; then
               echo "Removing protected legacy state entry arkbins-production/production/$resource ($legacy_name)"
               bunx alchemy state delete --backend cloudflare --no-input "arkbins-production/production/$resource"
@@ -155,7 +187,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           ARKBINS_PRODUCTION_READY: "yes"
           ARKBINS_PRODUCTION_DOMAINS: ${{ vars.ARKBINS_PRODUCTION_DOMAINS || secrets.ARKBINS_PRODUCTION_DOMAINS || 'custom' }}
-          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE || 'test' }}
+          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE }}
           BETTER_AUTH_SECRET: ${{ secrets.BETTER_AUTH_SECRET }}
           RADAR_SECRET_KEY: ${{ secrets.RADAR_SECRET_KEY }}
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
@@ -204,7 +236,7 @@ jobs:
       - name: Smoke check production URLs
         env:
           ARKBINS_PRODUCTION_DOMAINS: ${{ vars.ARKBINS_PRODUCTION_DOMAINS || secrets.ARKBINS_PRODUCTION_DOMAINS || 'custom' }}
-          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE || 'test' }}
+          ARKBINS_PAYMENTS_MODE: ${{ vars.ARKBINS_PAYMENTS_MODE || secrets.ARKBINS_PAYMENTS_MODE }}
         run: |
           if [ "$ARKBINS_PRODUCTION_DOMAINS" = "workers-dev" ]; then
             web="https://arkbins-web.rocktown-labs.workers.dev"
