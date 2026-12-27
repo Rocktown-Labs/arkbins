@@ -7,14 +7,17 @@ import {
   renderMagicLinkEmail,
   renderOrderConfirmationEmail,
   renderPickupNoticeEmail,
-} from "./email-templates";
+  renderRefundReceiptEmail,
+} from "@arkbins/emails";
 import type {
   DeliveryReminderEmailInput,
+  EmailContext,
   MagicLinkEmailInput,
   OrderConfirmationEmailInput,
   PickupNoticeEmailInput,
+  RefundReceiptEmailInput,
   RenderedEmail,
-} from "./email-templates";
+} from "@arkbins/emails";
 
 export type EmailProviderName = "resend" | "cloudflare" | "log";
 
@@ -36,6 +39,8 @@ export interface EmailEnv {
   RESEND_FROM_EMAIL?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   EMAIL?: EmailBinding;
+  // Web origin used for links and brand images inside emails.
+  ORIGIN?: string;
 }
 
 export interface OutboundEmail {
@@ -242,23 +247,35 @@ export const sendEmail = (
   }));
 };
 
-const sendRendered = (env: EmailEnv, rendered: RenderedEmail) =>
-  sendEmail(env, rendered);
+export const emailContext = (env: EmailEnv): EmailContext => {
+  const origin = trim(env.ORIGIN);
+  return origin ? { origin } : {};
+};
+
+const sendRendered = async (
+  env: EmailEnv,
+  rendered: (ctx: EmailContext) => Promise<RenderedEmail>
+) => sendEmail(env, await rendered(emailContext(env)));
 
 export const sendMagicLinkEmail = (env: EmailEnv, input: MagicLinkEmailInput) =>
-  sendRendered(env, renderMagicLinkEmail(input));
+  sendRendered(env, (ctx) => renderMagicLinkEmail(input, ctx));
 
 export const sendOrderConfirmationEmail = (
   env: EmailEnv,
   input: OrderConfirmationEmailInput
-) => sendRendered(env, renderOrderConfirmationEmail(input));
+) => sendRendered(env, (ctx) => renderOrderConfirmationEmail(input, ctx));
 
 export const sendDeliveryReminderEmail = (
   env: EmailEnv,
   input: DeliveryReminderEmailInput
-) => sendRendered(env, renderDeliveryReminderEmail(input));
+) => sendRendered(env, (ctx) => renderDeliveryReminderEmail(input, ctx));
 
 export const sendPickupNoticeEmail = (
   env: EmailEnv,
   input: PickupNoticeEmailInput
-) => sendRendered(env, renderPickupNoticeEmail(input));
+) => sendRendered(env, (ctx) => renderPickupNoticeEmail(input, ctx));
+
+export const sendRefundReceiptEmail = (
+  env: EmailEnv,
+  input: RefundReceiptEmailInput
+) => sendRendered(env, (ctx) => renderRefundReceiptEmail(input, ctx));

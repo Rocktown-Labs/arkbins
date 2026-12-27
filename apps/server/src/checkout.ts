@@ -682,6 +682,14 @@ const sendPaidOrderConfirmation = async (
     startDate: input.pending.startDate,
     endDate: input.pending.endDate,
     deliveryAddress: input.pending.deliveryAddress,
+    deliveryWindow: input.pending.deliveryWindow,
+    pickupAddress: input.pending.pickupAddress ?? input.pending.deliveryAddress,
+    pieces: {
+      totes: input.pending.totes,
+      dollies: input.pending.dollies,
+      donationTotes: input.pending.donationTotes,
+    },
+    totalCents: input.pending.totalCents ?? input.pending.amountCents,
   });
 };
 

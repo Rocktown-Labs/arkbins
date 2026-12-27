@@ -12737,6 +12737,153 @@ fieldset.book-acc-body {
 .rentals .booked output {
   display: block;
 }
+.rentals .booked-hero {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.75rem 1.25rem;
+  border-radius: var(--radius-xl);
+  border-top: 8px solid var(--brand-accent);
+  background: var(--brand-primary);
+  color: var(--brand-primary-ink);
+}
+@media (min-width: 600px) {
+  .rentals .booked-hero {
+    padding: 2.25rem 2rem;
+    gap: 1.75rem;
+  }
+}
+.rentals .booked-hero-mark {
+  flex: none;
+  width: 56px;
+  height: auto;
+}
+@media (min-width: 600px) {
+  .rentals .booked-hero-mark {
+    width: 84px;
+  }
+}
+.rentals .booked-hero h1 {
+  color: var(--brand-primary-ink);
+}
+.rentals .booked-hero .booked-lead {
+  color: var(--brand-primary-ink);
+  opacity: 0.88;
+}
+.rentals .booked-col {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 860px) {
+  .rentals .booked-col {
+    gap: 1.25rem;
+  }
+}
+.rentals .booked-lidded {
+  border-top: 6px solid var(--brand-accent-strong);
+}
+.rentals .booked-card-head h2 {
+  font-family: var(--font-display);
+  letter-spacing: var(--display-tracking);
+  font-size: 1.5rem;
+}
+.rentals .booked-app {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+@media (min-width: 600px) {
+  .rentals .booked-app {
+    padding: 1.5rem;
+  }
+}
+.rentals .booked-app p {
+  margin: 0.35rem 0 0;
+  color: var(--ink-soft);
+}
+.rentals .booked-next ol.booked-timeline {
+  list-style: none;
+  counter-reset: booked-step;
+  padding: 0;
+  gap: 0.75rem;
+}
+@media (min-width: 700px) {
+  .rentals .booked-next ol.booked-timeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) {
+  .rentals .booked-next ol.booked-timeline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.rentals .booked-timeline li {
+  counter-increment: booked-step;
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+}
+.rentals .booked-timeline li::before {
+  content: counter(booked-step);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--brand-primary);
+  color: var(--brand-primary-ink);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.rentals .booked-when {
+  font-weight: 700;
+  color: var(--ink);
+}
+.rentals .booked-timeline p {
+  color: var(--ink-soft);
+}
+.store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.rentals a.store-badge,
+a.store-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0.4rem 1rem 0.4rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: #000;
+  color: #fff;
+  text-decoration: none;
+  line-height: 1.05;
+}
+a.store-badge span {
+  display: grid;
+}
+a.store-badge small {
+  font-size: 0.7rem;
+  letter-spacing: 0.01em;
+}
+a.store-badge strong {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+a.store-badge:hover {
+  background: #1d1d1d;
+}
+a.store-badge:focus-visible {
+  outline: 3px solid var(--brand-accent);
+  outline-offset: 2px;
+}
 @media (max-width: 420px) {
   .rentals .booked-facts > div {
     grid-template-columns: minmax(0, 1fr);

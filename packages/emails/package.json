@@ -1,0 +1,27 @@
+{
+  "name": "@arkbins/emails",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": "./src/index.tsx"
+  },
+  "scripts": {
+    "dev": "email dev --dir src/emails --port 3030",
+    "preview": "bun scripts/preview.tsx",
+    "check-types": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@react-email/components": "1.0.12",
+    "@react-email/render": "2.3.2",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@arkbins/config": "workspace:*",
+    "@types/react": "^19.2.0",
+    "@types/react-dom": "catalog:",
+    "react-email": "6.11.23",
+    "typescript": "^6.0.3"
+  }
+}

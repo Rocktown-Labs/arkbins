@@ -1,0 +1,119 @@
+/* @jsxImportSource react */
+// ArkBins transactional email. Templates are React Email components; the
+// server only sees these async render functions and plain-data inputs.
+import { render } from "@react-email/render";
+import type { ReactElement } from "react";
+
+import type { EmailContext } from "./brand";
+import {
+  DeliveryReminderEmail,
+  deliveryReminderSubject,
+  deliveryReminderText,
+} from "./emails/delivery-reminder";
+import type { DeliveryReminderEmailInput } from "./emails/delivery-reminder";
+import {
+  MagicLinkEmail,
+  magicLinkSubject,
+  magicLinkText,
+} from "./emails/magic-link";
+import type { MagicLinkEmailInput } from "./emails/magic-link";
+import {
+  OrderConfirmationEmail,
+  orderConfirmationSubject,
+  orderConfirmationText,
+} from "./emails/order-confirmation";
+import type { OrderConfirmationEmailInput } from "./emails/order-confirmation";
+import {
+  PickupNoticeEmail,
+  pickupNoticeSubject,
+  pickupNoticeText,
+} from "./emails/pickup-notice";
+import type { PickupNoticeEmailInput } from "./emails/pickup-notice";
+import {
+  RefundReceiptEmail,
+  refundReceiptSubject,
+  refundReceiptText,
+} from "./emails/refund-receipt";
+import type { RefundReceiptEmailInput } from "./emails/refund-receipt";
+
+export type { EmailContext } from "./brand";
+export { MAGIC_LINK_MINUTES } from "./brand";
+export type { DeliveryReminderEmailInput } from "./emails/delivery-reminder";
+export type { MagicLinkEmailInput } from "./emails/magic-link";
+export type { OrderConfirmationEmailInput } from "./emails/order-confirmation";
+export type { PickupNoticeEmailInput } from "./emails/pickup-notice";
+export type { RefundReceiptEmailInput } from "./emails/refund-receipt";
+
+export interface RenderedEmail {
+  to: string;
+  subject: string;
+  text: string;
+  html: string;
+}
+
+const rendered = async (
+  to: string,
+  subject: string,
+  text: string,
+  element: ReactElement
+): Promise<RenderedEmail> => ({
+  to,
+  subject,
+  text,
+  html: await render(element),
+});
+
+export const renderMagicLinkEmail = (
+  input: MagicLinkEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    magicLinkSubject(),
+    magicLinkText(input, ctx),
+    <MagicLinkEmail input={input} ctx={ctx} />
+  );
+
+export const renderOrderConfirmationEmail = (
+  input: OrderConfirmationEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    orderConfirmationSubject(input),
+    orderConfirmationText(input, ctx),
+    <OrderConfirmationEmail input={input} ctx={ctx} />
+  );
+
+export const renderDeliveryReminderEmail = (
+  input: DeliveryReminderEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    deliveryReminderSubject(),
+    deliveryReminderText(input, ctx),
+    <DeliveryReminderEmail input={input} ctx={ctx} />
+  );
+
+export const renderPickupNoticeEmail = (
+  input: PickupNoticeEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    pickupNoticeSubject(input),
+    pickupNoticeText(input, ctx),
+    <PickupNoticeEmail input={input} ctx={ctx} />
+  );
+
+export const renderRefundReceiptEmail = (
+  input: RefundReceiptEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    refundReceiptSubject(),
+    refundReceiptText(input, ctx),
+    <RefundReceiptEmail input={input} ctx={ctx} />
+  );

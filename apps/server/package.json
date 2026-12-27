@@ -11,6 +11,7 @@
   "dependencies": {
     "@arkbins/auth": "workspace:*",
     "@arkbins/db": "workspace:*",
+    "@arkbins/emails": "workspace:*",
     "@better-auth/expo": "catalog:",
     "@better-auth/stripe": "1.7.30",
     "better-auth": "catalog:",

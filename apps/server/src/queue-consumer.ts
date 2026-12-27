@@ -4,14 +4,13 @@ import { createAuth } from "./auth";
 import type { AuthBindings } from "./auth";
 import { readPendingOrder } from "./checkout";
 import type { PendingOrder } from "./checkout";
-import { sendEmail, sendOrderConfirmationEmail } from "./email";
-import type { EmailEnv } from "./email";
+import { sendOrderConfirmationEmail, sendRefundReceiptEmail } from "./email";
 import { kits } from "./order-policy";
 import { isDeadLetterQueue, isOrderQueueEvent } from "./queue-events";
 import type { OrderQueueEvent } from "./queue-events";
 import { notifyOps, startRentalLifecycleWorkflow } from "./rental-lifecycle";
 
-export interface QueueConsumerEnv extends AuthBindings, EmailEnv {
+export interface QueueConsumerEnv extends AuthBindings {
   DB: D1Database;
 }
 
@@ -111,19 +110,24 @@ const sendConfirmation = async (
     return;
   }
   const rental = await rentalFor(env.DB, event.orderId);
-  await sendOrderConfirmationEmail(
-    env,
-    confirmationFrom(rental, pending, event)
-  );
+  await sendOrderConfirmationEmail(env, {
+    ...confirmationFrom(rental, pending, event),
+    variant: event.type === "order.extended" ? "extended" : "confirmed",
+    ...(pending
+      ? {
+          deliveryWindow: pending.deliveryWindow,
+          pieces: {
+            totes: pending.totes,
+            dollies: pending.dollies,
+            donationTotes: pending.donationTotes,
+          },
+        }
+      : {}),
+  });
 };
 
 const sendRefundReceipt = (env: QueueConsumerEnv, event: OrderQueueEvent) =>
-  sendEmail(env, {
-    to: event.email,
-    subject: "Your ArkBins refund receipt",
-    text: `Your ArkBins payment for order ${event.orderId} was refunded.`,
-    html: `<p>Your ArkBins payment for order ${event.orderId} was refunded.</p>`,
-  });
+  sendRefundReceiptEmail(env, { email: event.email, orderId: event.orderId });
 
 export const processOrderQueueEvent = async (
   env: QueueConsumerEnv,

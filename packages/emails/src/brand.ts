@@ -1,0 +1,123 @@
+// Brand values for email. Mirrors apps/web/src/styles/b1-tokens.css, because
+// email clients cannot load the site's CSS or web fonts.
+
+export const color = {
+  pine: "#103f36",
+  pineSoft: "#3d5f56",
+  pineMuted: "#5f7e75",
+  cream: "#fff0d6",
+  creamBg: "#fff7e8",
+  creamBorder: "#e5d7bd",
+  coral: "#d86234",
+  white: "#ffffff",
+} as const;
+
+export const font = {
+  display: "Fraunces, Georgia, 'Times New Roman', serif",
+  body: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
+  mono: "'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace",
+} as const;
+
+export const SUPPORT_EMAIL = "hello@arkbins.com";
+// Better Auth magic links expire after this long (apps/server/src/auth.ts).
+export const MAGIC_LINK_MINUTES = 15;
+
+export const DEFAULT_ORIGIN = "https://arkbins.com";
+
+// Placeholders until the store listings exist. Swap in the real listing URLs here.
+export const APP_STORE_URL = "https://apps.apple.com/";
+export const PLAY_STORE_URL = "https://play.google.com/store/apps";
+
+// `origin` is the web app (links). `assetBase` defaults to the same site's
+// /assets/email folder; previews can point it somewhere else.
+export interface EmailContext {
+  origin?: string;
+  assetBase?: string;
+}
+
+export const linksFor = (ctx: EmailContext = {}) => {
+  const origin = (ctx.origin ?? DEFAULT_ORIGIN).replace(/\/+$/u, "");
+  const assets = (ctx.assetBase ?? `${origin}/assets/email`).replace(
+    /\/+$/u,
+    ""
+  );
+  return {
+    site: origin,
+    dashboard: `${origin}/dashboard`,
+    book: `${origin}/book`,
+    faq: `${origin}/#faq`,
+    terms: `${origin}/terms`,
+    privacy: `${origin}/privacy`,
+    support: `mailto:${SUPPORT_EMAIL}`,
+    appStore: APP_STORE_URL,
+    playStore: PLAY_STORE_URL,
+    asset: (file: string) => `${assets}/${file}`,
+  };
+};
+
+export type EmailLinks = ReturnType<typeof linksFor>;
+
+const longDate = new Intl.DateTimeFormat("en-US", {
+  weekday: "long",
+  month: "long",
+  day: "numeric",
+  timeZone: "UTC",
+});
+
+const fullDate = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const isIsoDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/u.test(value);
+
+// "2026-12-22" reads as "Tuesday, December 22". Other strings pass through.
+export const dayText = (iso: string) =>
+  isIsoDate(iso) ? longDate.format(new Date(`${iso}T12:00:00Z`)) : iso;
+
+// "2026-12-22" reads as "Tue, Dec 22, 2026".
+export const dateText = (iso: string) =>
+  isIsoDate(iso) ? fullDate.format(new Date(`${iso}T12:00:00Z`)) : iso;
+
+const WINDOW_TEXT: Record<string, string> = {
+  "08-10": "8 to 10 AM",
+  "10-12": "10 AM to noon",
+  "12-14": "noon to 2 PM",
+  "14-16": "2 to 4 PM",
+  "16-18": "4 to 6 PM",
+};
+
+export const windowText = (code: string) => WINDOW_TEXT[code] ?? code;
+
+export const shortRef = (id: string) => `#${id.slice(0, 8)}`;
+
+export const money = (cents: number) =>
+  `$${(cents / 100).toLocaleString("en-US", {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  })}`;
+
+export const firstName = (name: string) => name.trim().split(/\s+/u)[0] ?? "";
+
+const plural = (n: number, one: string, many: string) =>
+  `${n} ${n === 1 ? one : many}`;
+
+export interface Pieces {
+  totes: number;
+  dollies: number;
+  donationTotes: number;
+}
+
+export const piecesText = (pieces: Pieces) =>
+  [
+    plural(pieces.totes, "tote", "totes"),
+    pieces.dollies > 0 ? plural(pieces.dollies, "dolly", "dollies") : "",
+    pieces.donationTotes > 0
+      ? plural(pieces.donationTotes, "donation bin", "donation bins")
+      : "",
+  ]
+    .filter(Boolean)
+    .join(", ");

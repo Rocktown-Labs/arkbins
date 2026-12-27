@@ -1,0 +1,116 @@
+// Writes every email (and each variant) to static HTML and TXT files for review.
+// Usage: bun scripts/preview.tsx <outDir> [origin] [assetBase]
+import { mkdirSync, writeFileSync } from "node:fs";
+import path from "node:path";
+
+import {
+  renderDeliveryReminderEmail,
+  renderMagicLinkEmail,
+  renderOrderConfirmationEmail,
+  renderPickupNoticeEmail,
+  renderRefundReceiptEmail,
+} from "../src/index";
+import type { RenderedEmail } from "../src/index";
+
+const [outDir = "email-previews", origin, assetBase] = process.argv.slice(2);
+const ctx = { origin, assetBase };
+const email = "jordan@example.com";
+const orderId = "49c72270-5b1e-4d0a-9f3c-0f6c1d2e3a4b";
+const address = "100 Demo Lane, Searcy, AR 72143";
+
+const order = {
+  email,
+  customerName: "Jordan Avery",
+  orderId,
+  kitName: "Apartment Move",
+  startDate: "2027-06-21",
+  endDate: "2027-07-05",
+  deliveryWindow: "10-12",
+  deliveryAddress: address,
+  pieces: { totes: 20, dollies: 2, donationTotes: 2 },
+  totalCents: 37_910,
+};
+
+const previews: [string, Promise<RenderedEmail>][] = [
+  [
+    "1-magic-link",
+    renderMagicLinkEmail(
+      {
+        email,
+        url: `${origin ?? "https://arkbins.com"}/api/auth/magic-link/verify?token=preview`,
+      },
+      ctx
+    ),
+  ],
+  ["2-order-confirmed", renderOrderConfirmationEmail(order, ctx)],
+  [
+    "3-order-extended",
+    renderOrderConfirmationEmail(
+      { ...order, variant: "extended", endDate: "2027-07-12" },
+      ctx
+    ),
+  ],
+  [
+    "4-delivery-reminder",
+    renderDeliveryReminderEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        startDate: "2027-06-21",
+        deliveryWindow: "10-12",
+        deliveryAddress: address,
+      },
+      ctx
+    ),
+  ],
+  [
+    "5-pickup-day",
+    renderPickupNoticeEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        pickupDate: "2027-07-05",
+        pickupAddress: address,
+        overdue: false,
+        daysOverdue: 0,
+      },
+      ctx
+    ),
+  ],
+  [
+    "6-pickup-overdue",
+    renderPickupNoticeEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        pickupDate: "2027-07-05",
+        pickupAddress: address,
+        overdue: true,
+        daysOverdue: 2,
+      },
+      ctx
+    ),
+  ],
+  [
+    "7-refund-receipt",
+    renderRefundReceiptEmail({ email, orderId, amountCents: 37_910 }, ctx),
+  ],
+];
+
+mkdirSync(outDir, { recursive: true });
+const index: string[] = [];
+for (const [name, pending] of previews) {
+  // oxlint-disable-next-line no-await-in-loop
+  const mail = await pending;
+  writeFileSync(path.join(outDir, `${name}.html`), mail.html);
+  writeFileSync(
+    path.join(outDir, `${name}.txt`),
+    `Subject: ${mail.subject}\n\n${mail.text}\n`
+  );
+  index.push(`${name}\t${mail.subject}`);
+}
+writeFileSync(path.join(outDir, "index.tsv"), `${index.join("\n")}\n`);
+console.info(index.join("\n"));

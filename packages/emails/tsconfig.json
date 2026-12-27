@@ -1,0 +1,11 @@
+{
+  "extends": "@arkbins/config/tsconfig.base.json",
+  "compilerOptions": {
+    "jsx": "react-jsx",
+    "jsxImportSource": "react",
+    "lib": ["ESNext", "DOM"],
+    "types": ["node"]
+  },
+  "include": ["src/**/*.ts", "src/**/*.tsx", "scripts/**/*.tsx"],
+  "exclude": ["node_modules"]
+}
