@@ -70,6 +70,8 @@ const DAY_MS = 24 * HOUR_MS;
 const RETRY_MS = 15 * 60_000;
 // Days after pickup before we ask for a review.
 export const REVIEW_DELAY_DAYS = 3;
+// How long a pickup notice keeps retrying, so a hard bounce stops.
+export const PICKUP_NOTICE_GRACE_DAYS = 14;
 const TIME_ZONE = "America/Chicago";
 
 const zoneParts = new Intl.DateTimeFormat("en-US", {
@@ -146,8 +148,12 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       {
         action: "email.pickup_notice",
         dueAt: arkansasAt(order.endDate, 7),
-        // Bounded so a hard-bounced address stops retrying.
-        expiresAt: arkansasAt(addDays(order.endDate, 14), 7),
+        // Bounded so a hard-bounced address stops retrying. A late drop-off
+        // still gets the full grace from delivery.
+        expiresAt: Math.max(
+          arkansasAt(addDays(order.endDate, PICKUP_NOTICE_GRACE_DAYS), 7),
+          deliveredAt + PICKUP_NOTICE_GRACE_DAYS * DAY_MS
+        ),
       },
     ];
   }
@@ -415,10 +421,10 @@ export const syncActiveTimelines = async (
   const rows = await env.DB.prepare(
     `SELECT id FROM rental_orders WHERE simulated=0 AND (
  (status='booked' AND start_date>=?2) OR
- (status='delivered' AND end_date>=?3) OR
+ (status='delivered' AND (end_date>=?3 OR updated_at>=?1)) OR
  (status='picked_up' AND updated_at>=?1))`
   )
-    .bind(since, day, addDays(day, -15))
+    .bind(since, day, addDays(day, -(PICKUP_NOTICE_GRACE_DAYS + 1)))
     .all<{ id: string }>();
   const ids = (rows.results ?? []).map((row) => row.id);
   for (let i = 0; i < ids.length; i += SWEEP_BATCH) {

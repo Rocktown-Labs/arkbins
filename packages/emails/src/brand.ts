@@ -103,9 +103,9 @@ export const windowText = (code: string) => WINDOW_TEXT[code] ?? code;
 export const shortRef = (id: string) => `#${id.slice(0, 8)}`;
 
 export const reviewHref = (orderId: string, rating?: number) => {
-  if (REVIEW_URL) {
+  if (URL.canParse(REVIEW_URL)) {
     const url = new URL(REVIEW_URL);
-    url.searchParams.set("order", shortRef(orderId).replace("#", ""));
+    url.searchParams.set("order", orderId.slice(0, 8));
     if (rating) {
       url.searchParams.set("rating", String(rating));
     }
