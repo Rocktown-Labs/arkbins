@@ -1550,9 +1550,23 @@ describe("sandbox checkout on a live site", () => {
         .bind(pending?.orderId)
         .first("simulated")
     ).toBe(1);
-    expect(await checkoutStatus(db, "cs_test_sandbox")).toMatchObject({
+    const paidStatus = await checkoutStatus(db, "cs_test_sandbox");
+    expect(paidStatus).toMatchObject({
       status: "paid",
       simulated: true,
+      // A test checkout emails nobody, so the page offers a fresh link.
+      signInEmailSent: false,
+    });
+    if (paidStatus.status !== "paid") {
+      throw new Error("Expected a paid status");
+    }
+    expect(paidStatus.summary).toMatchObject({
+      kitName: expect.any(String),
+      rentalLength: expect.stringMatching(/week|days/u),
+      totes: expect.any(Number),
+      deliveryAddress: expect.any(String),
+      pickupAddress: expect.any(String),
+      totalCents: expect.any(Number),
     });
   });
 

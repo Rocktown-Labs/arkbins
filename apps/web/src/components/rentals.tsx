@@ -37,6 +37,7 @@ import { AdminOverview } from "./admin-overview";
 import { AdminShell } from "./admin-shell";
 import type { AdminTab } from "./admin-shell";
 import { BookingWizard } from "./booking-wizard";
+import { CheckoutSuccess } from "./checkout-success";
 import { CustomerOverview, MoveLists, splitMoves } from "./customer-overview";
 import { SavedAddressPanel, useProgress } from "./customer-saved";
 import { CustomerShell } from "./customer-shell";
@@ -314,107 +315,6 @@ const windowLabel = (value: string) =>
     "16-18": "4–6 PM",
   })[value] ?? value;
 
-export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
-  const [state, setState] = useState<
-    "loading" | "paid" | "pending" | "cancelled" | "expired" | "not_found"
-  >(sessionId ? "loading" : "not_found");
-  const [simulated, setSimulated] = useState(false);
-  useEffect(() => {
-    if (!sessionId) {
-      return;
-    }
-    const load = async () => {
-      try {
-        const response = await fetch(
-          `${baseURL}/api/checkout/status?session_id=${encodeURIComponent(sessionId)}`
-        );
-        const body = (await response.json()) as {
-          status?: string;
-          simulated?: boolean;
-        };
-        if (body.status === "paid") {
-          setSimulated(body.simulated === true);
-          setState("paid");
-          return;
-        }
-        if (body.status === "pending") {
-          setState("pending");
-          return;
-        }
-        if (body.status === "cancelled" || body.status === "expired") {
-          setState(body.status);
-          return;
-        }
-        setState("not_found");
-      } catch {
-        setState("not_found");
-      }
-    };
-    void load();
-  }, [sessionId]);
-  if (state === "loading") {
-    return <p>Checking your payment…</p>;
-  }
-  if (state === "paid" && simulated) {
-    return (
-      <>
-        <h1>Test booking confirmed</h1>
-        <p className="test-card-notice" role="note">
-          This was a test checkout. No real payment was taken, no email was
-          sent, and nothing will be delivered.
-        </p>
-        <p>
-          Sign in with the same email address to see this test order in your
-          dashboard.
-        </p>
-        <p>
-          <a href="/sign-in">Sign in</a> · <a href="/book">Book another test</a>
-        </p>
-      </>
-    );
-  }
-  if (state === "paid") {
-    return (
-      <>
-        <h1>Payment received</h1>
-        <p>
-          Your rental is confirmed. Check your email for a sign-in link to open
-          your dashboard.
-        </p>
-        <p>
-          <a href="/dashboard">Go to dashboard</a> ·{" "}
-          <a href="/book">Book another rental</a>
-        </p>
-      </>
-    );
-  }
-  if (state === "pending") {
-    return (
-      <>
-        <h1>Payment is still processing</h1>
-        <p>
-          Stripe has not confirmed this checkout yet. Refresh this page in a
-          moment, or return to booking if you cancelled payment.
-        </p>
-        <p>
-          <a href="/book">Back to booking</a>
-        </p>
-      </>
-    );
-  }
-  return (
-    <>
-      <h1>Checkout not found</h1>
-      <p>
-        We could not match this return link to a paid ArkBins rental. Start a
-        new booking if you still need bins.
-      </p>
-      <p>
-        <a href="/book">Back to booking</a>
-      </p>
-    </>
-  );
-};
 export const CheckoutCancel = ({ orderId }: { orderId?: string }) => {
   useEffect(() => {
     if (!orderId) {

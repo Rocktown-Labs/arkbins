@@ -12531,3 +12531,210 @@ fieldset.book-acc-body {
     font-size: 14px;
   }
 }
+
+/* Checkout confirmation (/book/success) */
+.rentals .confirm {
+  display: grid;
+  gap: 1.5rem;
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 2.5rem 0 3.5rem;
+  color: var(--ink);
+}
+.rentals .confirm h1 {
+  font-family: var(--font-display);
+  letter-spacing: var(--display-tracking);
+  font-size: clamp(2rem, 4.5vw, 2.75rem);
+  line-height: 1.1;
+  margin: 0;
+}
+.rentals .confirm h2 {
+  font-size: 1.15rem;
+  line-height: 1.3;
+  margin: 0;
+}
+.rentals .confirm-intro {
+  display: grid;
+  gap: 0.75rem;
+}
+.rentals .confirm-intro .test-card-notice {
+  margin: 0;
+}
+.rentals .confirm-lead {
+  font-size: 1.075rem;
+  color: var(--ink-soft);
+  margin: 0;
+  max-width: 60ch;
+}
+.rentals .confirm-wait {
+  padding: 3rem 0;
+  color: var(--ink-soft);
+}
+.rentals .confirm-grid {
+  display: grid;
+  gap: 1rem;
+  align-items: start;
+}
+@media (min-width: 860px) {
+  .rentals .confirm-grid {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    gap: 1.25rem;
+  }
+}
+.rentals .confirm-panel,
+.rentals .confirm-card,
+.rentals .confirm-next {
+  display: grid;
+  gap: 0.9rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: 1.25rem;
+}
+@media (min-width: 600px) {
+  .rentals .confirm-panel,
+  .rentals .confirm-card,
+  .rentals .confirm-next {
+    padding: 1.5rem;
+  }
+}
+.rentals .confirm-panel {
+  border-color: var(--ink);
+  border-width: 2px;
+}
+.rentals .confirm-panel p,
+.rentals .confirm-card p,
+.rentals .confirm-next p {
+  margin: 0;
+}
+.rentals .confirm-steps {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.4rem;
+}
+.rentals .confirm-actions {
+  display: grid;
+  gap: 0.6rem;
+}
+.rentals .confirm-link-send {
+  display: grid;
+  gap: 0.5rem;
+}
+.rentals .confirm-small {
+  font-size: 0.9rem;
+  color: var(--ink-muted);
+}
+.rentals .confirm-error {
+  color: #8a2b0a;
+}
+.rentals .confirm a.confirm-btn,
+.rentals .confirm button.confirm-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 48px;
+  padding: 0 1.25rem;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--brand-primary);
+  background: var(--brand-primary);
+  color: var(--brand-primary-ink);
+  font: inherit;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+  width: 100%;
+}
+@media (min-width: 600px) {
+  .rentals .confirm a.confirm-btn,
+  .rentals .confirm button.confirm-btn {
+    width: auto;
+    justify-self: start;
+  }
+}
+.rentals .confirm button.confirm-btn-secondary {
+  background: var(--surface);
+  color: var(--ink);
+  border-color: var(--ink);
+}
+.rentals .confirm button.confirm-btn:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+.rentals .confirm-card-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.rentals .confirm-ref {
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  color: var(--ink-muted);
+}
+.rentals .confirm-pieces {
+  color: var(--ink-soft);
+}
+.rentals .confirm-facts,
+.rentals .confirm-money {
+  display: grid;
+  margin: 0;
+}
+.rentals .confirm-facts > div,
+.rentals .confirm-money > div {
+  display: grid;
+  grid-template-columns: 7.5rem minmax(0, 1fr);
+  gap: 0.75rem;
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--border-subtle);
+}
+.rentals .confirm-facts dt,
+.rentals .confirm-money dt {
+  color: var(--ink-muted);
+}
+.rentals .confirm-facts dd,
+.rentals .confirm-money dd {
+  margin: 0;
+}
+.rentals .confirm-facts dd span {
+  display: block;
+  color: var(--ink-soft);
+}
+.rentals .confirm-money > div {
+  grid-template-columns: 1fr auto;
+  padding: 0.35rem 0;
+  border-top: 0;
+}
+.rentals .confirm-money {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 0.5rem;
+}
+.rentals .confirm-money dd {
+  font-variant-numeric: tabular-nums;
+}
+.rentals .confirm-money .confirm-total {
+  font-weight: 700;
+  border-top: 1px solid var(--border-subtle);
+  margin-top: 0.25rem;
+  padding-top: 0.6rem;
+}
+.rentals .confirm-money .confirm-total dt {
+  color: var(--ink);
+}
+.rentals .confirm-next ol {
+  margin: 0;
+  padding-left: 1.3rem;
+  display: grid;
+  gap: 0.6rem;
+}
+.rentals .confirm-help {
+  margin: 0;
+}
+.rentals .confirm-help a,
+.rentals .confirm-small a,
+.rentals .confirm-lead a {
+  padding: 0;
+}
+.rentals .confirm output {
+  display: block;
+}

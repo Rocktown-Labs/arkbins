@@ -897,6 +897,38 @@ export const cancelPendingCheckout = async (
   };
 };
 
+const DAY_MS = 86_400_000;
+
+// What the confirmation page shows. Only the Stripe session ID unlocks it,
+// the same as Stripe's own receipt page.
+const paidSummary = (pending: PendingOrder) => {
+  const days = Math.round(
+    (Date.parse(pending.endDate) - Date.parse(pending.startDate)) / DAY_MS
+  );
+  return {
+    kitName: kits[pending.kit].name,
+    rentalLength: rentalLengthLabel(days),
+    totes: pending.totes,
+    dollies: pending.dollies,
+    donationTotes: pending.donationTotes,
+    startDate: pending.startDate,
+    endDate: pending.endDate,
+    deliveryWindow: pending.deliveryWindow,
+    deliveryAddress: pending.deliveryAddress,
+    pickupAddress: pending.pickupAddress ?? pending.deliveryAddress,
+    helpers: pending.helpers
+      ? {
+          crew: pending.helpers.crew,
+          hours: pending.helpers.hours,
+          date: pending.helpers.date,
+        }
+      : null,
+    subtotalCents: pending.subtotalCents,
+    taxCents: pending.taxCents ?? 0,
+    totalCents: pending.totalCents ?? pending.amountCents,
+  };
+};
+
 export const checkoutStatus = async (db: D1Database, sessionId: string) => {
   await expireStalePendingOrders(db);
   const pendingRow = await db
@@ -915,6 +947,9 @@ export const checkoutStatus = async (db: D1Database, sessionId: string) => {
       orderId: pending.rentalOrderId,
       email: pending.email,
       simulated: Boolean(pending.simulated),
+      // The webhook emails a sign-in link once the account exists.
+      signInEmailSent: Boolean(pending.magicLinkSentAt),
+      summary: paidSummary(pending),
     };
   }
   if (pending.status === "pending") {

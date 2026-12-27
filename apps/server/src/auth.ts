@@ -126,6 +126,8 @@ export const createAuth = (env: AuthBindings) => {
       // cookie back to the app on redirects to arkbins:// (Google and magic-link sign-in).
       expo(),
       magicLink({
+        // The checkout email is often opened a few minutes after paying.
+        expiresIn: 15 * 60,
         sendMagicLink: async ({ email, url }) => {
           const result = await sendMagicLinkEmail(env, { email, url });
           if (!result.delivered && result.provider === "resend") {
