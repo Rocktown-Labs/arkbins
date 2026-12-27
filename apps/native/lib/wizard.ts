@@ -127,7 +127,7 @@ export const addressSummary = (
     : `${where} → ${cityState(v.pickupCity)}`;
 };
 
-/** Distance and fee, shown once below both address fields. */
+/** Distance and fee, shown once below both address fields when a fee applies. */
 export const routeStatus = ({
   pending,
   route,
@@ -136,10 +136,10 @@ export const routeStatus = ({
   route: RouteCheck | undefined;
 }): string | undefined => {
   if (route) {
-    const fee = route.travel
-      ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`
-      : "Delivery & pickup included";
-    return `${route.miles.toFixed(1)} mi from Searcy for the farthest stop · ${fee}`;
+    // Inside the free range there is nothing to tell the customer.
+    return route.travel
+      ? `${route.miles.toFixed(1)} mi from Searcy for the farthest stop · +${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`
+      : undefined;
   }
   return pending ? "Checking driving distance…" : undefined;
 };

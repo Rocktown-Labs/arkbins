@@ -23,8 +23,7 @@ import {
   Toggle,
 } from "@/components/ui";
 import { AgreementSection } from "@/components/vibrant/agreement-sheet";
-import { PackageCard, ReceiptCard } from "@/components/vibrant/cards";
-import type { ReceiptLine } from "@/components/vibrant/cards";
+import { BookingCard, PackageCard } from "@/components/vibrant/cards";
 import { HelperCard } from "@/components/vibrant/helpers";
 import {
   CreamSheet,
@@ -82,7 +81,7 @@ import {
   getAvailableDeliveryWindows,
   getMaxDeliveryDate,
   getMinDeliveryDate,
-  helperLine,
+  helperCountLabel,
   reconcileDeliveryTiming,
   shortWindowLabel,
   validateFullBooking,
@@ -94,6 +93,7 @@ import {
   contactSummary,
   deliverySummary,
   lastShownDate,
+  placeLine,
   rentalSpanLine,
   routeStatus,
   sectionError,
@@ -162,6 +162,10 @@ const ExtraTile = ({ children }: { children: React.ReactNode }) => (
     {children}
   </View>
 );
+
+/** "1200 Main St, Apt 4B" for the Sign & pay stops. */
+const streetLine = (street: string, unit: string) =>
+  unit ? `${street}, ${unit}` : street;
 
 // oxlint-disable-next-line complexity -- keep the four booking steps in one form, as the web wizard does.
 const BookScreen = () => {
@@ -415,6 +419,10 @@ const BookScreen = () => {
     zip: values.pickupZip,
     verified: values.pickupAddressVerified,
   };
+  const statusLine = routeStatus({
+    pending: !ready,
+    route: ready ? route : undefined,
+  });
   const stepIndex = SHOWN_STEPS.findIndex((s) => s.id === step);
   const topErrors = Object.values(errors).filter(Boolean);
   // The agreement card shows its own policy and signature errors on Sign & pay.
@@ -423,56 +431,37 @@ const BookScreen = () => {
   const hero = HERO[step];
   const payBlocked = Boolean(info?.turnstileSiteKey && !token);
   const coverageClause = "with delivery and pickup as shown in your booking.";
-  const receiptLines: ReceiptLine[] = quote.pricing.lineItems.map((item) => {
-    if (item.id === "package") {
-      return {
-        key: item.id,
-        label: pkg.name,
-        detail: `${pkg.bins} bins · ${pkg.dollies} ${pkg.dollies === 1 ? "dolly" : "dollies"} · ${formatRentalLength(values.rentalDays)}`,
-        value: formatCurrency(item.amount),
-      };
-    }
-    const donation = item.id.startsWith("donation");
-    return {
-      key: item.id,
-      label: item.id === "donation-bin-free" ? "Red donation bin" : item.label,
-      detail: item.id === "out-of-town" ? item.detail : undefined,
-      value: item.amount === 0 ? "Included" : formatCurrency(item.amount),
-      dot: donation ? C.donationRed : undefined,
-      muted: item.amount === 0,
-    };
-  });
-  if (values.helperOn) {
-    receiptLines.push({
-      key: "helpers",
-      label: "Packing & Loading Help",
-      detail: `${helperLine(values.helperCrew, values.helperHours)} · ${helperWhen(values)}`,
-      value: formatCurrency(quote.labor),
-      dot: C.coral,
-    });
-  }
+  // Sign & pay recap: package, add-ons and fee as short lines, then both stops.
+  const bookingNotes = quote.pricing.lineItems
+    .filter((item) => item.id !== "package")
+    .map(
+      (item) =>
+        `${item.label} · ${item.amount === 0 ? "Included" : formatCurrency(item.amount)}`
+    );
   if (quote.pricing.promoDiscountAmount > 0) {
-    receiptLines.push({
-      key: "promo",
-      label: quote.pricing.promoLabel ?? "Promo",
-      value: `−${formatCurrency(quote.pricing.promoDiscountAmount)}`,
-      muted: true,
-    });
+    bookingNotes.push(
+      `${quote.pricing.promoLabel ?? "Promo"} · −${formatCurrency(quote.pricing.promoDiscountAmount)}`
+    );
   }
-  const receiptMeta: ReceiptLine[] = [
-    {
-      key: "delivery",
-      label: "Drop-off",
-      value: `${formatReadableDate(values.deliveryDate)} · ${shortWindowLabel(values.deliveryWindow)}`,
-      detail: deliveryLine(values),
-    },
-    {
-      key: "pickup",
-      label: "Pickup",
-      value: `${formatReadableDate(quote.pickupDate)} · ${shortWindowLabel(values.pickupWindow)}`,
-      detail: pickupLine(values) ?? "Same as drop-off",
-    },
-  ];
+  const dropoffStop = {
+    label: "Drop-off",
+    when: `${formatReadableDate(values.deliveryDate)} · ${shortWindowLabel(values.deliveryWindow)}`,
+    lines: [
+      streetLine(values.deliveryStreet, values.deliveryUnit),
+      placeLine(values.deliveryCity, values.deliveryZip),
+    ].filter(Boolean),
+  };
+  const pickupStop = {
+    label: "Pickup",
+    when: `${formatReadableDate(quote.pickupDate)} · ${shortWindowLabel(values.pickupWindow)}`,
+    lines:
+      pickupLine(values) === undefined
+        ? ["Same as drop-off"]
+        : [
+            streetLine(values.pickupStreet, values.pickupUnit),
+            placeLine(values.pickupCity, values.pickupZip),
+          ].filter(Boolean),
+  };
 
   const sheetTop =
     step === 5 ? null : (
@@ -801,13 +790,8 @@ const BookScreen = () => {
                       })
                     }
                   />
-                  {request && !routeError ? (
-                    <Hint>
-                      {routeStatus({
-                        pending: !ready,
-                        route: ready ? route : undefined,
-                      })}
-                    </Hint>
+                  {request && !routeError && statusLine ? (
+                    <Hint>{statusLine}</Hint>
                   ) : null}
                   <ErrorText>{routeError}</ErrorText>
                   {routeError && request ? (
@@ -928,12 +912,35 @@ const BookScreen = () => {
 
             {step === 5 && (
               <>
-                <ReceiptCard
-                  lines={receiptLines}
-                  meta={receiptMeta}
-                  totalLabel="Subtotal"
+                <BookingCard
+                  title={pkg.name}
                   total={quote.due}
-                  footnote="Tax added at checkout"
+                  detail={`${quote.bins} bins · ${quote.dollies} ${quote.dollies === 1 ? "dolly" : "dollies"} · ${formatRentalLength(values.rentalDays)}`}
+                  notes={bookingNotes}
+                  helper={
+                    values.helperOn
+                      ? {
+                          when: helperWhen(values),
+                          crew: `${helperCountLabel(values.helperCrew)} × ${values.helperHours} hrs`,
+                        }
+                      : undefined
+                  }
+                  dropoff={dropoffStop}
+                  pickup={pickupStop}
+                  onEditOrder={() => {
+                    setBinsOpen(true);
+                    goTo(1);
+                  }}
+                  onEditHelper={() => goTo(4)}
+                  onEditDates={() => {
+                    setDeliveryOpen(true);
+                    goTo(1);
+                  }}
+                  onEditAddresses={() => {
+                    setContactOpen(true);
+                    setAddressOpen(true);
+                    goTo(3);
+                  }}
                 />
                 {receiptErrors.length > 0 ? (
                   <ErrorText>{receiptErrors[0]}</ErrorText>

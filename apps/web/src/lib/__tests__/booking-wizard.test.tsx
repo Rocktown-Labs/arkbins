@@ -192,11 +192,11 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(unit.value).toBe("");
     await advance(270);
 
-    expect(
-      screen.getByText(
-        "54.0 mi from Searcy for the farthest stop · Delivery & pickup included"
-      )
-    ).toBeTruthy();
+    // Inside the free range the distance line stays hidden.
+    expect(screen.queryByText(/mi from Searcy/u)).toBeNull();
+    expect(document.querySelector("#routeStatus")?.hasAttribute("hidden")).toBe(
+      true
+    );
     fireEvent.change(unit, { target: { value: "4A" } });
     await advance(320);
     expect(
@@ -380,6 +380,9 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
       screen.getByText("Helper day must be on or after your drop-off date.")
     ).toBeTruthy();
     expect(screen.getByText("3. Optional add-ons")).toBeTruthy();
+    // Mobile dock: Back on the left, one-word next step on the right.
+    expect(screen.getByRole("button", { name: "Sign →" })).toBeTruthy();
+    expect(screen.getAllByRole("button", { name: "← Back" })).toHaveLength(2);
 
     fireEvent.change(day, { target: { value: dayAfter } });
     fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
@@ -395,6 +398,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
       screen.getAllByRole("button", { name: "Continue to Sign & Pay →" })[0]
     );
     expect(screen.getByText("4. Review & sign agreement")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Pay" })).toBeTruthy();
     expect(
       screen.getByText(
         `Labor only · ${formatReadableDate(dayAfter)} · ${shortWindowLabel(DELIVERY_WINDOWS[2])}`

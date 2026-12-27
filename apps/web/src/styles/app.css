@@ -8969,7 +8969,8 @@ body {
 }
 
 /* Collapsible Mobile Order Summary Dock in /book */
-.mobile-book-summary-dock {
+.mobile-book-summary-dock,
+.mobile-dock-back {
   display: none;
 }
 
@@ -9016,22 +9017,34 @@ body {
     margin-bottom: 10px;
   }
 
+  /* Back on the left, tappable price in the middle, next step on the right.
+     The in-form .wizard-nav-row is hidden at this width (see below). */
   .mobile-book-summary-bar {
-    display: flex;
+    display: grid;
+    grid-template-columns: 1fr auto 1fr;
     align-items: center;
-    justify-content: space-between;
-    gap: 12px;
-    padding: 10px 16px;
+    gap: 8px;
+    padding: 10px 12px;
+  }
+
+  .mobile-dock-back {
+    display: inline-flex;
+    justify-self: start;
+  }
+
+  .mobile-book-summary-bar > .btn-primary {
+    justify-self: end;
   }
 
   .mobile-summary-toggle {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
+    align-items: center;
+    justify-self: center;
     border: 0;
     background: transparent;
     padding: 4px 2px;
-    text-align: left;
+    text-align: center;
     cursor: pointer;
     touch-action: manipulation;
     user-select: none;
@@ -9051,8 +9064,8 @@ body {
   }
 
   .mobile-book-summary-bar .btn {
-    min-height: 46px;
-    padding: 0 18px;
+    min-height: 44px;
+    padding: 0 14px;
     white-space: nowrap;
   }
 }
@@ -9416,7 +9429,8 @@ body {
   .mobile-book-summary-dock {
     background: #fffdf8;
   }
-  .book-layout .wizard-nav-row .btn-primary {
+  /* The mobile dock carries Back and the next step. */
+  .book-layout .wizard-nav-row {
     display: none;
   }
 
@@ -12063,6 +12077,25 @@ fieldset.book-acc-body {
   line-height: 1.5;
   margin-top: 14px;
 }
+.xh-done {
+  margin-top: 12px;
+}
+/* iOS Safari draws native date inputs wider than their box and centers the
+   value. Pin them to the field width and align them like the other inputs. */
+.field-group input[type="date"] {
+  -webkit-appearance: none;
+  appearance: none;
+  display: block;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  text-align: left;
+}
+.field-group input[type="date"]::-webkit-date-and-time-value {
+  text-align: left;
+  margin: 0;
+}
 .extras-list .extra-help {
   order: -1;
 }
@@ -12486,7 +12519,15 @@ fieldset.book-acc-body {
   }
   .mobile-book-summary-bar .btn {
     white-space: nowrap;
-    padding: 10px 14px;
     font-size: 13.5px;
+  }
+}
+@media (max-width: 380px) {
+  .mobile-book-summary-bar .btn {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  .mobile-summary-toggle strong {
+    font-size: 14px;
   }
 }

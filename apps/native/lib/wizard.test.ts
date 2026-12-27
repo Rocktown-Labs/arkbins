@@ -84,6 +84,15 @@ describe("Details address status", () => {
     );
   });
 
+  test("stays quiet inside the free range", () => {
+    expect(
+      routeStatus({
+        pending: false,
+        route: { ...route, travel: false, miles: 64.8 },
+      })
+    ).toBeUndefined();
+  });
+
   test("place line", () => {
     expect(placeLine("Little Rock", "72201")).toBe("Little Rock, AR 72201");
   });

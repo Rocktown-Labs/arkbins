@@ -65,11 +65,38 @@ import { TurnstileWidget } from "./turnstile-widget";
 
 // Validation keeps five internal steps (1 package, 2 dates, 3 details, 4 extras,
 // 5 sign & pay). The customer sees four: package and dates share one planner step.
-const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
-  { id: 1, shortLabel: "Bins & dates", title: "Choose bins & dates" },
-  { id: 3, shortLabel: "Details", title: "Where should we deliver?" },
-  { id: 4, shortLabel: "Extras", title: "Optional add-ons" },
-  { id: 5, shortLabel: "Sign & Pay", title: "Review & sign agreement" },
+// dockLabel is the one-word label the mobile bar's right button uses to reach
+// that step ("Pay" on the last step submits instead).
+const STEP_META: {
+  id: BookingStep;
+  shortLabel: string;
+  dockLabel: string;
+  title: string;
+}[] = [
+  {
+    id: 1,
+    shortLabel: "Bins & dates",
+    dockLabel: "Bins",
+    title: "Choose bins & dates",
+  },
+  {
+    id: 3,
+    shortLabel: "Details",
+    dockLabel: "Details",
+    title: "Where should we deliver?",
+  },
+  {
+    id: 4,
+    shortLabel: "Extras",
+    dockLabel: "Extras",
+    title: "Optional add-ons",
+  },
+  {
+    id: 5,
+    shortLabel: "Sign & Pay",
+    dockLabel: "Sign",
+    title: "Review & sign agreement",
+  },
 ];
 
 const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
@@ -133,10 +160,11 @@ const routeStatusText = (input: {
   if (!input.ready || !input.route) {
     return input.routeError || "Checking driving distance…";
   }
-  const fee = input.route.travel
-    ? `+${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`
-    : "Delivery & pickup included";
-  return `${input.route.miles.toFixed(1)} mi from Searcy for the farthest stop · ${fee}`;
+  // Inside the free range there is nothing to tell the customer.
+  if (!input.route.travel) {
+    return "";
+  }
+  return `${input.route.miles.toFixed(1)} mi from Searcy for the farthest stop · +${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`;
 };
 
 // oxlint-disable-next-line complexity -- keep all five existing wizard panels in the same form.
@@ -820,8 +848,9 @@ export const BookingWizard = ({
   const shownStep = showPlanner ? 1 : step;
   const shownIndex = STEP_META.findIndex((m) => m.id === shownStep);
   const currentStepMeta = STEP_META[shownIndex];
-  const nextLabel =
-    STEP_META[Math.min(shownIndex + 1, STEP_META.length - 1)].shortLabel;
+  const nextMeta = STEP_META[Math.min(shownIndex + 1, STEP_META.length - 1)];
+  const nextLabel = nextMeta.shortLabel;
+  const dockNextLabel = nextMeta.dockLabel;
   const showBack = !showPlanner;
   const errorCount = Object.values(errors).filter(Boolean).length;
   return (
@@ -1087,7 +1116,12 @@ export const BookingWizard = ({
                   </span>
                 </label>
 
-                <p id="routeStatus" className="route-status" aria-live="polite">
+                <p
+                  id="routeStatus"
+                  className="route-status"
+                  aria-live="polite"
+                  hidden={!routeStatus}
+                >
                   {routeStatus}
                 </p>
                 {routeError && request && (
@@ -1322,7 +1356,7 @@ export const BookingWizard = ({
                         </p>
                         <button
                           type="button"
-                          className="btn btn-outline"
+                          className="btn btn-outline-clean xh-done"
                           onClick={() => setHelperOpen(false)}
                         >
                           Done
@@ -1696,6 +1730,22 @@ export const BookingWizard = ({
             </div>
           )}
           <div className="mobile-book-summary-bar">
+            {showBack ? (
+              <button
+                type="button"
+                className="btn btn-outline-clean mobile-dock-back"
+                onClick={handlePrevStep}
+              >
+                ← Back
+              </button>
+            ) : (
+              <Link
+                to={session ? "/dashboard" : "/"}
+                className="btn btn-outline-clean mobile-dock-back"
+              >
+                {session ? "← Dashboard" : "← Home"}
+              </Link>
+            )}
             <button
               type="button"
               className="mobile-summary-toggle"
@@ -1716,7 +1766,7 @@ export const BookingWizard = ({
                 className="btn btn-primary"
                 onClick={handleNextStep}
               >
-                {nextLabel} →
+                {dockNextLabel} →
               </button>
             ) : (
               <button
@@ -1725,7 +1775,7 @@ export const BookingWizard = ({
                 disabled={!canCheckout}
                 className="btn btn-primary"
               >
-                Continue to checkout →
+                Pay
               </button>
             )}
           </div>
