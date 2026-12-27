@@ -30,6 +30,8 @@ const paidBody = {
 
 type Reply = Response | Error;
 
+const pendingReply = () => Response.json({ status: "pending", orderId: "p1" });
+
 // Answers checkout status requests in order; other API calls get a 401.
 const stubApi = (replies: Reply[]) => {
   const statusCalls: string[] = [];
@@ -121,6 +123,17 @@ describe("checkout confirmation page", () => {
     expect(calls).toHaveLength(3);
     expect(
       screen.getByRole("heading", { name: "You’re booked." })
+    ).toBeTruthy();
+  });
+
+  it("asks for a refresh when Stripe takes longer than the polling budget", async () => {
+    const calls = stubApi(Array.from({ length: 20 }, pendingReply));
+    render(<CheckoutSuccess sessionId="cs_test_5" />);
+    await flush();
+    await flush(32_000);
+    expect(calls).toHaveLength(15);
+    expect(
+      screen.getByRole("heading", { name: "Still confirming your payment" })
     ).toBeTruthy();
   });
 

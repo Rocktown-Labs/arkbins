@@ -2,7 +2,7 @@ import { createApiClient } from "@arkbins/api-client";
 import type { InferResponseType } from "@arkbins/api-client";
 import { useCallback, useEffect, useState } from "react";
 
-import { authClient, baseURL } from "../lib/auth-client";
+import { authClient, baseURL, sendMagicLink } from "../lib/auth-client";
 import {
   formatCents,
   formatOrderDate,
@@ -26,7 +26,8 @@ type State =
   | { kind: "pending" }
   | { kind: "paid"; paid: Paid }
   | { kind: "not_found" }
-  | { kind: "error" };
+  | { kind: "error" }
+  | { kind: "slow" };
 
 // Stripe sends the customer back before its webhook always lands, so a
 // "pending" answer is checked again for about half a minute.
@@ -82,8 +83,8 @@ const useCheckoutStatus = (sessionId?: string) => {
         return;
       }
       if (body.status === "pending") {
-        setState({ kind: "pending" });
-        retry(attempt);
+        // After about half a minute, stop and ask for a refresh.
+        setState(retry(attempt) ? { kind: "pending" } : { kind: "slow" });
         return;
       }
       setState({ kind: "not_found" });
@@ -102,23 +103,45 @@ const useAccess = () => {
   const [signedInEmail, setSignedInEmail] = useState<string | null>();
   const [google, setGoogle] = useState(false);
   useEffect(() => {
-    client.api.me
-      .$get()
-      .then(async (r) => {
-        if (r.status === 200) {
-          const me = (await r.json()) as { email?: string };
-          setSignedInEmail(me.email?.toLowerCase() ?? null);
-        } else {
-          setSignedInEmail(null);
+    let cancelled = false;
+    const loadMe = async () => {
+      try {
+        const r = await client.api.me.$get();
+        const me =
+          r.status === 200 ? ((await r.json()) as { email?: string }) : null;
+        return me?.email?.toLowerCase() ?? null;
+      } catch {
+        return null;
+      }
+    };
+    const loadGoogle = async () => {
+      try {
+        const r = await client.index.$get();
+        const body = await r.json();
+        return body.google === true;
+      } catch {
+        return false;
+      }
+    };
+    loadMe()
+      .then((email) => {
+        if (!cancelled) {
+          setSignedInEmail(email);
         }
         return null;
       })
-      .catch(() => setSignedInEmail(null));
-    client.index
-      .$get()
-      .then((r) => r.json())
-      .then((r) => setGoogle(r.google === true))
-      .catch(() => setGoogle(false));
+      .catch(() => null);
+    loadGoogle()
+      .then((on) => {
+        if (!cancelled) {
+          setGoogle(on);
+        }
+        return null;
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
   }, []);
   return { signedInEmail, google };
 };
@@ -141,26 +164,12 @@ const SignInLinkButton = ({
   const send = async () => {
     setBusy(true);
     setResult("");
-    try {
-      const headers: Record<string, string> = {
-        "Content-Type": "application/json",
-      };
-      if (token) {
-        headers["cf-turnstile-response"] = token;
-      }
-      const response = await fetch(`${baseURL}/api/auth/sign-in/magic-link`, {
-        method: "POST",
-        credentials: "include",
-        headers,
-        body: JSON.stringify({
-          email,
-          callbackURL: `${location.origin}${DASHBOARD}`,
-        }),
-      });
-      setResult(response.ok ? "sent" : "failed");
-    } catch {
-      setResult("failed");
-    }
+    const sent = await sendMagicLink({
+      email,
+      callbackURL: `${location.origin}${DASHBOARD}`,
+      turnstileToken: token,
+    });
+    setResult(sent ? "sent" : "failed");
     setReset((value) => value + 1);
     setBusy(false);
   };
@@ -398,8 +407,20 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
       <div className="booked">
         <h1>Confirming your payment</h1>
         <p className="booked-lead">
-          Stripe is still confirming it. This page updates on its own. If it
-          doesn’t after a minute, refresh it. You won’t be charged twice.
+          Stripe is still confirming it. This page updates on its own in a few
+          seconds. You won’t be charged twice.
+        </p>
+      </div>
+    );
+  }
+  if (state.kind === "slow") {
+    return (
+      <div className="booked">
+        <h1>Still confirming your payment</h1>
+        <p className="booked-lead">
+          Stripe is taking longer than usual. Refresh this page in a minute. You
+          won’t be charged twice. If it still says this, email{" "}
+          <a href="mailto:hello@arkbins.com">hello@arkbins.com</a>.
         </p>
       </div>
     );

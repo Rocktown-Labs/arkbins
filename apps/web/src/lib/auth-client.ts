@@ -10,3 +10,34 @@ export const authClient = createAuthClient({
   baseURL,
   plugins: [magicLinkClient(), stripeClient({ subscription: true })],
 });
+
+// Emails a one-time sign-in link. The server checks the Turnstile token.
+export const sendMagicLink = async (options: {
+  email: string;
+  callbackURL: string;
+  turnstileToken: string;
+}) => {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (options.turnstileToken) {
+    headers["cf-turnstile-response"] = options.turnstileToken;
+  }
+  try {
+    const response = await fetch(`${baseURL}/api/auth/sign-in/magic-link`, {
+      method: "POST",
+      credentials: "include",
+      headers,
+      body: JSON.stringify({
+        email: options.email,
+        callbackURL: options.callbackURL,
+        ...(options.turnstileToken
+          ? { "cf-turnstile-response": options.turnstileToken }
+          : {}),
+      }),
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
+};

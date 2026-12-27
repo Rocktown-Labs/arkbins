@@ -5,7 +5,7 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import type { FormEvent } from "react";
 
 import type { Order, Issue } from "../../../server/src/orders";
-import { authClient, baseURL } from "../lib/auth-client";
+import { authClient, baseURL, sendMagicLink } from "../lib/auth-client";
 import { kitFromBookingSearch } from "../lib/booking-kit";
 import {
   formatReadableDate,
@@ -199,30 +199,15 @@ const Login = () => {
             new FormData(event.currentTarget).get("magic-email")
           ).trim();
           setBusy(true);
-          try {
-            const response = await fetch(
-              `${baseURL}/api/auth/sign-in/magic-link`,
-              {
-                method: "POST",
-                credentials: "include",
-                headers: checkoutHeaders(turnstileToken),
-                body: JSON.stringify({
-                  email,
-                  callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
-                  ...(turnstileToken
-                    ? { "cf-turnstile-response": turnstileToken }
-                    : {}),
-                }),
-              }
-            );
-            if (response.ok) {
-              setMagicSent(email);
-              setError("");
-            } else {
-              setError("Could not send a sign-in link. Try again.");
-              setTurnstileReset((value) => value + 1);
-            }
-          } catch {
+          const sent = await sendMagicLink({
+            email,
+            callbackURL: `${location.origin}${nextPathFrom(location.search)}`,
+            turnstileToken,
+          });
+          if (sent) {
+            setMagicSent(email);
+            setError("");
+          } else {
             setError("Could not send a sign-in link. Try again.");
             setTurnstileReset((value) => value + 1);
           }
