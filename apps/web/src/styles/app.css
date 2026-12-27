@@ -12889,3 +12889,102 @@ fieldset.book-acc-body {
     gap: 0.15rem;
   }
 }
+
+/* Extra weeks, damage charges and the review page */
+.order-billing {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.order-add-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.order-add-week small {
+  color: var(--ink-muted);
+}
+
+.order-charges {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-charges li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.order-charge-form {
+  display: grid;
+  gap: 10px;
+  max-width: 420px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.order-charge-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.review-shell {
+  max-width: 520px;
+  padding-block: 48px;
+}
+
+.review-form {
+  display: grid;
+  gap: 16px;
+}
+
+.review-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.review-stars {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.review-stars legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.review-star {
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--border);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.review-star.on {
+  border-color: #e0a800;
+  background: #fff4c2;
+  color: #e0a800;
+}

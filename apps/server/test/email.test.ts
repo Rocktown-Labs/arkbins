@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  renderDamageChargeEmail,
   renderDeliveryReminderEmail,
   renderMagicLinkEmail,
   renderOrderConfirmationEmail,
   renderPickupNoticeEmail,
   renderRefundReceiptEmail,
+  renderReviewRequestEmail,
 } from "@arkbins/emails";
 
 import {
@@ -75,10 +77,24 @@ describe("transactional email templates", () => {
         endDate: "2027-01-12",
         deliveryAddress: "100 Demo Lane",
         variant: "extended",
+        totalCents: 37_910,
+        extension: {
+          weeks: 1,
+          weekCents: 4999,
+          subtotalCents: 4999,
+          taxCents: 412,
+          totalCents: 5411,
+        },
       },
       ctx
     );
     expect(extended.subject).toContain("extended");
+    expect(extended.text).toContain("Extension: 1 extra week at $49.99");
+    expect(extended.text).toContain("Tax: $4.12");
+    expect(extended.text).toContain("Charged: $54.11");
+    expect(extended.text).toContain("New pickup: Tue, Jan 12, 2027");
+    // The original booking total is not this charge.
+    expect(extended.text).not.toContain("$379.10");
 
     const delivery = await renderDeliveryReminderEmail(
       {
@@ -299,5 +315,69 @@ describe("pluggable email adapter", () => {
     expect(resolveEmailProvider({ RESEND_API_KEY: "re_compat_key" })).toBe(
       "resend"
     );
+  });
+});
+
+describe("review and damage charge emails", () => {
+  test("review stars open the signed review page, or an email without a token", async () => {
+    const signed = await renderReviewRequestEmail(
+      {
+        email: "guest@example.com",
+        customerName: "Guest",
+        orderId: "ord_123",
+        reviewToken: "tok_abc",
+      },
+      ctx
+    );
+    expect(signed.html).toContain(
+      "https://pr-41.arkbins.com/review?order=ord_123&amp;t=tok_abc&amp;rating=5"
+    );
+    expect(signed.text).toContain(
+      "https://pr-41.arkbins.com/review?order=ord_123&t=tok_abc"
+    );
+    const unsigned = await renderReviewRequestEmail(
+      { email: "guest@example.com", customerName: "Guest", orderId: "ord_123" },
+      ctx
+    );
+    expect(unsigned.html).toContain("mailto:hello@arkbins.com");
+    expect(unsigned.html).not.toContain("/review?");
+  });
+
+  test("damage charge shows the item, amount and pay link", async () => {
+    const mail = await renderDamageChargeEmail(
+      {
+        email: "guest@example.com",
+        customerName: "Guest",
+        orderId: "ord_1234567",
+        kind: "damage",
+        binCode: "AB-0142",
+        description: "Cracked side wall.",
+        amountCents: 2500,
+        payUrl: "https://pr-41.arkbins.com/api/charges/pay/chg_1?t=tok",
+      },
+      ctx
+    );
+    expect(mail.subject).toBe("We found damage on a returned tote");
+    expect(mail.text).toContain("Item: Tote AB-0142");
+    expect(mail.text).toContain("What we found: Cracked side wall.");
+    expect(mail.text).toContain("Amount: $25.00 plus tax");
+    expect(mail.text).toContain(
+      "Pay securely: https://pr-41.arkbins.com/api/charges/pay/chg_1?t=tok"
+    );
+    expect(mail.html).toContain("Think this is wrong?");
+    const missing = await renderDamageChargeEmail(
+      {
+        email: "guest@example.com",
+        customerName: "Guest",
+        orderId: "ord_1234567",
+        kind: "missing",
+        description: "Not in the stack at pickup.",
+        amountCents: 3500,
+        payUrl: "https://pr-41.arkbins.com/api/charges/pay/chg_2?t=tok",
+      },
+      ctx
+    );
+    expect(missing.subject).toContain("missing");
+    expect(missing.text).toContain("Missing: Not in the stack at pickup.");
   });
 });

@@ -30,6 +30,7 @@ const order = (patch: Partial<TimelineOrder>): TimelineOrder => ({
   deliveredAt: null,
   pickedUpAt: null,
   hasSetup: 0,
+  openCharges: 0,
   ...patch,
 });
 
@@ -80,6 +81,17 @@ describe("rental timeline", () => {
     expect(plan[1]?.dueAt).toBe(
       arkansasAt(`2027-03-${24 + REVIEW_DELAY_DAYS}`, 10)
     );
+  });
+
+  test("an open damage charge holds back the review ask", () => {
+    const plan = planTimeline(
+      order({
+        status: "picked_up",
+        pickedUpAt: "2027-03-24T18:00:00.000Z",
+        openCharges: 1,
+      })
+    );
+    expect(plan.map((step) => step.action)).toEqual(["email.return_processed"]);
   });
 
   test("the safety sweep runs only in the 6 AM Arkansas hour", () => {

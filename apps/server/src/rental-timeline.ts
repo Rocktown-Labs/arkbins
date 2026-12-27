@@ -21,10 +21,14 @@ import {
 } from "./email";
 import type { EmailEnv, EmailResult } from "./email";
 import { today } from "./order-policy";
+import { linkToken } from "./signed-link";
 
 export interface TimelineEnv extends EmailEnv {
   DB: D1Database;
   RENTAL_TIMELINE?: DurableObjectNamespace;
+  // Signs the review link. Without it the review email falls back to a
+  // pre-filled email to support.
+  BETTER_AUTH_SECRET?: string;
 }
 
 export type TimelineAction =
@@ -56,6 +60,8 @@ export interface TimelineOrder {
   deliveredAt: string | null;
   pickedUpAt: string | null;
   hasSetup: number;
+  // Damage or missing-tote charges still unpaid. No review ask until settled.
+  openCharges: number;
 }
 
 export interface PlannedEmail {
@@ -163,12 +169,18 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       addDays(today(new Date(pickedUpAt)), REVIEW_DELAY_DAYS),
       10
     );
+    const returned: PlannedEmail = {
+      action: "email.return_processed",
+      dueAt: pickedUpAt,
+      expiresAt: pickedUpAt + 3 * DAY_MS,
+    };
+    // Asking for stars while a damage charge is open reads badly. Once the
+    // charge is paid or waived the timeline re-plans and the ask goes out.
+    if (order.openCharges > 0) {
+      return [returned];
+    }
     return [
-      {
-        action: "email.return_processed",
-        dueAt: pickedUpAt,
-        expiresAt: pickedUpAt + 3 * DAY_MS,
-      },
+      returned,
       {
         action: "email.review_request",
         dueAt: reviewAt,
@@ -189,7 +201,8 @@ const loadOrder = (db: D1Database, orderId: string) =>
  o.total_cents AS totalCents,
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='delivered') AS deliveredAt,
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='picked_up') AS pickedUpAt,
- EXISTS(SELECT 1 FROM move_setups m WHERE m.order_id=o.id) AS hasSetup
+ EXISTS(SELECT 1 FROM move_setups m WHERE m.order_id=o.id) AS hasSetup,
+ (SELECT COUNT(*) FROM order_charges c WHERE c.order_id=o.id AND c.status='open') AS openCharges
  FROM rental_orders o LEFT JOIN "user" u ON u.id=o.user_id WHERE o.id=?1`
     )
     .bind(orderId)
@@ -224,6 +237,19 @@ const daysBetween = (from: string, to: string) =>
   Math.round(
     (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY_MS
   );
+
+const sendReview = async (
+  env: TimelineEnv,
+  base: { email: string; customerName: string; orderId: string }
+) => {
+  const secret = env.BETTER_AUTH_SECRET?.trim();
+  return sendReviewRequestEmail(env, {
+    ...base,
+    ...(secret
+      ? { reviewToken: await linkToken(secret, "review", base.orderId) }
+      : {}),
+  });
+};
 
 const sendFor = (
   env: TimelineEnv,
@@ -280,7 +306,7 @@ const sendFor = (
       totalCents: order.totalCents,
     });
   }
-  return sendReviewRequestEmail(env, base);
+  return sendReview(env, base);
 };
 
 // Sends every email that is due and not yet sent, then returns when the next

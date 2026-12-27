@@ -44,6 +44,7 @@ import { CustomerShell } from "./customer-shell";
 import type { CustomerTab } from "./customer-shell";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
 import { MoveSetupWizard } from "./move-setup-wizard";
+import { OrderBilling } from "./order-billing";
 import { AdminToteLedger } from "./tote-ledger";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -1207,6 +1208,7 @@ const OrderCard = ({
           {cancel === o.id ? "Confirm cancellation" : "Cancel booking"}
         </button>
       )}
+      <OrderBilling admin={admin} order={o} />
       <OrderIssues
         admin={admin}
         busy={busy}
