@@ -90,8 +90,9 @@ export const orderConfirmationText = (
       ...rows,
       "",
       `Open your dashboard: ${links.dashboard}`,
-      "",
-      "We will email you the day before delivery with your window.",
+      ...(extended(input)
+        ? []
+        : ["", "We will email you the day before delivery with your window."]),
     ],
     links
   );

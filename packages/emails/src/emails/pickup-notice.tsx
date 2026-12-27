@@ -23,7 +23,7 @@ export const pickupNoticeSubject = (input: PickupNoticeEmailInput) =>
 const statusLine = (input: PickupNoticeEmailInput) =>
   input.overdue
     ? `This pickup is ${days(input.daysOverdue)} overdue.`
-    : "Please have the bins packed and ready for pickup.";
+    : "Please empty every tote, close the lids and stack the totes and dollies by the door.";
 
 export const pickupNoticeText = (
   input: PickupNoticeEmailInput,

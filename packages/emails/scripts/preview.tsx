@@ -3,6 +3,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
+import { DEFAULT_ORIGIN } from "../src/brand";
 import {
   renderDeliveryReminderEmail,
   renderMagicLinkEmail,
@@ -12,7 +13,8 @@ import {
 } from "../src/index";
 import type { RenderedEmail } from "../src/index";
 
-const [outDir = "email-previews", origin, assetBase] = process.argv.slice(2);
+const [outDir = "dist/email-previews", origin, assetBase] =
+  process.argv.slice(2);
 const ctx = { origin, assetBase };
 const email = "jordan@example.com";
 const orderId = "49c72270-5b1e-4d0a-9f3c-0f6c1d2e3a4b";
@@ -37,7 +39,7 @@ const previews: [string, Promise<RenderedEmail>][] = [
     renderMagicLinkEmail(
       {
         email,
-        url: `${origin ?? "https://arkbins.com"}/api/auth/magic-link/verify?token=preview`,
+        url: `${origin ?? DEFAULT_ORIGIN}/api/auth/magic-link/verify?token=preview`,
       },
       ctx
     ),

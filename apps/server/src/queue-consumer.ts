@@ -116,11 +116,13 @@ const sendConfirmation = async (
     ...(pending
       ? {
           deliveryWindow: pending.deliveryWindow,
+          pickupAddress: pending.pickupAddress ?? pending.deliveryAddress,
           pieces: {
             totes: pending.totes,
             dollies: pending.dollies,
             donationTotes: pending.donationTotes,
           },
+          totalCents: pending.totalCents ?? pending.amountCents,
         }
       : {}),
   });

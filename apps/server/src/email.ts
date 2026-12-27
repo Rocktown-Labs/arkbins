@@ -255,7 +255,23 @@ export const emailContext = (env: EmailEnv): EmailContext => {
 const sendRendered = async (
   env: EmailEnv,
   rendered: (ctx: EmailContext) => Promise<RenderedEmail>
-) => sendEmail(env, await rendered(emailContext(env)));
+): Promise<EmailResult> => {
+  const provider = resolveEmailProvider(env);
+  let message: RenderedEmail;
+  try {
+    message = await rendered(emailContext(env));
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "email.render_failed",
+        provider,
+        detail: error instanceof Error ? error.message : String(error),
+      })
+    );
+    return { delivered: false, provider };
+  }
+  return sendEmail(env, message);
+};
 
 export const sendMagicLinkEmail = (env: EmailEnv, input: MagicLinkEmailInput) =>
   sendRendered(env, (ctx) => renderMagicLinkEmail(input, ctx));

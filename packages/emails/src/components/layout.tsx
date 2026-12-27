@@ -14,7 +14,7 @@ import {
 } from "@react-email/components";
 import type { ReactNode } from "react";
 
-import { color, font, linksFor, SUPPORT_EMAIL } from "../brand";
+import { color, font, linksFor, SUPPORT_EMAIL, COMPANY_LINE } from "../brand";
 import type { EmailContext } from "../brand";
 
 interface LayoutProps {
@@ -121,7 +121,7 @@ export const Layout = ({ preview, ctx, reason, children }: LayoutProps) => {
             </Text>
             <Text style={footerText}>{reason}</Text>
             <Text style={{ ...footerText, margin: "16px 0 0" }}>
-              ArkBins · Reusable moving totes · Searcy, Arkansas
+              {COMPANY_LINE}
               <br />
               <Link href={links.terms} style={{ color: color.pineMuted }}>
                 Terms

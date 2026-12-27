@@ -12556,7 +12556,7 @@ fieldset.book-acc-body {
   display: grid;
   gap: 0.75rem;
 }
-.rentals .booked-intro .test-card-notice {
+.rentals .booked > .test-card-notice {
   margin: 0;
 }
 .rentals .booked-lead {
@@ -12848,13 +12848,12 @@ fieldset.book-acc-body {
 .rentals .booked-timeline p {
   color: var(--ink-soft);
 }
-.store-badges {
+.rentals .booked-app .store-badges {
   display: flex;
   flex-wrap: wrap;
   gap: 0.6rem;
 }
-.rentals a.store-badge,
-a.store-badge {
+.rentals .booked-app a.store-badge {
   display: inline-flex;
   align-items: center;
   gap: 0.55rem;
@@ -12866,21 +12865,21 @@ a.store-badge {
   text-decoration: none;
   line-height: 1.05;
 }
-a.store-badge span {
+.rentals .booked-app a.store-badge span {
   display: grid;
 }
-a.store-badge small {
+.rentals .booked-app a.store-badge small {
   font-size: 0.7rem;
   letter-spacing: 0.01em;
 }
-a.store-badge strong {
+.rentals .booked-app a.store-badge strong {
   font-size: 1.1rem;
   font-weight: 700;
 }
-a.store-badge:hover {
+.rentals .booked-app a.store-badge:hover {
   background: #1d1d1d;
 }
-a.store-badge:focus-visible {
+.rentals .booked-app a.store-badge:focus-visible {
   outline: 3px solid var(--brand-accent);
   outline-offset: 2px;
 }

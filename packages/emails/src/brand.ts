@@ -15,10 +15,11 @@ export const color = {
 export const font = {
   display: "Fraunces, Georgia, 'Times New Roman', serif",
   body: "'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif",
-  mono: "'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace",
 } as const;
 
 export const SUPPORT_EMAIL = "hello@arkbins.com";
+export const COMPANY_LINE =
+  "ArkBins · Reusable moving totes · Searcy, Arkansas";
 // Better Auth magic links expire after this long (apps/server/src/auth.ts).
 export const MAGIC_LINK_MINUTES = 15;
 
@@ -44,7 +45,6 @@ export const linksFor = (ctx: EmailContext = {}) => {
   return {
     site: origin,
     dashboard: `${origin}/dashboard`,
-    book: `${origin}/book`,
     faq: `${origin}/#faq`,
     terms: `${origin}/terms`,
     privacy: `${origin}/privacy`,
@@ -72,15 +72,19 @@ const fullDate = new Intl.DateTimeFormat("en-US", {
   timeZone: "UTC",
 });
 
-const isIsoDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/u.test(value);
+const formatIso = (iso: string, format: Intl.DateTimeFormat) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/u.test(iso)) {
+    return iso;
+  }
+  const date = new Date(`${iso}T12:00:00Z`);
+  return Number.isNaN(date.getTime()) ? iso : format.format(date);
+};
 
 // "2026-12-22" reads as "Tuesday, December 22". Other strings pass through.
-export const dayText = (iso: string) =>
-  isIsoDate(iso) ? longDate.format(new Date(`${iso}T12:00:00Z`)) : iso;
+export const dayText = (iso: string) => formatIso(iso, longDate);
 
 // "2026-12-22" reads as "Tue, Dec 22, 2026".
-export const dateText = (iso: string) =>
-  isIsoDate(iso) ? fullDate.format(new Date(`${iso}T12:00:00Z`)) : iso;
+export const dateText = (iso: string) => formatIso(iso, fullDate);
 
 const WINDOW_TEXT: Record<string, string> = {
   "08-10": "8 to 10 AM",
