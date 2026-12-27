@@ -20,6 +20,7 @@ import {
   getPackagePrice,
 } from "../lib/bundles";
 import type { RentalDays } from "../lib/bundles";
+import { shortWindowLabel } from "../lib/packing-help";
 import { formatCurrency } from "../lib/tax";
 import { RentalCalendar } from "./rental-calendar";
 
@@ -50,14 +51,7 @@ const lengthNote = (days: RentalDays) => {
 };
 
 /** "10:00 AM – 12:00 PM" → "10 AM–12 PM", "8:00 AM – 10:00 AM" → "8–10 AM" (display only). */
-export const shortWindow = (label: string) => {
-  const [from = "", to = ""] = label.replaceAll(":00", "").split(" – ");
-  if (!(from && to)) {
-    return label;
-  }
-  const [fromHour, fromPart] = from.split(" ");
-  return fromPart === to.split(" ")[1] ? `${fromHour}–${to}` : `${from}–${to}`;
-};
+export const shortWindow = shortWindowLabel;
 
 /**
  * Length choices: 4 weeks already covers a 30-day move, so 30 days is left out.

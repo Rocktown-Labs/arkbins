@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { z } from "zod";
 
+import { cityState } from "../lib/address-format";
 import { formatFullAddressLine } from "../lib/address-lookup";
 import { request as apiRequest } from "../lib/api-request";
 import { authClient } from "../lib/auth-client";
@@ -10,6 +11,7 @@ import {
   addDaysToIsoDate,
   deliveryWindowCode,
   getAvailableDeliveryWindows,
+  getMaxDeliveryDate,
   reconcileDeliveryTiming,
   applySavedAddress,
   createInitialBookingValues,
@@ -25,6 +27,7 @@ import {
 import type {
   BookingFormValues,
   BookingStep,
+  DeliveryWindow,
   FieldErrors,
   SavedAddress,
 } from "../lib/booking-validation";
@@ -33,12 +36,25 @@ import {
   LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   REFUNDABLE_DEPOSIT,
-  formatOrderLabel,
   formatPriceCompact,
   formatRentalLength,
 } from "../lib/bundles";
 import type { PackageKey, RentalDays } from "../lib/bundles";
 import { kitFromPackage } from "../lib/guest-booking";
+import {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  gearFor,
+  helperCountLabel,
+  helperLaborTotal,
+  helperLine,
+  helperMinHours,
+  helperRecommendationFor,
+  packageShortName,
+  shortWindowLabel,
+} from "../lib/packing-help";
+import type { HelperDayMode } from "../lib/packing-help";
 import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
@@ -49,11 +65,38 @@ import { TurnstileWidget } from "./turnstile-widget";
 
 // Validation keeps five internal steps (1 package, 2 dates, 3 details, 4 extras,
 // 5 sign & pay). The customer sees four: package and dates share one planner step.
-const STEP_META: { id: BookingStep; shortLabel: string; title: string }[] = [
-  { id: 1, shortLabel: "Bins & dates", title: "Choose bins & dates" },
-  { id: 3, shortLabel: "Details", title: "Where should we deliver?" },
-  { id: 4, shortLabel: "Extras", title: "Optional add-ons" },
-  { id: 5, shortLabel: "Sign & Pay", title: "Review & sign agreement" },
+// dockLabel is the one-word label the mobile bar's right button uses to reach
+// that step ("Pay" on the last step submits instead).
+const STEP_META: {
+  id: BookingStep;
+  shortLabel: string;
+  dockLabel: string;
+  title: string;
+}[] = [
+  {
+    id: 1,
+    shortLabel: "Bins & dates",
+    dockLabel: "Bins",
+    title: "Choose bins & dates",
+  },
+  {
+    id: 3,
+    shortLabel: "Details",
+    dockLabel: "Details",
+    title: "Where should we deliver?",
+  },
+  {
+    id: 4,
+    shortLabel: "Extras",
+    dockLabel: "Extras",
+    title: "Optional add-ons",
+  },
+  {
+    id: 5,
+    shortLabel: "Sign & Pay",
+    dockLabel: "Sign",
+    title: "Review & sign agreement",
+  },
 ];
 
 const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
@@ -68,12 +111,19 @@ const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
   pickupZip: "pickup-zip",
   acceptedPolicy: "accept-policy",
   eSignature: "e-signature",
+  helperOtherDate: "xh-date",
+  helperOtherWindow: "xh-win",
+  // Steppers clamp crew/hours today; these targets guard future free-form inputs.
+  helperCrew: "xh-crew",
+  helperHours: "xh-hours",
 };
 
 interface BookingWizardProps {
   initialPackage?: PackageKey;
   initialRentalDays?: RentalDays;
   initialStep?: BookingStep;
+  /** Pre-enable Packing & Loading Help (e.g. from the homepage #helpers CTA). */
+  initialHelpers?: boolean;
   embeddedInDashboard?: boolean;
   onCompletedInDashboard?: (orderRef: string) => void;
 }
@@ -98,11 +148,31 @@ const focusFirstError = (fieldErrors: FieldErrors) => {
   });
 };
 
+const routeStatusText = (input: {
+  request: string;
+  ready: boolean;
+  route?: { travel: boolean; miles: number };
+  routeError: string;
+}): string => {
+  if (!input.request) {
+    return "Select an address from the suggestions.";
+  }
+  if (!input.ready || !input.route) {
+    return input.routeError || "Checking driving distance…";
+  }
+  // Inside the free range there is nothing to tell the customer.
+  if (!input.route.travel) {
+    return "";
+  }
+  return `${input.route.miles.toFixed(1)} mi from Searcy for the farthest stop · +${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`;
+};
+
 // oxlint-disable-next-line complexity -- keep all five existing wizard panels in the same form.
 export const BookingWizard = ({
   initialPackage,
   initialRentalDays,
   initialStep,
+  initialHelpers = false,
   embeddedInDashboard = false,
 }: BookingWizardProps) => {
   const formTopRef = useRef<HTMLDivElement>(null);
@@ -117,7 +187,11 @@ export const BookingWizard = ({
   const attempt = useRef({ body: "", key: "" });
   const [step, setStep] = useState<BookingStep>(initialStep ?? 1);
   const [values, setValues] = useState<BookingFormValues>(() =>
-    createInitialBookingValues(initialPackage, initialRentalDays)
+    createInitialBookingValues(
+      initialPackage,
+      initialRentalDays,
+      initialHelpers
+    )
   );
   const [errors, setErrors] = useState<FieldErrors>({});
   // A signed-in customer's saved address fills the blank contact fields once.
@@ -164,7 +238,16 @@ export const BookingWizard = ({
     now
   );
   if (timingPatch) {
-    setValues((prev) => ({ ...prev, ...timingPatch }));
+    setValues((prev) => {
+      const next = { ...prev, ...timingPatch };
+      if (
+        next.helperDay === "other" &&
+        next.helperOtherDate < next.deliveryDate
+      ) {
+        next.helperOtherDate = next.deliveryDate;
+      }
+      return next;
+    });
     setErrors((prev) =>
       prev.deliveryDate || prev.deliveryWindow
         ? { ...prev, deliveryDate: undefined, deliveryWindow: undefined }
@@ -180,26 +263,66 @@ export const BookingWizard = ({
     values.deliveryDate,
     now
   );
+  const helperWindowOptions = getAvailableDeliveryWindows(
+    values.helperOtherDate,
+    now
+  );
+  const helperWindowValue = helperWindowOptions.includes(
+    values.helperOtherWindow
+  )
+    ? values.helperOtherWindow
+    : (helperWindowOptions[0] ?? values.helperOtherWindow);
+  // Keep the stored helper window in step with what the select shows. An elapsed
+  // window (or a draft restored after its start time) otherwise leaves the select
+  // displaying an open window while validation still rejects the stale one.
+  if (
+    values.helperOn &&
+    values.helperDay === "other" &&
+    helperWindowOptions.length > 0 &&
+    helperWindowValue !== values.helperOtherWindow
+  ) {
+    setValues((prev) =>
+      prev.helperDay === "other" && prev.helperOtherWindow !== helperWindowValue
+        ? { ...prev, helperOtherWindow: helperWindowValue }
+        : prev
+    );
+    setErrors((prev) =>
+      prev.helperOtherWindow ? { ...prev, helperOtherWindow: undefined } : prev
+    );
+  }
   const furthestValidStep = useMemo(
     () => getFurthestValidStep(values),
     [values]
   );
   const activePkg = MOVE_PACKAGES[values.pkg];
-  const pricing = calculateOrderPricing({
-    pkg: values.pkg,
-    rentalDays: values.rentalDays,
-    city: values.deliveryCity || "Little Rock",
-    extraTenBins: values.extraTenBins,
-    extraDollies: values.extraDollies,
-    blanketPacks: values.blanketPacks,
-    donationBins: values.donationBins,
-    outOfTownMove: values.outOfTownMove && !values.samePickupAddress,
-  });
-
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.rentalDays);
-  const totalBins = activePkg.bins + values.extraTenBins * 10;
-  const totalDollies = activePkg.dollies + values.extraDollies;
-  const totalDonationBins = values.donationBins;
+  const { bins: totalBins } = gearFor(values);
+  const helperRec = helperRecommendationFor(values.pkg);
+  const helperMin = helperMinHours(values.helperCrew);
+  const helperTotalDollars = helperLaborTotal(
+    true,
+    values.helperCrew,
+    values.helperHours
+  );
+  const labor = helperLaborTotal(
+    values.helperOn,
+    values.helperCrew,
+    values.helperHours
+  );
+  const helperPlanSuffix = values.helperEdited
+    ? ""
+    : ` for ${packageShortName(values.pkg)}`;
+  // Off-state preview must show the selection toggleHelper will restore.
+  const helperPreviewCrew = values.helperEdited
+    ? values.helperCrew
+    : helperRec.crew;
+  const helperPreviewHours = values.helperEdited
+    ? values.helperHours
+    : helperRec.hours;
+  const helperPriceLabel = values.helperOn
+    ? `+${formatPriceCompact(helperTotalDollars)}${helperPlanSuffix} · ${helperCountLabel(values.helperCrew)} × ${values.helperHours} hrs`
+    : `+${formatPriceCompact(helperLaborTotal(true, helperPreviewCrew, helperPreviewHours))} for ${packageShortName(values.pkg)} · ${helperCountLabel(helperPreviewCrew)} × ${helperPreviewHours} hrs`;
+  const [helperOpen, setHelperOpen] = useState(true);
 
   const delivery = formatFullAddressLine({
     street: values.deliveryStreet,
@@ -218,7 +341,20 @@ export const BookingWizard = ({
   const request =
     values.deliveryAddressVerified &&
     (values.samePickupAddress || values.pickupAddressVerified)
-      ? JSON.stringify({ delivery, pickup })
+      ? JSON.stringify({
+          delivery: formatFullAddressLine({
+            street: values.deliveryStreet,
+            city: values.deliveryCity,
+            zip: values.deliveryZip,
+          }),
+          pickup: values.samePickupAddress
+            ? undefined
+            : formatFullAddressLine({
+                street: values.pickupStreet,
+                city: values.pickupCity,
+                zip: values.pickupZip,
+              }),
+        })
       : "";
   const [route, setRoute] = useState<{
     request: string;
@@ -236,8 +372,27 @@ export const BookingWizard = ({
   // Stripe Tax works out the tax for the customer's address at checkout, so checkout is
   // open for any address that passes the route check.
   const canCheckout = Boolean(ready) && !busy;
-  const due = formatCurrency(pricing.taxableSubtotal);
+  const pricing = calculateOrderPricing({
+    pkg: values.pkg,
+    rentalDays: values.rentalDays,
+    city: values.deliveryCity || "Little Rock",
+    extraTenBins: values.extraTenBins,
+    extraDollies: values.extraDollies,
+    blanketPacks: values.blanketPacks,
+    donationBins: values.donationBins,
+    outOfTownMove: Boolean(ready && route.travel),
+  });
+
+  const preTaxTotal = pricing.taxableSubtotal + labor;
+  const due = formatCurrency(preTaxTotal);
   const taxLabel = "Added at checkout";
+  const taxRowLabel = "Tax";
+  const routeStatus = routeStatusText({
+    request,
+    ready: Boolean(ready && route),
+    route,
+    routeError,
+  });
   useEffect(() => {
     if (!request) {
       return;
@@ -258,7 +413,11 @@ export const BookingWizard = ({
           }
         );
         if (!r.ok) {
-          setRouteError("Check the street number and ZIP or try again.");
+          if (!controller.signal.aborted) {
+            setRouteError(
+              "Could not check driving distance. Please try again."
+            );
+          }
           return;
         }
         const data = z
@@ -274,9 +433,7 @@ export const BookingWizard = ({
         }
       } catch {
         if (!controller.signal.aborted) {
-          setRouteError(
-            "Could not confirm this route. Select the address again."
-          );
+          setRouteError("Could not check driving distance. Please try again.");
         }
       }
     };
@@ -299,9 +456,13 @@ export const BookingWizard = ({
       return {
         valid: false,
         errors: {
-          deliveryStreet:
+          [!values.samePickupAddress &&
+          values.deliveryAddressVerified &&
+          !values.pickupAddressVerified
+            ? "pickupStreet"
+            : "deliveryStreet"]:
             (request && routeError) ||
-            "Select a matching address and wait for the route check.",
+            "Select matching addresses and wait for the distance check.",
         },
       };
     }
@@ -315,18 +476,58 @@ export const BookingWizard = ({
     if (field === "deliveryDate" || field === "deliveryWindow") {
       setTimingNotice("");
     }
+    const availableHelperWindows =
+      field === "helperOtherDate" &&
+      typeof value === "string" &&
+      values.helperDay === "other"
+        ? getAvailableDeliveryWindows(value, now)
+        : null;
+    const adjustsHelperWindow = Boolean(
+      availableHelperWindows?.length &&
+      !availableHelperWindows.includes(values.helperOtherWindow)
+    );
     setValues((prev) => {
       const next = { ...prev, [field]: value };
       if (field === "donationBins") {
         next.includeDonationTote = Number(value) > 0;
       }
+      if (field === "pkg" && !prev.helperEdited) {
+        const rec = helperRecommendationFor(value as PackageKey);
+        next.helperCrew = rec.crew;
+        next.helperHours = rec.hours;
+      }
+      if (
+        field === "deliveryDate" &&
+        typeof value === "string" &&
+        next.helperDay === "other" &&
+        next.helperOtherDate < value
+      ) {
+        next.helperOtherDate = value;
+      }
+      if (
+        availableHelperWindows &&
+        typeof value === "string" &&
+        next.helperDay === "other"
+      ) {
+        const [firstOpenWindow] = availableHelperWindows;
+        if (
+          firstOpenWindow &&
+          !availableHelperWindows.includes(next.helperOtherWindow)
+        ) {
+          next.helperOtherWindow = firstOpenWindow;
+        }
+      }
       return next;
     });
     setErrors((prev) => {
-      if (!prev[field]) {
+      if (!prev[field] && !(adjustsHelperWindow && prev.helperOtherWindow)) {
         return prev;
       }
-      return { ...prev, [field]: undefined };
+      return {
+        ...prev,
+        [field]: undefined,
+        ...(adjustsHelperWindow ? { helperOtherWindow: undefined } : {}),
+      };
     });
   };
 
@@ -339,6 +540,126 @@ export const BookingWizard = ({
       }
       return next;
     });
+  };
+
+  const stepHelperCrew = (delta: number) => {
+    setValues((prev) => {
+      const rec = helperRecommendationFor(prev.pkg);
+      const crew = Math.max(
+        HELPER_MIN_CREW,
+        Math.min(HELPER_MAX_CREW, prev.helperCrew + delta)
+      );
+      const hours = Math.max(
+        helperMinHours(crew),
+        Math.min(HELPER_MAX_HOURS, prev.helperHours)
+      );
+      return {
+        ...prev,
+        helperCrew: crew,
+        helperHours: hours,
+        helperEdited: !(crew === rec.crew && hours === rec.hours),
+        helperQueued: false,
+      };
+    });
+    setErrors((prev) => ({
+      ...prev,
+      helperCrew: undefined,
+      helperHours: undefined,
+    }));
+  };
+
+  const stepHelperHours = (delta: number) => {
+    setValues((prev) => {
+      const rec = helperRecommendationFor(prev.pkg);
+      const hours = Math.max(
+        helperMinHours(prev.helperCrew),
+        Math.min(HELPER_MAX_HOURS, prev.helperHours + delta)
+      );
+      return {
+        ...prev,
+        helperHours: hours,
+        helperEdited: !(prev.helperCrew === rec.crew && hours === rec.hours),
+        helperQueued: false,
+      };
+    });
+    setErrors((prev) => ({ ...prev, helperHours: undefined }));
+  };
+
+  const toggleHelper = () => {
+    setHelperOpen(!values.helperOn);
+    setValues((prev) => {
+      if (prev.helperOn) {
+        return { ...prev, helperOn: false, helperQueued: false };
+      }
+      const rec = helperRecommendationFor(prev.pkg);
+      const crew = prev.helperEdited ? prev.helperCrew : rec.crew;
+      const hours = prev.helperEdited ? prev.helperHours : rec.hours;
+      return {
+        ...prev,
+        helperOn: true,
+        helperCrew: crew,
+        helperHours: Math.max(helperMinHours(crew), hours),
+        helperQueued: false,
+      };
+    });
+    setErrors((prev) => ({
+      ...prev,
+      helperCrew: undefined,
+      helperHours: undefined,
+      helperOtherDate: undefined,
+      helperOtherWindow: undefined,
+    }));
+  };
+
+  const resetHelper = () => {
+    setValues((prev) => {
+      const rec = helperRecommendationFor(prev.pkg);
+      return {
+        ...prev,
+        helperCrew: rec.crew,
+        helperHours: rec.hours,
+        helperEdited: false,
+        helperQueued: false,
+      };
+    });
+    setErrors((prev) => ({
+      ...prev,
+      helperCrew: undefined,
+      helperHours: undefined,
+    }));
+  };
+
+  const setHelperDay = (day: HelperDayMode) => {
+    setValues((prev) => {
+      if (day === "same") {
+        return { ...prev, helperDay: "same", helperQueued: false };
+      }
+      let otherDate = prev.helperOtherDate;
+      if (otherDate < prev.deliveryDate) {
+        const maxDate = getMaxDeliveryDate(now);
+        otherDate =
+          prev.deliveryDate < maxDate
+            ? addDaysToIsoDate(prev.deliveryDate, 1)
+            : prev.deliveryDate;
+      }
+      const available = getAvailableDeliveryWindows(otherDate, now);
+      const helperOtherWindow = available.includes(prev.helperOtherWindow)
+        ? prev.helperOtherWindow
+        : (available[0] ?? prev.helperOtherWindow);
+      return {
+        ...prev,
+        helperDay: "other",
+        helperOtherDate: otherDate,
+        helperOtherWindow,
+        helperQueued: false,
+      };
+    });
+    setErrors((prev) => ({
+      ...prev,
+      helperDay: undefined,
+      helperOtherDate: undefined,
+      helperOtherWindow: undefined,
+    }));
   };
 
   const scrollToStepTop = () => {
@@ -377,6 +698,11 @@ export const BookingWizard = ({
     setErrors({});
     const next = Math.min(5, step + 1) as BookingStep;
     setFailure("");
+    if (next === 4) {
+      setValues((prev) =>
+        prev.helperQueued ? { ...prev, helperQueued: false } : prev
+      );
+    }
     setStep(next);
     scrollToStepTop();
   };
@@ -412,6 +738,11 @@ export const BookingWizard = ({
       }
     }
     setErrors({});
+    if (target >= 4 && step < 4) {
+      setValues((prev) =>
+        prev.helperQueued ? { ...prev, helperQueued: false } : prev
+      );
+    }
     setStep(target);
   };
 
@@ -491,6 +822,7 @@ export const BookingWizard = ({
       pickupAddress: pickup,
       contactPhone: v.phone,
       notes: v.notes || undefined,
+      ...(v.helpers ? { helpers: v.helpers } : {}),
       extras: {
         stacks: v.extraTenBins,
         dollies: v.extraDollies,
@@ -516,8 +848,9 @@ export const BookingWizard = ({
   const shownStep = showPlanner ? 1 : step;
   const shownIndex = STEP_META.findIndex((m) => m.id === shownStep);
   const currentStepMeta = STEP_META[shownIndex];
-  const nextLabel =
-    STEP_META[Math.min(shownIndex + 1, STEP_META.length - 1)].shortLabel;
+  const nextMeta = STEP_META[Math.min(shownIndex + 1, STEP_META.length - 1)];
+  const nextLabel = nextMeta.shortLabel;
+  const dockNextLabel = nextMeta.dockLabel;
   const showBack = !showPlanner;
   const errorCount = Object.values(errors).filter(Boolean).length;
   return (
@@ -591,6 +924,12 @@ export const BookingWizard = ({
 
             {showPlanner && (
               <div className="wizard-body">
+                {values.helperQueued && values.helperOn && (
+                  <output className="field-hint">
+                    Packing &amp; Loading Help is queued. Review or change it in
+                    the Extras step.
+                  </output>
+                )}
                 <BookPlanner
                   values={values}
                   errors={errors}
@@ -692,7 +1031,7 @@ export const BookingWizard = ({
 
                 <AddressAutocompleteInput
                   prefix="delivery"
-                  streetLabel="Delivery address"
+                  streetLabel="Drop-off address"
                   streetPlaceholder="Street and city or ZIP"
                   street={values.deliveryStreet}
                   unit={values.deliveryUnit}
@@ -722,27 +1061,6 @@ export const BookingWizard = ({
                     })
                   }
                 />
-
-                <label
-                  className="checkbox-row"
-                  style={{ marginTop: 16, marginBottom: 14 }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={values.samePickupAddress}
-                    onChange={(e) =>
-                      updateField("samePickupAddress", e.target.checked)
-                    }
-                  />
-                  <span>
-                    <strong>Pick up from the same address</strong>
-                    <br />
-                    <span className="muted-inline">
-                      Uncheck if we should pick up empty bins at your new
-                      address.
-                    </span>
-                  </span>
-                </label>
 
                 {!values.samePickupAddress && (
                   <div className="sub-address-block">
@@ -780,18 +1098,31 @@ export const BookingWizard = ({
                     />
                   </div>
                 )}
-                <p aria-live="polite">
-                  {ready
-                    ? (pickup
-                        ? `${route.miles.toFixed(1)} driving miles. `
-                        : "") +
-                      (route.travel
-                        ? `${formatPriceCompact(ADDON_PRICING.outOfTownMove)} pickup fee included for routes over ${LONG_DISTANCE_FREE_MILES} miles.`
-                        : "No long-distance fee.")
-                    : (request && routeError) ||
-                      (request
-                        ? "Checking driving distance…"
-                        : "Select an address from the suggestions.")}
+                <label
+                  className="checkbox-row"
+                  style={{ marginTop: 16, marginBottom: 14 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={values.samePickupAddress}
+                    onChange={(e) =>
+                      updateField("samePickupAddress", e.target.checked)
+                    }
+                  />
+                  <span>
+                    <strong>
+                      Pick up empty bins from the drop-off address
+                    </strong>
+                  </span>
+                </label>
+
+                <p
+                  id="routeStatus"
+                  className="route-status"
+                  aria-live="polite"
+                  hidden={!routeStatus}
+                >
+                  {routeStatus}
                 </p>
                 {routeError && request && (
                   <button
@@ -824,6 +1155,215 @@ export const BookingWizard = ({
             {step === 4 && (
               <div className="wizard-body">
                 <div className="extras-list">
+                  <div className={`extra-help${values.helperOn ? " on" : ""}`}>
+                    <div className="xh-top">
+                      <strong>Packing &amp; Loading Help</strong>
+                      <button
+                        type="button"
+                        className="xh-switch"
+                        role="switch"
+                        aria-checked={values.helperOn}
+                        aria-label="Add Packing and Loading Help"
+                        onClick={toggleHelper}
+                      />
+                    </div>
+                    <span className="xh-sub">
+                      Labor only · Available nationwide: pack your home and load
+                      bins &amp; furniture into your vehicle. No truck.
+                    </span>
+                    <div className="xh-price">
+                      <span>{helperPriceLabel}</span>
+                    </div>
+                    {values.helperOn && (
+                      <button
+                        type="button"
+                        className="yb-edit"
+                        aria-expanded={helperOpen}
+                        aria-controls="helper-plan"
+                        onClick={() => setHelperOpen((open) => !open)}
+                      >
+                        {helperOpen
+                          ? "Hide helper details"
+                          : "Edit helper details"}
+                      </button>
+                    )}
+                    {values.helperOn && (
+                      <div
+                        id="helper-plan"
+                        className="xh-body"
+                        hidden={
+                          !helperOpen &&
+                          !errors.helperOtherDate &&
+                          !errors.helperOtherWindow &&
+                          !errors.helperCrew &&
+                          !errors.helperHours
+                        }
+                      >
+                        <div className="xh-cells">
+                          <div className="xh-cell" id="xh-crew" tabIndex={-1}>
+                            <span>Helpers</span>
+                            <div className="stepper-ctrl">
+                              <button
+                                type="button"
+                                aria-label="Fewer helpers"
+                                disabled={values.helperCrew <= HELPER_MIN_CREW}
+                                onClick={() => stepHelperCrew(-1)}
+                              >
+                                −
+                              </button>
+                              <span>{values.helperCrew}</span>
+                              <button
+                                type="button"
+                                aria-label="More helpers"
+                                disabled={values.helperCrew >= HELPER_MAX_CREW}
+                                onClick={() => stepHelperCrew(1)}
+                              >
+                                +
+                              </button>
+                            </div>
+                            {/* Guard: steppers clamp crew/hours today. */}
+                            {errors.helperCrew && (
+                              <p className="field-error">{errors.helperCrew}</p>
+                            )}
+                          </div>
+                          <div className="xh-cell" id="xh-hours" tabIndex={-1}>
+                            <span>Hours</span>
+                            <div className="stepper-ctrl">
+                              <button
+                                type="button"
+                                aria-label="Fewer hours"
+                                disabled={values.helperHours <= helperMin}
+                                onClick={() => stepHelperHours(-1)}
+                              >
+                                −
+                              </button>
+                              <span>{values.helperHours}</span>
+                              <button
+                                type="button"
+                                aria-label="More hours"
+                                disabled={
+                                  values.helperHours >= HELPER_MAX_HOURS
+                                }
+                                onClick={() => stepHelperHours(1)}
+                              >
+                                +
+                              </button>
+                            </div>
+                            {errors.helperHours && (
+                              <p className="field-error">
+                                {errors.helperHours}
+                              </p>
+                            )}
+                          </div>
+                        </div>
+                        <p className="xh-sum">
+                          <strong>
+                            {helperLine(values.helperCrew, values.helperHours)}{" "}
+                            = {formatCurrency(labor)}
+                          </strong>{" "}
+                          · Recommended for {packageShortName(values.pkg)}
+                          {values.helperEdited && (
+                            <button
+                              type="button"
+                              className="linkbtn"
+                              onClick={resetHelper}
+                            >
+                              Reset
+                            </button>
+                          )}
+                        </p>
+                        <fieldset className="xh-days">
+                          <legend className="visually-hidden">
+                            Helper day
+                          </legend>
+                          <button
+                            type="button"
+                            className="xh-day"
+                            aria-pressed={values.helperDay === "same"}
+                            onClick={() => setHelperDay("same")}
+                          >
+                            Same day as drop-off
+                            <small>
+                              {formatReadableDate(values.deliveryDate)}
+                            </small>
+                          </button>
+                          <button
+                            type="button"
+                            className="xh-day"
+                            aria-pressed={values.helperDay === "other"}
+                            onClick={() => setHelperDay("other")}
+                          >
+                            Pick another day
+                            <small>Choose date &amp; time</small>
+                          </button>
+                        </fieldset>
+                        {values.helperDay === "other" && (
+                          <div className="xh-other">
+                            <div className="field-group">
+                              <label htmlFor="xh-date">Day</label>
+                              <input
+                                id="xh-date"
+                                type="date"
+                                min={values.deliveryDate}
+                                max={getMaxDeliveryDate(now)}
+                                value={values.helperOtherDate}
+                                aria-invalid={Boolean(errors.helperOtherDate)}
+                                onChange={(e) =>
+                                  updateField("helperOtherDate", e.target.value)
+                                }
+                              />
+                              {errors.helperOtherDate && (
+                                <p className="field-error">
+                                  {errors.helperOtherDate}
+                                </p>
+                              )}
+                            </div>
+                            <div className="field-group">
+                              <label htmlFor="xh-win">Arrival window</label>
+                              <select
+                                id="xh-win"
+                                value={helperWindowValue}
+                                aria-invalid={Boolean(errors.helperOtherWindow)}
+                                onChange={(e) =>
+                                  updateField(
+                                    "helperOtherWindow",
+                                    e.target.value as DeliveryWindow
+                                  )
+                                }
+                              >
+                                {helperWindowOptions.length === 0 && (
+                                  <option value={helperWindowValue}>
+                                    No windows left — choose a later day
+                                  </option>
+                                )}
+                                {helperWindowOptions.map((label) => (
+                                  <option key={label} value={label}>
+                                    {shortWindowLabel(label)}
+                                  </option>
+                                ))}
+                              </select>
+                              {errors.helperOtherWindow && (
+                                <p className="field-error">
+                                  {errors.helperOtherWindow}
+                                </p>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        <p className="xh-note">
+                          You bring and drive the SUV, truck, or container.
+                          Helpers bring hands only.
+                        </p>
+                        <button
+                          type="button"
+                          className="btn btn-outline-clean xh-done"
+                          onClick={() => setHelperOpen(false)}
+                        >
+                          Done
+                        </button>
+                      </div>
+                    )}
+                  </div>
                   <div className="extra-row">
                     <div>
                       <strong>Extra 10 Bins</strong>
@@ -977,28 +1517,6 @@ export const BookingWizard = ({
                       </button>
                     </div>
                   </div>
-
-                  {values.outOfTownMove && (
-                    <p>
-                      Long-distance pickup ·{" "}
-                      {formatPriceCompact(ADDON_PRICING.outOfTownMove)} included
-                    </p>
-                  )}
-                </div>
-                <div className="stripe-promo-hint">
-                  <svg
-                    viewBox="0 0 24 24"
-                    width="16"
-                    height="16"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.9"
-                    aria-hidden="true"
-                  >
-                    <path d="M20.59 13.41 13.42 20.58a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82Z" />
-                    <circle cx="7" cy="7" r="1.5" />
-                  </svg>
-                  <span>Confirm the final amount at checkout.</span>
                 </div>
               </div>
             )}
@@ -1008,14 +1526,8 @@ export const BookingWizard = ({
             {step === 5 && (
               <BookingReviewStep
                 values={values}
-                orderLabel={formatOrderLabel(
-                  activePkg,
-                  totalBins,
-                  totalDollies,
-                  totalDonationBins
-                )}
-                dueLabel={`Due today ${due} + tax`}
                 pickupDate={pickupDate}
+                due={preTaxTotal}
                 deposit={REFUNDABLE_DEPOSIT}
                 errors={errors}
                 onAcceptChange={(accepted) =>
@@ -1075,19 +1587,6 @@ export const BookingWizard = ({
         <aside className="book-summary" aria-label="Order Summary">
           <h2>Order summary</h2>
 
-          <div className="summary-gear-pills">
-            <span>{totalBins} bins</span>
-            <span>
-              {totalDollies} {totalDollies === 1 ? "dolly" : "dollies"}
-            </span>
-            {totalDonationBins > 0 && (
-              <span>
-                {totalDonationBins} red{" "}
-                {totalDonationBins === 1 ? "donation bin" : "donation bins"}
-              </span>
-            )}
-          </div>
-
           <div className="summary-itemized-list">
             {pricing.lineItems.map((line) => (
               <div key={line.id} className="summary-line itemized">
@@ -1102,17 +1601,26 @@ export const BookingWizard = ({
                 </strong>
               </div>
             ))}
+            {values.helperOn && (
+              <div className="summary-line itemized sum-labor">
+                <div>
+                  <span className="summary-item-title">
+                    Packing &amp; Loading Help
+                  </span>
+                  <span className="summary-item-sub">
+                    {helperLine(values.helperCrew, values.helperHours)} · Labor
+                    only, no truck
+                  </span>
+                </div>
+                <strong>{formatCurrency(labor)}</strong>
+              </div>
+            )}
           </div>
 
           <div className="summary-divider" />
 
           <div className="summary-line">
-            <span>Subtotal</span>
-            <strong>{formatCurrency(pricing.taxableSubtotal)}</strong>
-          </div>
-
-          <div className="summary-line">
-            <span>Arkansas tax</span>
+            <span>{taxRowLabel}</span>
             <strong>{taxLabel}</strong>
           </div>
 
@@ -1124,14 +1632,9 @@ export const BookingWizard = ({
           )}
 
           <div className="summary-total">
-            <span>Before tax</span>
+            <span>Subtotal</span>
             <strong>{due}</strong>
           </div>
-
-          <p className="summary-stripe-note">
-            Tax is calculated by Stripe at checkout for your address. Confirm
-            the final amount there.
-          </p>
 
           {step < 5 && (
             <div className="summary-schedule">
@@ -1151,8 +1654,10 @@ export const BookingWizard = ({
               <span>Deliver to</span>
               <strong>
                 {values.deliveryStreet}
-                {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""} ·{" "}
-                {values.deliveryCity}, AR {values.deliveryZip}
+                {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""}
+                {values.deliveryAddressVerified
+                  ? ` · ${cityState(values.deliveryCity)} ${values.deliveryZip}`
+                  : ""}
               </strong>
             </div>
           )}
@@ -1173,18 +1678,6 @@ export const BookingWizard = ({
                   Done
                 </button>
               </div>
-              <div className="summary-gear-pills">
-                <span>{totalBins} bins</span>
-                <span>
-                  {totalDollies} {totalDollies === 1 ? "dolly" : "dollies"}
-                </span>
-                {totalDonationBins > 0 && (
-                  <span>
-                    {totalDonationBins} red{" "}
-                    {totalDonationBins === 1 ? "donation bin" : "donation bins"}
-                  </span>
-                )}
-              </div>
               <div className="summary-itemized-list">
                 {pricing.lineItems.map((line) => (
                   <div key={line.id} className="summary-line itemized">
@@ -1199,10 +1692,24 @@ export const BookingWizard = ({
                     </strong>
                   </div>
                 ))}
+                {values.helperOn && (
+                  <div className="summary-line itemized sum-labor">
+                    <div>
+                      <span className="summary-item-title">
+                        Packing &amp; Loading Help
+                      </span>
+                      <span className="summary-item-sub">
+                        {helperLine(values.helperCrew, values.helperHours)} ·
+                        Labor only, no truck
+                      </span>
+                    </div>
+                    <strong>{formatCurrency(labor)}</strong>
+                  </div>
+                )}
               </div>
               <div className="summary-divider" />
               <div className="summary-line">
-                <span>Arkansas tax</span>
+                <span>{taxRowLabel}</span>
                 <strong>{taxLabel}</strong>
               </div>
               {REFUNDABLE_DEPOSIT > 0 && (
@@ -1223,6 +1730,22 @@ export const BookingWizard = ({
             </div>
           )}
           <div className="mobile-book-summary-bar">
+            {showBack ? (
+              <button
+                type="button"
+                className="btn btn-outline-clean mobile-dock-back"
+                onClick={handlePrevStep}
+              >
+                ← Back
+              </button>
+            ) : (
+              <Link
+                to={session ? "/dashboard" : "/"}
+                className="btn btn-outline-clean mobile-dock-back"
+              >
+                {session ? "← Dashboard" : "← Home"}
+              </Link>
+            )}
             <button
               type="button"
               className="mobile-summary-toggle"
@@ -1233,7 +1756,7 @@ export const BookingWizard = ({
                 {totalBins} bins · {formatRentalLength(values.rentalDays)}
               </span>
               <strong>
-                {due}+ tax {mobileSummaryOpen ? "▾" : "▴"}
+                {due} + tax {mobileSummaryOpen ? "▾" : "▴"}
               </strong>
             </button>
             {step < 5 ? (
@@ -1243,7 +1766,7 @@ export const BookingWizard = ({
                 className="btn btn-primary"
                 onClick={handleNextStep}
               >
-                {nextLabel} →
+                {dockNextLabel} →
               </button>
             ) : (
               <button
@@ -1252,7 +1775,7 @@ export const BookingWizard = ({
                 disabled={!canCheckout}
                 className="btn btn-primary"
               >
-                Continue to checkout →
+                Pay
               </button>
             )}
           </div>

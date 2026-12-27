@@ -1,13 +1,7 @@
 import { Link } from "@tanstack/react-router";
-import type { ReactNode } from "react";
 
-import { formatFullAddressLine } from "../lib/address-lookup";
-import {
-  formatReadableDate,
-  formatUsPhone,
-  sanitizeEmail,
-  sanitizeName,
-} from "../lib/booking-validation";
+import { cityState } from "../lib/address-format";
+import { formatReadableDate, sanitizeName } from "../lib/booking-validation";
 import type {
   BookingFormValues,
   BookingStep,
@@ -15,24 +9,32 @@ import type {
 } from "../lib/booking-validation";
 import {
   ADDON_PRICING,
+  LONG_DISTANCE_FREE_MILES,
+  MOVE_PACKAGES,
   REPLACEMENT_FEES,
   formatPriceCompact,
   formatRentalLength,
 } from "../lib/bundles";
+import {
+  gearFor,
+  helperCountLabel,
+  shortWindowLabel,
+} from "../lib/packing-help";
 import { formatCurrency } from "../lib/tax";
 
-/** Wizard panels the recap rows send the customer back to. */
+/** Wizard panels the recap edit pills send the customer back to. */
 export const REVIEW_EDIT_STEP = {
   order: 1,
   schedule: 2,
   details: 3,
+  helpers: 4,
 } as const satisfies Record<string, BookingStep>;
 
 interface BookingReviewStepProps {
   values: BookingFormValues;
-  orderLabel: string;
-  dueLabel: string;
   pickupDate: string;
+  /** Pre-tax order total (bin rental + extras + labor), before Stripe Tax. */
+  due: number;
   deposit: number;
   errors: FieldErrors;
   onAcceptChange: (accepted: boolean) => void;
@@ -43,37 +45,11 @@ interface BookingReviewStepProps {
 const describedBy = (...ids: (string | false)[]) =>
   ids.filter(Boolean).join(" ") || undefined;
 
-interface RecapRowProps {
-  label: string;
-  children: ReactNode;
-  editLabel?: string;
-  onEdit?: () => void;
-}
-
-const RecapRow = ({ label, children, editLabel, onEdit }: RecapRowProps) => (
-  <div className="review-recap-row">
-    <dt>{label}</dt>
-    <dd>
-      <span className="review-recap-value">{children}</span>
-      {onEdit && (
-        <button
-          type="button"
-          className="review-edit-btn"
-          aria-label={editLabel}
-          onClick={onEdit}
-        >
-          Edit
-        </button>
-      )}
-    </dd>
-  </div>
-);
-
+// oxlint-disable-next-line complexity -- one review pass renders move pass, agreement and signature together.
 export const BookingReviewStep = ({
   values,
-  orderLabel,
-  dueLabel,
   pickupDate,
+  due,
   deposit,
   errors,
   onAcceptChange,
@@ -81,83 +57,139 @@ export const BookingReviewStep = ({
   onEditStep,
 }: BookingReviewStepProps) => {
   const hasDeposit = deposit > 0;
-  const deliveryAddress = formatFullAddressLine({
-    street: values.deliveryStreet,
-    unit: values.deliveryUnit,
-    city: values.deliveryCity,
-    zip: values.deliveryZip,
-  });
-  const pickupAddress = values.samePickupAddress
-    ? undefined
-    : formatFullAddressLine({
-        street: values.pickupStreet,
-        unit: values.pickupUnit,
-        city: values.pickupCity,
-        zip: values.pickupZip,
-      });
+  const activePkg = MOVE_PACKAGES[values.pkg];
+  const { bins: totalBins, dollies: totalDollies } = gearFor(values);
+  const longDistance = values.outOfTownMove;
+  const helperWhen =
+    values.helperDay === "other"
+      ? `${formatReadableDate(values.helperOtherDate)} · ${shortWindowLabel(values.helperOtherWindow)}`
+      : `drop-off day (${formatReadableDate(values.deliveryDate)})`;
+  const deliveryCityLine = values.deliveryAddressVerified
+    ? `${cityState(values.deliveryCity)} ${values.deliveryZip}`
+    : "Select delivery address in Step 3";
+  const pickupCityLine = values.pickupAddressVerified
+    ? `${cityState(values.pickupCity)} ${values.pickupZip}`
+    : "Select pickup address in Step 3";
 
   return (
     <div className="wizard-body review-step">
-      <section className="review-recap" aria-labelledby="review-recap-title">
-        <h3 id="review-recap-title" className="review-section-title">
-          Your booking
-        </h3>
-        <dl className="review-recap-list">
-          <RecapRow
-            label="Order"
-            editLabel="Edit order"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.order)}
-          >
-            <span>{orderLabel}</span>
-            <span>{dueLabel}</span>
-          </RecapRow>
-          <RecapRow
-            label="Schedule"
-            editLabel="Edit schedule"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
-          >
-            <span>
-              Drop-off {formatReadableDate(values.deliveryDate)} ·{" "}
-              {values.deliveryWindow}
+      <section className="yb" aria-labelledby="review-recap-title">
+        <div className="yb-head">
+          <div className="yb-top">
+            <span className="yb-eyebrow" id="review-recap-title">
+              Your booking
             </span>
-            <span>
-              Pickup {formatReadableDate(pickupDate)} · {values.pickupWindow} (
-              {formatRentalLength(values.rentalDays)})
-            </span>
-          </RecapRow>
-          <RecapRow
-            label={pickupAddress ? "Addresses" : "Address"}
-            editLabel="Edit address"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.details)}
-          >
-            <span>
-              {pickupAddress ? "Drop-off: " : ""}
-              {deliveryAddress}
-            </span>
-            {pickupAddress && <span>Pickup: {pickupAddress}</span>}
-          </RecapRow>
-          <RecapRow
-            label="Contact"
-            editLabel="Edit contact"
-            onEdit={() => onEditStep(REVIEW_EDIT_STEP.details)}
-          >
-            <span>{sanitizeName(values.fullName)}</span>
-            <span>
-              {formatUsPhone(values.phone)} · {sanitizeEmail(values.email)}
-            </span>
-          </RecapRow>
-          {hasDeposit && (
-            <RecapRow label="Deposit">
-              <span>{formatCurrency(deposit)} refundable</span>
-            </RecapRow>
+            <button
+              type="button"
+              className="yb-edit"
+              aria-label="Edit order"
+              onClick={() => onEditStep(REVIEW_EDIT_STEP.order)}
+            >
+              Edit
+            </button>
+          </div>
+          <div className="yb-title">
+            <h3>{activePkg.name}</h3>
+            <b className="yb-total">
+              {formatCurrency(due)}
+              <small> + tax</small>
+            </b>
+          </div>
+          <p className="yb-package-detail">
+            {totalBins} bins · {totalDollies}{" "}
+            {totalDollies === 1 ? "dolly" : "dollies"} ·{" "}
+            {formatRentalLength(values.rentalDays)}
+          </p>
+          {longDistance && (
+            <p className="yb-package-detail">
+              Distance fee: {formatCurrency(ADDON_PRICING.outOfTownMove)} · stop
+              over {LONG_DISTANCE_FREE_MILES} mi from Searcy
+            </p>
           )}
-        </dl>
+        </div>
+
+        {values.helperOn && (
+          <div className="yb-help">
+            <i className="yb-dot" aria-hidden="true" />
+            <div className="yb-help-t">
+              <strong>Packing &amp; Loading Help</strong>
+              <span>Labor only · {helperWhen}</span>
+            </div>
+            <div className="yb-help-r">
+              <b>
+                {helperCountLabel(values.helperCrew)} × {values.helperHours} hrs
+              </b>
+              <button
+                type="button"
+                className="yb-edit"
+                aria-label="Edit packing and loading help"
+                onClick={() => onEditStep(REVIEW_EDIT_STEP.helpers)}
+              >
+                Edit
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="yb-band">
+          <div className="yb-bar">
+            <span className="yb-bl">Drop-off &amp; pickup</span>
+            <button
+              type="button"
+              className="yb-edit"
+              aria-label="Edit schedule"
+              onClick={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
+            >
+              Edit dates
+            </button>
+            <button
+              type="button"
+              className="yb-edit"
+              aria-label="Edit delivery and contact"
+              onClick={() => onEditStep(REVIEW_EDIT_STEP.details)}
+            >
+              Edit addresses
+            </button>
+          </div>
+          <div className="yb-sched">
+            <div className="yb-cell">
+              <span className="yb-lab">Drop-off</span>
+              <strong>
+                {formatReadableDate(values.deliveryDate)} ·{" "}
+                {shortWindowLabel(values.deliveryWindow)}
+              </strong>
+              <span>
+                {values.deliveryStreet}
+                {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""}
+              </span>
+              <span>{deliveryCityLine}</span>
+            </div>
+            <div className="yb-cell">
+              <span className="yb-lab">Pickup</span>
+              <strong>
+                {formatReadableDate(pickupDate)} ·{" "}
+                {shortWindowLabel(values.pickupWindow)}
+              </strong>
+              {values.samePickupAddress ? (
+                <span>Same as drop-off</span>
+              ) : (
+                <>
+                  <span>
+                    {values.pickupStreet}
+                    {values.pickupUnit ? `, ${values.pickupUnit}` : ""}
+                  </span>
+                  <span>{pickupCityLine}</span>
+                </>
+              )}
+            </div>
+          </div>
+        </div>
       </section>
 
-      <section className="agreement" aria-labelledby="agreement-title">
-        <h3 id="agreement-title" className="review-section-title">
-          ArkBins Arkansas Rental Agreement
-        </h3>
+      <details className="agreement">
+        <summary className="review-section-title">
+          Read rental agreement
+        </summary>
         <ol className="agreement-terms">
           <li>
             <h4>Rental period and extensions</h4>
@@ -167,9 +199,9 @@ export const BookingReviewStep = ({
                 ? "priced as 4 weeks"
                 : `${values.rentalDays} days`}
               ), from drop-off on {formatReadableDate(values.deliveryDate)} to
-              pickup on {formatReadableDate(pickupDate)}, with statewide
-              delivery and pickup (subject to route availability). Extra weeks
-              are {formatCurrency(ADDON_PRICING.extraWeek)} each.
+              pickup on {formatReadableDate(pickupDate)}, with delivery and
+              pickup as shown in your booking. Extra weeks are{" "}
+              {formatCurrency(ADDON_PRICING.extraWeek)} each.
             </p>
           </li>
           <li>
@@ -196,8 +228,22 @@ export const BookingReviewStep = ({
               billed only if missing or damaged beyond normal wear after pickup.
             </p>
           </li>
+          {values.helperOn && (
+            <li>
+              <h4>Packing and loading help (labor only, no truck)</h4>
+              <p>
+                ArkBins helpers (available nationwide) provide labor only: they
+                pack your home and load your bins and furniture into your
+                vehicle. ArkBins does not provide a truck, does not drive, and
+                helpers do not haul in their personal cars, including filled
+                red-lid donation bins. You bring and drive the SUV, truck, or
+                container and are responsible for securing the load. Pianos,
+                safes, and other very heavy items are excluded.
+              </p>
+            </li>
+          )}
         </ol>
-      </section>
+      </details>
 
       <fieldset className="sign-panel">
         <legend className="review-section-title">Agree and sign</legend>
@@ -215,7 +261,7 @@ export const BookingReviewStep = ({
             onChange={(e) => onAcceptChange(e.target.checked)}
           />
           <span>
-            I have read the agreement above and agree to the{" "}
+            I agree to the rental agreement,{" "}
             <Link to="/terms" className="auth-inline-link">
               Terms of Service
             </Link>
@@ -224,6 +270,15 @@ export const BookingReviewStep = ({
               Privacy Policy
             </Link>
             , and non-refundable booking policy.{" "}
+            {values.helperOn && (
+              <>
+                I also understand ArkBins provides labor-only help with no
+                moving truck, that helpers never drive my vehicle or carry my
+                belongings (including filled red-lid donation bins) in their
+                personal cars, and that I am responsible for securing the load
+                before driving.{" "}
+              </>
+            )}
             <span className="req-star" aria-hidden="true">
               *
             </span>
@@ -263,8 +318,7 @@ export const BookingReviewStep = ({
             </p>
           )}
           <span id="e-signature-hint" className="field-hint">
-            Your typed name is your electronic signature. Next you will pay on a
-            secure checkout page. No password needed.
+            Your typed name is your electronic signature.
           </span>
         </div>
       </fieldset>

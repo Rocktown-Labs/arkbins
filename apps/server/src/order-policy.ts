@@ -2,6 +2,28 @@
 import { createAccessControl } from "better-auth/plugins/access";
 import { z } from "zod";
 
+import {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  HELPER_RATE_CENTS,
+  helperDayModes,
+  helperMinHours,
+} from "./helper-pricing";
+
+export {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  HELPER_MIN_HOURS,
+  HELPER_RATE_CENTS,
+  helperDayModes,
+  helperMinHours,
+  laborCentsFor,
+} from "./helper-pricing";
+export type { HelperDayMode } from "./helper-pricing";
+
 // Ozark package prices by priced week. Two weeks is the standard price and each
 // week past two adds $49.99. One-week prices are set on their own so they end in
 // .99 (Mini $80), which means the 1-week saving is not always exactly $49.99.
@@ -58,6 +80,111 @@ export const cities = [
   "Jonesboro",
 ] as const;
 export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
+export type DeliveryWindow = (typeof windows)[number];
+
+export const helperInput = z
+  .strictObject({
+    crew: z.int().min(HELPER_MIN_CREW).max(HELPER_MAX_CREW),
+    hours: z.int().min(HELPER_MIN_HOURS).max(HELPER_MAX_HOURS),
+    dayMode: z.enum(helperDayModes),
+    // Only used (and required) for dayMode "other"; same-day help defaults to
+    // the bin drop-off date and window.
+    date: z.iso.date().optional(),
+    window: z.enum(windows).optional(),
+  })
+  .superRefine((value, ctx) => {
+    const minimum = helperMinHours(value.crew);
+    if (value.hours < minimum) {
+      ctx.addIssue({
+        code: "custom",
+        path: ["hours"],
+        message: `At least ${minimum} hours for ${value.crew} helpers`,
+      });
+    }
+    if (value.dayMode === "other") {
+      if (!value.date) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["date"],
+          message: "Choose a date for helper day",
+        });
+      }
+      if (!value.window) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["window"],
+          message: "Choose an arrival window for helper day",
+        });
+      }
+    } else {
+      // Same-day help always follows drop-off. Reject a stray date/window so
+      // clients do not think a second schedule was accepted.
+      if (value.date) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["date"],
+          message: "Same-day help follows your drop-off date",
+        });
+      }
+      if (value.window) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["window"],
+          message: "Same-day help follows your drop-off window",
+        });
+      }
+    }
+  });
+export type HelperInput = z.infer<typeof helperInput>;
+// Persisted and returned shape: the helper day is always resolved to a date
+// and window so receipts and dispatch never have to infer it.
+export const orderHelpersSchema = z.strictObject({
+  crew: z.int().min(HELPER_MIN_CREW).max(HELPER_MAX_CREW),
+  hours: z.int().min(HELPER_MIN_HOURS).max(HELPER_MAX_HOURS),
+  dayMode: z.enum(helperDayModes),
+  date: z.iso.date(),
+  window: z.enum(windows),
+});
+export type OrderHelpers = z.infer<typeof orderHelpersSchema>;
+export const parseStoredHelpers = (
+  value: string | null | undefined
+): OrderHelpers | null => {
+  if (!value) {
+    return null;
+  }
+  try {
+    const parsed = orderHelpersSchema.safeParse(JSON.parse(value));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+export const resolveHelpers = (
+  helpers: HelperInput | null | undefined,
+  schedule: { startDate: string; deliveryWindow: DeliveryWindow }
+): OrderHelpers | null => {
+  if (!helpers) {
+    return null;
+  }
+  return {
+    crew: helpers.crew,
+    hours: helpers.hours,
+    dayMode: helpers.dayMode,
+    date:
+      helpers.dayMode === "same"
+        ? schedule.startDate
+        : (helpers.date ?? schedule.startDate),
+    window:
+      helpers.dayMode === "same"
+        ? schedule.deliveryWindow
+        : (helpers.window ?? schedule.deliveryWindow),
+  };
+};
+export const helperLineDescription = (helpers: {
+  crew: number;
+  hours: number;
+}) =>
+  `${helpers.crew} helper${helpers.crew === 1 ? "" : "s"} × ${helpers.hours} hrs @ $${HELPER_RATE_CENTS / 100}/hr · Labor only, no truck`;
 // Bookings accept any US city name. Free text that names a service city in another case or
 // spacing, or with an Arkansas suffix ("Searcy, AR"), is stored under the canonical name.
 // quote() runs the same function, so lookup and storage agree.
@@ -247,6 +374,21 @@ export const bookingTimeError = (
   return null;
 };
 
+// Same-day help follows the bin delivery window; another day must be on or after
+// drop-off and still passes the normal lead-time/window rules.
+export const helperScheduleError = (
+  helpers: OrderHelpers | null,
+  startDate: string
+): string | null => {
+  if (helpers?.dayMode !== "other") {
+    return null;
+  }
+  if (helpers.date < startDate) {
+    return "Helper day must be on or after your drop-off date";
+  }
+  return bookingTimeError(helpers.date, helpers.window);
+};
+
 const kit = z.enum(["1br", "2br", "3br", "4br"]);
 // A rental length comes as `days` (7, 14, 21, 28 or 30) or, from older clients,
 // as `weeks` (1 to 4, meaning weeks x 7 days). Both may be sent if they agree.
@@ -306,6 +448,7 @@ export const orderFields = z.strictObject({
     .trim()
     .regex(/^\+?[\d\s().-]{7,20}$/u),
   notes: z.string().trim().max(500).optional(),
+  helpers: helperInput.optional(),
 });
 export const orderInput = withRentalLength(orderFields);
 export const orderAction = z.discriminatedUnion("action", [

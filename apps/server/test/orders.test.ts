@@ -218,6 +218,117 @@ describe("orders", () => {
     });
   });
 
+  test("stores Packing & Loading Help on a booking and returns it everywhere", async () => {
+    const plain = await bookOrder(alex, {
+      startDate: future(13),
+      deliveryAddress: "54 Plain Lane, Searcy",
+    });
+    expect(plain.helpers).toBeNull();
+    expect(plain.laborCents).toBe(0);
+
+    const created = await book(alex, {
+      startDate: future(11),
+      deliveryAddress: "55 Helper Way, Searcy",
+      helpers: {
+        crew: 3,
+        hours: 4,
+        dayMode: "other",
+        date: future(12),
+        window: "14-16",
+      },
+    });
+    expect(created.status).toBe(201);
+    const order = created.body as Order;
+    expect(order.helpers).toEqual({
+      crew: 3,
+      hours: 4,
+      dayMode: "other",
+      date: future(12),
+      window: "14-16",
+    });
+    expect(order.laborCents).toBe(66_000);
+    expect(order.subtotalCents).toBe(19_900 + 66_000);
+    // Stripe Tax calculates destination tax at checkout, so direct orders carry no tax total.
+    expect(order.taxRateBps).toBeNull();
+    expect(order.taxCents).toBeNull();
+    expect(order.totalCents).toBeNull();
+
+    const fetched = await bodyOf<Order>(alex, "GET", `/api/orders/${order.id}`);
+    expect(fetched).toMatchObject({
+      helpers: order.helpers,
+      laborCents: 66_000,
+      subtotalCents: 85_900,
+    });
+    const list = await bodyOf<Order[]>(alex, "GET", "/api/orders");
+    const listed = list.find((row) => row.id === order.id);
+    expect(listed).toMatchObject({
+      helpers: order.helpers,
+      laborCents: 66_000,
+    });
+    const cancelled = await bodyOf<Order>(
+      admin,
+      "PATCH",
+      `/api/orders/${order.id}`,
+      { action: "cancel", reason: "helper test" }
+    );
+    expect(cancelled.status).toBe("cancelled");
+    expect(cancelled.helpers).toEqual(order.helpers);
+    expect(cancelled.laborCents).toBe(66_000);
+
+    const sameDay = await bookOrder(sam, {
+      startDate: future(20),
+      deliveryAddress: "56 Helper Way, Searcy",
+      helpers: { crew: 2, hours: 3, dayMode: "same" },
+    });
+    expect(sameDay.helpers).toEqual({
+      crew: 2,
+      hours: 3,
+      dayMode: "same",
+      date: future(20),
+      window: "10-12",
+    });
+    expect(sameDay.laborCents).toBe(33_000);
+  });
+
+  test("rejects invalid helper selections and helper days before drop-off", async () => {
+    for (const helpers of [
+      { crew: 0, hours: 2, dayMode: "same" },
+      { crew: 5, hours: 2, dayMode: "same" },
+      { crew: 1, hours: 1, dayMode: "same" },
+      { crew: 4, hours: 3, dayMode: "same" },
+      { crew: 2, hours: 7, dayMode: "same" },
+      { crew: 2, hours: 3, dayMode: "other" },
+      { crew: 2, hours: 3, dayMode: "other", date: future(12) },
+      {
+        crew: 2,
+        hours: 3,
+        dayMode: "other",
+        date: future(12),
+        window: "99-00",
+      },
+      { crew: 2, hours: 3, dayMode: "later" },
+      { crew: 2, hours: 3, dayMode: "same", extra: true },
+    ]) {
+      // oxlint-disable-next-line no-await-in-loop
+      expect(await bookStatus(alex, { helpers })).toBe(400);
+    }
+    const before = await book(alex, {
+      startDate: future(10),
+      deliveryAddress: "57 Helper Way, Searcy",
+      helpers: {
+        crew: 2,
+        hours: 3,
+        dayMode: "other",
+        date: future(9),
+        window: "10-12",
+      },
+    });
+    expect(before.status).toBe(400);
+    expect(before.body).toMatchObject({
+      error: "Helper day must be on or after your drop-off date",
+    });
+  });
+
   test("concurrent bookings never oversell the last totes", async () => {
     const results = await Promise.all(
       Array.from({ length: 20 }, (_, i) => book(customer(`u-burst-${i}`)))

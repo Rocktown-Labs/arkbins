@@ -9,7 +9,6 @@ import Animated, {
   withSpring,
 } from "react-native-reanimated";
 
-import { DiamondMark } from "@/components/vibrant/hero";
 import { Icon, Pill } from "@/components/vibrant/kit";
 import type { PillTone } from "@/components/vibrant/kit";
 import { PressScale, SPRING, useMotion } from "@/components/vibrant/motion";
@@ -199,206 +198,276 @@ export const PackageCard = ({
 };
 
 // ---------------------------------------------------------------------------
-// ReceiptCard: deep pine ticket with perforations and edge notches.
+// BookingCard: Sign & pay recap that mirrors the web "Your booking" card.
+// Pine header with package and total, optional helper row, then a cream band
+// with drop-off and pickup side by side.
 // ---------------------------------------------------------------------------
-export interface ReceiptLine {
-  key: string;
+export interface BookingStop {
   label: string;
-  detail?: string;
-  value: string;
-  /** Square colour marker before the label (red donation bin). */
-  dot?: string;
-  muted?: boolean;
+  when: string;
+  lines: string[];
 }
 
-const Perforation = () => (
-  <View
-    style={{ height: 22, justifyContent: "center", marginHorizontal: -18 }}
-    accessibilityElementsHidden
+const CREAM_SOFT = "rgba(255,240,214,0.72)";
+
+const EditChip = ({
+  label,
+  onPress,
+  onPine,
+  accessibilityLabel,
+}: {
+  label: string;
+  onPress: () => void;
+  onPine?: boolean;
+  accessibilityLabel?: string;
+}) => (
+  <PressScale
+    onPress={onPress}
+    accessibilityLabel={accessibilityLabel ?? label}
+    hitSlop={6}
+    style={{
+      paddingHorizontal: 11,
+      paddingVertical: 6,
+      borderRadius: 999,
+      borderWidth: 1,
+      borderColor: onPine ? "rgba(255,240,214,0.32)" : C.creamBorder,
+      backgroundColor: onPine ? "rgba(255,255,255,0.06)" : C.white,
+    }}
   >
-    <View
+    <Text
       style={{
-        marginHorizontal: 22,
-        borderTopWidth: 1.5,
-        borderStyle: "dashed",
-        borderColor: "rgba(255,240,214,0.28)",
+        fontFamily: FONTS.bodyBold,
+        fontSize: 12.5,
+        color: onPine ? C.cream : C.pine,
       }}
-    />
-    {(["left", "right"] as const).map((side) => (
-      <View
-        key={side}
-        style={{
-          position: "absolute",
-          [side]: -11,
-          top: 0,
-          width: 22,
-          height: 22,
-          borderRadius: 11,
-          backgroundColor: C.creamBg,
-        }}
-      />
+    >
+      {label}
+    </Text>
+  </PressScale>
+);
+
+const StopCell = ({
+  stop,
+  divider,
+}: {
+  stop: BookingStop;
+  divider?: boolean;
+}) => (
+  <View
+    style={{
+      flex: 1,
+      gap: 3,
+      padding: 14,
+      borderLeftWidth: divider ? 1 : 0,
+      borderColor: C.creamBorder,
+    }}
+    accessible
+    accessibilityLabel={`${stop.label}: ${stop.when}. ${stop.lines.join(", ")}`}
+  >
+    <Text style={[TYPE.eyebrow, { color: C.inkSoft }]}>{stop.label}</Text>
+    <Text style={{ fontFamily: FONTS.bodyBold, fontSize: 14, color: C.pine }}>
+      {stop.when}
+    </Text>
+    {stop.lines.map((line) => (
+      <Text key={line} style={[TYPE.body, { fontSize: 13, lineHeight: 18 }]}>
+        {line}
+      </Text>
     ))}
   </View>
 );
 
-export const ReceiptCard = ({
-  orderRef,
-  lines,
-  meta,
-  totalLabel,
+export const BookingCard = ({
+  title,
   total,
-  footnote,
+  detail,
+  notes,
+  helper,
+  dropoff,
+  pickup,
+  onEditOrder,
+  onEditHelper,
+  onEditDates,
+  onEditAddresses,
 }: {
-  orderRef?: string;
-  lines: ReceiptLine[];
-  meta: ReceiptLine[];
-  totalLabel: string;
+  title: string;
   total: string;
-  footnote?: string;
+  detail: string;
+  /** Extra one-line facts under the package line (add-ons, distance fee). */
+  notes: string[];
+  helper?: { when: string; crew: string };
+  dropoff: BookingStop;
+  pickup: BookingStop;
+  onEditOrder: () => void;
+  onEditHelper: () => void;
+  onEditDates: () => void;
+  onEditAddresses: () => void;
 }) => (
   <View
+    testID="booking-card"
     style={{
       borderRadius: RADIUS.receipt,
       borderCurve: "continuous",
       boxShadow: SHADOW.receipt,
-      paddingHorizontal: 18,
-      paddingVertical: 16,
+      borderWidth: 1,
+      borderColor: C.creamBorder,
+      backgroundColor: C.white,
       overflow: "hidden",
     }}
   >
-    <LinearGradient
-      colors={[C.pineCard, C.pine, C.pineDeep]}
-      start={{ x: 0, y: 0 }}
-      end={{ x: 0.4, y: 1 }}
-      style={{ position: "absolute", inset: 0 }}
-    />
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-        <DiamondMark size={26} />
-        <Text style={[TYPE.wordmark, { fontSize: 15 }]}>ARKBINS</Text>
+    <View style={{ padding: 16, gap: 8 }}>
+      <LinearGradient
+        colors={[C.pineCard, C.pine, C.pineDeep]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 0.4, y: 1 }}
+        style={{ position: "absolute", inset: 0 }}
+      />
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          justifyContent: "space-between",
+        }}
+      >
+        <Text style={[TYPE.eyebrow, { color: CREAM_SOFT }]}>Your booking</Text>
+        <EditChip
+          label="Edit"
+          accessibilityLabel="Edit order"
+          onPine
+          onPress={onEditOrder}
+        />
       </View>
-      <Text style={[TYPE.eyebrow, { color: C.coral }]}>
-        {orderRef ? `Order #${orderRef}` : "New order"}
-      </Text>
-    </View>
-    <Perforation />
-    <View style={{ gap: 12 }}>
-      {lines.map((l) => (
-        <View
-          key={l.key}
-          style={{ flexDirection: "row", gap: 12, alignItems: "flex-start" }}
-          accessible
-          accessibilityLabel={`${l.label}${l.detail ? `, ${l.detail}` : ""}: ${l.value}`}
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "flex-start",
+          justifyContent: "space-between",
+          gap: 12,
+        }}
+      >
+        <Text
+          style={[
+            TYPE.cardTitle,
+            { fontSize: 22, lineHeight: 27, color: C.cream, flexShrink: 1 },
+          ]}
         >
-          {l.dot ? (
-            <View
-              style={{
-                width: 10,
-                height: 10,
-                borderRadius: 3,
-                marginTop: 5,
-                backgroundColor: l.dot,
-              }}
-            />
-          ) : null}
-          <View style={{ flex: 1, gap: 2 }}>
-            <Text
-              style={{
-                fontFamily: FONTS.bodyBold,
-                fontSize: 14.5,
-                color: l.muted ? "rgba(255,240,214,0.78)" : C.cream,
-              }}
-            >
-              {l.label}
-            </Text>
-            {l.detail ? (
-              <Text
-                style={{
-                  fontFamily: FONTS.bodyMedium,
-                  fontSize: 12,
-                  color: "rgba(255,240,214,0.62)",
-                }}
-              >
-                {l.detail}
-              </Text>
-            ) : null}
-          </View>
-          <Text
-            style={[
-              TYPE.mono,
-              { fontSize: 14.5, color: l.muted ? "#A9D1C0" : C.cream },
-            ]}
-          >
-            {l.value}
-          </Text>
-        </View>
-      ))}
-    </View>
-    <Perforation />
-    <View style={{ gap: 6 }}>
-      {meta.map((m) => (
-        <View
-          key={m.key}
-          style={{ flexDirection: "row", justifyContent: "space-between" }}
-        >
-          <Text style={[TYPE.eyebrow, { color: "rgba(255,240,214,0.6)" }]}>
-            {m.label}
-          </Text>
-          <Text
-            style={{
-              fontFamily: FONTS.bodyBold,
-              fontSize: 12.5,
-              color: m.muted ? C.coral : C.cream,
-              flexShrink: 1,
-              textAlign: "right",
-            }}
-          >
-            {m.value}
-          </Text>
-        </View>
-      ))}
-    </View>
-    <Perforation />
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "flex-end",
-        justifyContent: "space-between",
-        gap: 12,
-      }}
-      accessible
-      accessibilityLabel={`${totalLabel}: ${total}`}
-    >
-      <View style={{ gap: 4, flexShrink: 1 }}>
-        <Text style={[TYPE.eyebrow, { color: "rgba(255,240,214,0.7)" }]}>
-          {totalLabel}
+          {title}
         </Text>
-        {footnote ? (
+        <View style={{ alignItems: "flex-end" }}>
+          <Text style={[TYPE.price, { fontSize: 22, color: C.coral }]}>
+            {total}
+          </Text>
           <Text
             style={{
               fontFamily: FONTS.bodyMedium,
-              fontSize: 11.5,
-              color: "rgba(255,240,214,0.6)",
+              fontSize: 12,
+              color: CREAM_SOFT,
             }}
           >
-            {footnote}
+            + tax
           </Text>
-        ) : null}
+        </View>
       </View>
       <Text
-        style={[TYPE.total, { color: C.coral }]}
-        maxFontSizeMultiplier={1.3}
-        adjustsFontSizeToFit
-        numberOfLines={1}
+        style={{ fontFamily: FONTS.bodyMedium, fontSize: 13.5, color: C.cream }}
       >
-        {total}
+        {detail}
       </Text>
+      {notes.map((note) => (
+        <Text
+          key={note}
+          style={{
+            fontFamily: FONTS.bodyMedium,
+            fontSize: 12.5,
+            color: CREAM_SOFT,
+          }}
+        >
+          {note}
+        </Text>
+      ))}
+    </View>
+
+    {helper ? (
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 10,
+          paddingHorizontal: 16,
+          paddingVertical: 12,
+          backgroundColor: C.pineCard,
+          borderTopWidth: 1,
+          borderColor: "rgba(255,240,214,0.12)",
+        }}
+        accessible={false}
+      >
+        <View
+          style={{
+            width: 9,
+            height: 9,
+            borderRadius: 5,
+            backgroundColor: C.coral,
+          }}
+        />
+        <View style={{ flex: 1, gap: 2 }}>
+          <Text
+            style={{ fontFamily: FONTS.bodyBold, fontSize: 14, color: C.cream }}
+          >
+            Packing & Loading Help
+          </Text>
+          <Text
+            style={{
+              fontFamily: FONTS.bodyMedium,
+              fontSize: 12,
+              color: CREAM_SOFT,
+            }}
+          >
+            Labor only · {helper.when}
+          </Text>
+          <Text style={[TYPE.mono, { fontSize: 12.5, color: C.coral }]}>
+            {helper.crew}
+          </Text>
+        </View>
+        <EditChip
+          label="Edit"
+          accessibilityLabel="Edit packing and loading help"
+          onPine
+          onPress={onEditHelper}
+        />
+      </View>
+    ) : null}
+
+    <View style={{ backgroundColor: C.creamBg }}>
+      <View
+        style={{
+          flexDirection: "row",
+          alignItems: "center",
+          gap: 8,
+          paddingHorizontal: 14,
+          paddingVertical: 10,
+          borderBottomWidth: 1,
+          borderColor: C.creamBorder,
+        }}
+      >
+        <View style={{ flex: 1, minWidth: 0 }}>
+          <Text style={[TYPE.eyebrow, { color: C.inkSoft }]}>
+            Drop-off & pickup
+          </Text>
+        </View>
+        <EditChip
+          label="Edit dates"
+          accessibilityLabel="Edit schedule"
+          onPress={onEditDates}
+        />
+        <EditChip
+          label="Edit addresses"
+          accessibilityLabel="Edit delivery and contact"
+          onPress={onEditAddresses}
+        />
+      </View>
+      <View style={{ flexDirection: "row" }}>
+        <StopCell stop={dropoff} />
+        <StopCell stop={pickup} divider />
+      </View>
     </View>
   </View>
 );

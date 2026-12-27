@@ -271,8 +271,8 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   .use("/api/*", async (c, proceed) => {
     const cost = new Map([
       ["/api/address-search", 1],
-      ["/api/move-route", 3],
-      ["/api/checkout", 3],
+      ["/api/move-route", 5],
+      ["/api/checkout", 5],
     ]).get(c.req.path);
     if (
       cost &&
@@ -309,7 +309,10 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       return c.json({ error: "Select both addresses" }, 400);
     }
     if (!c.env.RADAR_SECRET_KEY) {
-      return c.json({ error: "Route lookup unavailable" }, 503);
+      return c.json(
+        { error: "Distance check unavailable. Please try again." },
+        503
+      );
     }
     try {
       const route = await routeQuote(c.env.RADAR_SECRET_KEY, input.data);
@@ -317,7 +320,10 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         ? c.json({ ...route, taxRateBps: taxRateFor(route.city) })
         : c.json({ error: "Check the street number and ZIP code." }, 400);
     } catch {
-      return c.json({ error: "Route lookup unavailable" }, 503);
+      return c.json(
+        { error: "Distance check unavailable. Please try again." },
+        503
+      );
     }
   })
   .post("/api/quote", async (c) => {
@@ -384,7 +390,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         route.travel !== Boolean(extras?.travel)
       ) {
         return c.json(
-          { error: "Recheck your addresses and pickup fee before paying." },
+          { error: "Recheck your addresses and distance fee before paying." },
           400
         );
       }

@@ -13,6 +13,7 @@ export {
   getMaxDeliveryDate,
   getMinDeliveryDate,
   reconcileDeliveryTiming,
+  sanitizeName,
   validateFullBooking,
   validateStep,
 } from "../../web/src/lib/booking-validation";
@@ -27,6 +28,7 @@ export {
   ADDON_PRICING,
   MOVE_PACKAGES,
   PACKAGE_ORDER,
+  LONG_DISTANCE_FREE_MILES,
   RENTAL_DAYS_OPTIONS,
   REPLACEMENT_FEES,
   formatPackagePickerMeta,
@@ -51,3 +53,20 @@ export {
   windowText,
 } from "../../web/src/lib/order-display";
 export { stickerUrl } from "../../web/src/lib/stickers";
+export { cityState } from "../../web/src/lib/address-format";
+export {
+  HELPER_MAX_CREW,
+  HELPER_MAX_HOURS,
+  HELPER_MIN_CREW,
+  helperCountLabel,
+  helperLaborTotal,
+  helperLine,
+  helperMinHours,
+  helperRecommendationFor,
+  packageShortName,
+  shortWindowLabel,
+} from "../../web/src/lib/packing-help";
+export type {
+  HelperDayMode,
+  HelperInput,
+} from "../../web/src/lib/packing-help";

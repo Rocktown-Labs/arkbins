@@ -57,6 +57,9 @@ export const pendingOrders = pgTable(
     contactPhone: text("contact_phone").notNull(),
     notes: text("notes"),
     subtotalCents: integer("subtotal_cents").notNull(),
+    // Resolved Packing & Loading Help selection JSON ({crew,hours,dayMode,date,window}) or null.
+    helpers: text("helpers"),
+    laborCents: integer("labor_cents").notNull().default(0),
     taxRateBps: integer("tax_rate_bps"),
     taxCents: integer("tax_cents"),
     totalCents: integer("total_cents"),

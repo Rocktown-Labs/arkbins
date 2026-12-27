@@ -1,7 +1,8 @@
 import { Link, createFileRoute } from "@tanstack/react-router";
 
-import { BinsShowcase } from "../components/BinsShowcase";
+import { BinsShowcase } from "../components/bins-showcase";
 import { FamilyAppShowcase } from "../components/family-app-showcase";
+import { HelpersBand } from "../components/helpers-band";
 import { MoveEstimator } from "../components/move-estimator";
 import { PackagesAndSizing } from "../components/packages-and-sizing";
 import {
@@ -72,6 +73,7 @@ const HomePage = () => (
 
     <BinsShowcase />
     <PackagesAndSizing />
+    <HelpersBand />
     <HowItWorksBand />
     <FamilyAppShowcase />
     <StatewideAndFaq />

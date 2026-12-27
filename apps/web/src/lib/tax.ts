@@ -3,6 +3,7 @@ import {
   LONG_DISTANCE_FREE_MILES,
   MOVE_PACKAGES,
   extraWeeksFor,
+  formatRentalLength,
   includedRental,
 } from "./bundles";
 import type { PackageKey, RentalDays } from "./bundles";
@@ -192,8 +193,8 @@ export const calculateOrderPricing = (
   const lineItems: OrderLineItem[] = [
     {
       id: "package",
-      label: `${pkgSpec.name} (${pkgSpec.bins} bins, ${pkgSpec.dollies} ${dollyWord})`,
-      detail: `${included.label} · statewide delivery & pickup`,
+      label: pkgSpec.name,
+      detail: `${pkgSpec.bins} bins · ${pkgSpec.dollies} ${dollyWord} · ${formatRentalLength(input.rentalDays)}`,
       amount: packagePrice,
     },
   ];
@@ -256,8 +257,8 @@ export const calculateOrderPricing = (
   if (outOfTownPrice > 0) {
     lineItems.push({
       id: "out-of-town",
-      label: `Long-distance pickup (>${LONG_DISTANCE_FREE_MILES} mi)`,
-      detail: "Cross-city / cross-state return trip",
+      label: "Distance fee",
+      detail: `Farthest stop over ${LONG_DISTANCE_FREE_MILES} driving miles from Searcy`,
       amount: outOfTownPrice,
     });
   }
