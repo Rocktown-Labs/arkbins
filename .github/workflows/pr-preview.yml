@@ -103,6 +103,64 @@ jobs:
           derived=$(printf '%s' "arkbins-preview:${STAGE}:${CLOUDFLARE_API_TOKEN}" | sha256sum | awk '{print $1}')
           echo "::add-mask::$derived"
           echo "BETTER_AUTH_SECRET=$derived" >> "$GITHUB_ENV"
+      - name: Configure preview test checkout
+        # Previews only ever get a Stripe sandbox key. Each preview gets its
+        # own test-mode webhook endpoint; Stripe shows a signing secret only
+        # when an endpoint is created, so a new endpoint is made per deploy and
+        # the old ones are removed only after the new deploy is verified.
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STRIPE_TEST_SECRET_KEY:-}" ]; then
+            echo "::notice::STRIPE_TEST_SECRET_KEY is not set, so checkout stays off on this preview."
+            exit 0
+          fi
+          if ! printf '%s' "$STRIPE_TEST_SECRET_KEY" | grep -Eq '^(sk|rk)_test_'; then
+            echo "STRIPE_TEST_SECRET_KEY must be a Stripe test-mode key (sk_test_ or rk_test_). Refusing to use it on a preview." >&2
+            exit 1
+          fi
+          # A Stripe outage or a key without webhook access leaves this preview
+          # without checkout instead of failing the whole preview.
+          skip() {
+            echo "::warning::$1 Checkout stays off on this preview."
+            exit 0
+          }
+          url="https://${STAGE}-api.arkbins.com/api/auth/stripe/webhook"
+          ids=""
+          after=""
+          while :; do
+            page=$(curl -fsS --retry 2 --max-time 30 -G -u "$STRIPE_TEST_SECRET_KEY:" https://api.stripe.com/v1/webhook_endpoints -d limit=100 ${after:+-d starting_after="$after"}) ||
+              skip "Could not list Stripe test webhooks."
+            ids="$ids $(printf '%s' "$page" | jq -r --arg u "$url" '.data[] | select(.url == $u) | .id')"
+            [ "$(printf '%s' "$page" | jq -r '.has_more')" = "true" ] || break
+            after=$(printf '%s' "$page" | jq -r '.data[-1].id')
+          done
+          created=$(curl -fsS --max-time 30 -u "$STRIPE_TEST_SECRET_KEY:" https://api.stripe.com/v1/webhook_endpoints \
+            -d url="$url" \
+            -d description="ArkBins preview ${STAGE} (test mode)" \
+            -d "enabled_events[]=checkout.session.completed" \
+            -d "enabled_events[]=checkout.session.async_payment_succeeded" \
+            -d "enabled_events[]=checkout.session.async_payment_failed" \
+            -d "enabled_events[]=checkout.session.expired" \
+            -d "enabled_events[]=charge.refunded" \
+            -d "enabled_events[]=refund.created") ||
+            skip "Could not create a Stripe test webhook."
+          if [ "$(printf '%s' "$created" | jq -r '.livemode')" != "false" ]; then
+            echo "Stripe returned a live-mode webhook endpoint. Refusing to continue." >&2
+            exit 1
+          fi
+          webhook_secret=$(printf '%s' "$created" | jq -r '.secret // empty')
+          if [ -z "$webhook_secret" ]; then
+            skip "Stripe did not return a webhook signing secret."
+          fi
+          echo "::add-mask::$webhook_secret"
+          {
+            echo "STRIPE_PREVIEW_WEBHOOK_ID=$(printf '%s' "$created" | jq -r '.id')"
+            echo "STRIPE_STALE_WEBHOOK_IDS=$(printf '%s' "$ids" | xargs)"
+            echo "STRIPE_SECRET_KEY=$STRIPE_TEST_SECRET_KEY"
+            echo "STRIPE_WEBHOOK_SECRET=$webhook_secret"
+          } >> "$GITHUB_ENV"
       - name: Check Cloudflare credentials
         working-directory: packages/infra
         run: bunx alchemy provider check-env --provider Cloudflare --no-input
@@ -112,6 +170,7 @@ jobs:
         working-directory: packages/infra
         run: bunx alchemy deploy --stage "$STAGE" --yes --no-input
       - name: Verify preview URLs and noindex
+        id: verify
         run: |
           web="https://${STAGE}.arkbins.com"
           server="https://${STAGE}-api.arkbins.com"
@@ -144,6 +203,25 @@ jobs:
             echo "- Web: $web"
             echo "- Server: $server"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Remove stale preview test webhooks
+        if: success() && env.STRIPE_STALE_WEBHOOK_IDS != ''
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          for id in $STRIPE_STALE_WEBHOOK_IDS; do
+            if [ "$id" != "$STRIPE_PREVIEW_WEBHOOK_ID" ]; then
+              curl -fsS --retry 2 --max-time 30 -X DELETE -u "$STRIPE_TEST_SECRET_KEY:" "https://api.stripe.com/v1/webhook_endpoints/$id" >/dev/null ||
+                echo "::warning::Could not delete stale Stripe test webhook $id."
+            fi
+          done
+      - name: Remove new preview test webhook after a failed deploy
+        if: (failure() || cancelled()) && steps.verify.outcome != 'success' && env.STRIPE_PREVIEW_WEBHOOK_ID != ''
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          curl -fsS --max-time 30 -X DELETE -u "$STRIPE_TEST_SECRET_KEY:" \
+            "https://api.stripe.com/v1/webhook_endpoints/$STRIPE_PREVIEW_WEBHOOK_ID" >/dev/null
 
   destroy:
     if: >-
@@ -195,3 +273,32 @@ jobs:
       - name: Destroy preview
         working-directory: packages/infra
         run: bunx alchemy destroy --stage "$STAGE" --yes --no-input
+      - name: Remove preview test webhook
+        if: always()
+        env:
+          STRIPE_TEST_SECRET_KEY: ${{ secrets.STRIPE_TEST_SECRET_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${STRIPE_TEST_SECRET_KEY:-}" ]; then
+            exit 0
+          fi
+          if ! printf '%s' "$STRIPE_TEST_SECRET_KEY" | grep -Eq '^(sk|rk)_test_'; then
+            echo "STRIPE_TEST_SECRET_KEY is not a test-mode key. Skipping webhook cleanup." >&2
+            exit 0
+          fi
+          url="https://${STAGE}-api.arkbins.com/api/auth/stripe/webhook"
+          ids=""
+          after=""
+          while :; do
+            page=$(curl -fsS --retry 2 --max-time 30 -G -u "$STRIPE_TEST_SECRET_KEY:" https://api.stripe.com/v1/webhook_endpoints -d limit=100 ${after:+-d starting_after="$after"}) || {
+              echo "::warning::Could not list Stripe test webhooks. Skipping cleanup."
+              exit 0
+            }
+            ids="$ids $(printf '%s' "$page" | jq -r --arg u "$url" '.data[] | select(.url == $u) | .id')"
+            [ "$(printf '%s' "$page" | jq -r '.has_more')" = "true" ] || break
+            after=$(printf '%s' "$page" | jq -r '.data[-1].id')
+          done
+          for id in $ids; do
+            curl -fsS --retry 2 --max-time 30 -X DELETE -u "$STRIPE_TEST_SECRET_KEY:" "https://api.stripe.com/v1/webhook_endpoints/$id" >/dev/null ||
+              echo "::warning::Could not delete Stripe test webhook $id."
+          done
