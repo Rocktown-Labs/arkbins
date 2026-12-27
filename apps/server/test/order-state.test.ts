@@ -16,7 +16,7 @@ import {
   transitionOrder,
 } from "../src/order-state";
 import type { LifecycleStatus } from "../src/order-state";
-import { statements } from "./harness";
+import { statements, HOOK_TIMEOUT_MS } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
   "../../../packages/infra/migrations/",
@@ -63,10 +63,10 @@ beforeAll(async () => {
   await mf.ready;
   db = await mf.getD1Database("DB");
   await applyMigrations(db);
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await mf?.dispose();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 describe("order state machine", () => {
   test("every allowed happy-path and terminal transition passes", () => {

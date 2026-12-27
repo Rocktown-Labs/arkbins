@@ -17,7 +17,13 @@ import type {
   StaffMember,
 } from "../src/dispatch";
 import type { Order } from "../src/orders";
-import { admin, customer, future, startWorker } from "./harness";
+import {
+  admin,
+  customer,
+  future,
+  startWorker,
+  HOOK_TIMEOUT_MS,
+} from "./harness";
 
 const owner = customer("u-owner");
 const stranger = customer("u-stranger");
@@ -85,13 +91,13 @@ const loadFully = async (order: Order) => {
 
 beforeAll(async () => {
   worker = await startWorker();
-});
+}, HOOK_TIMEOUT_MS);
 beforeEach(async () => {
   await worker.reset();
-});
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await worker.dispose();
-});
+}, HOOK_TIMEOUT_MS);
 
 describe("admin only", () => {
   test("customers cannot reach roster, dispatch or fleet", async () => {

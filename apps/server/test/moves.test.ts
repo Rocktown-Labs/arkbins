@@ -11,7 +11,13 @@ import {
 import { canonicalBinCode } from "../src/bin-code";
 import type { Bin, Helper, Move } from "../src/moves";
 import type { AuditEvent, Order } from "../src/orders";
-import { admin, customer, future, startWorker } from "./harness";
+import {
+  admin,
+  customer,
+  future,
+  startWorker,
+  HOOK_TIMEOUT_MS,
+} from "./harness";
 
 const owner = customer("u-owner");
 const kim = customer("u-kim");
@@ -81,13 +87,13 @@ const addBins = (id: string, codes: string[], user = owner) =>
 
 beforeAll(async () => {
   worker = await startWorker();
-});
+}, HOOK_TIMEOUT_MS);
 beforeEach(async () => {
   await worker.reset();
-});
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await worker.dispose();
-});
+}, HOOK_TIMEOUT_MS);
 
 describe("bin codes", () => {
   test("canonicalizes printed codes, scanned URLs and sloppy typing", () => {
