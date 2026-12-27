@@ -8,10 +8,13 @@ import { sendOrderConfirmationEmail, sendRefundReceiptEmail } from "./email";
 import { kits } from "./order-policy";
 import { isDeadLetterQueue, isOrderQueueEvent } from "./queue-events";
 import type { OrderQueueEvent } from "./queue-events";
-import { notifyOps, startRentalLifecycleWorkflow } from "./rental-lifecycle";
+import { notifyOps } from "./rental-lifecycle";
+import { syncRentalTimeline } from "./rental-timeline";
+import type { TimelineEnv } from "./rental-timeline";
 
 export interface QueueConsumerEnv extends AuthBindings {
   DB: D1Database;
+  RENTAL_TIMELINE?: TimelineEnv["RENTAL_TIMELINE"];
 }
 
 const alreadyHandled = (db: D1Database, orderId: string, action: string) =>
@@ -154,7 +157,7 @@ export const processOrderQueueEvent = async (
   } else {
     await sendRefundReceipt(env, event);
   }
-  await startRentalLifecycleWorkflow(event);
+  await syncRentalTimeline(env, event.orderId);
   notifyOps(event, "processed");
   await markHandled(env.DB, event.orderId, action, event.eventId);
 };

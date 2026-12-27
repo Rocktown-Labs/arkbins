@@ -16,9 +16,9 @@ import {
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "../src/checkout";
-import { dispatchScheduledEmails } from "../src/email-dispatch";
 import { app } from "../src/index";
 import { capacitySql } from "../src/order-ops";
+import { syncActiveTimelines } from "../src/rental-timeline";
 import { paymentsMode, stripeConfigured } from "../src/stripe-client";
 import { statements } from "./harness";
 
@@ -1592,7 +1592,7 @@ describe("sandbox checkout on a live site", () => {
       return originalFetch(input, init);
     }) as typeof fetch;
     try {
-      await dispatchScheduledEmails(
+      await syncActiveTimelines(
         { DB: db, RESEND_API_KEY: "re_test_key", EMAIL_PROVIDER: "resend" },
         "sandbox-reminders"
       );

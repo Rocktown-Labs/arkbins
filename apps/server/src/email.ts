@@ -8,6 +8,9 @@ import {
   renderOrderConfirmationEmail,
   renderPickupNoticeEmail,
   renderRefundReceiptEmail,
+  renderReturnProcessedEmail,
+  renderReviewRequestEmail,
+  renderTotesDeliveredEmail,
 } from "@arkbins/emails";
 import type {
   DeliveryReminderEmailInput,
@@ -17,6 +20,9 @@ import type {
   PickupNoticeEmailInput,
   RefundReceiptEmailInput,
   RenderedEmail,
+  ReturnProcessedEmailInput,
+  ReviewRequestEmailInput,
+  TotesDeliveredEmailInput,
 } from "@arkbins/emails";
 
 export type EmailProviderName = "resend" | "cloudflare" | "log";
@@ -295,3 +301,18 @@ export const sendRefundReceiptEmail = (
   env: EmailEnv,
   input: RefundReceiptEmailInput
 ) => sendRendered(env, (ctx) => renderRefundReceiptEmail(input, ctx));
+
+export const sendTotesDeliveredEmail = (
+  env: EmailEnv,
+  input: TotesDeliveredEmailInput
+) => sendRendered(env, (ctx) => renderTotesDeliveredEmail(input, ctx));
+
+export const sendReturnProcessedEmail = (
+  env: EmailEnv,
+  input: ReturnProcessedEmailInput
+) => sendRendered(env, (ctx) => renderReturnProcessedEmail(input, ctx));
+
+export const sendReviewRequestEmail = (
+  env: EmailEnv,
+  input: ReviewRequestEmailInput
+) => sendRendered(env, (ctx) => renderReviewRequestEmail(input, ctx));

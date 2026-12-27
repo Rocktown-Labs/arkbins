@@ -28,6 +28,9 @@ export const DEFAULT_ORIGIN = "https://arkbins.com";
 // Placeholders until the store listings exist. Swap in the real listing URLs here.
 export const APP_STORE_URL = "https://apps.apple.com/";
 export const PLAY_STORE_URL = "https://play.google.com/store/apps";
+// Public review page (for example a Google Business review link). Until it
+// exists, review links open an email to support with the rating attached.
+export const REVIEW_URL = "";
 
 // `origin` is the web app (links). `assetBase` defaults to the same site's
 // /assets/email folder; previews can point it somewhere else.
@@ -45,6 +48,7 @@ export const linksFor = (ctx: EmailContext = {}) => {
   return {
     site: origin,
     dashboard: `${origin}/dashboard`,
+    book: `${origin}/book`,
     faq: `${origin}/#faq`,
     terms: `${origin}/terms`,
     privacy: `${origin}/privacy`,
@@ -97,6 +101,15 @@ const WINDOW_TEXT: Record<string, string> = {
 export const windowText = (code: string) => WINDOW_TEXT[code] ?? code;
 
 export const shortRef = (id: string) => `#${id.slice(0, 8)}`;
+
+export const reviewHref = (orderId: string, rating?: number) => {
+  if (REVIEW_URL) {
+    return REVIEW_URL;
+  }
+  const stars = rating ? `: ${rating} of 5` : "";
+  const subject = `Review for order ${shortRef(orderId)}${stars}`;
+  return `mailto:${SUPPORT_EMAIL}?subject=${encodeURIComponent(subject)}`;
+};
 
 export const money = (cents: number) =>
   `$${(cents / 100).toLocaleString("en-US", {

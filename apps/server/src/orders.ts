@@ -1,5 +1,9 @@
 // Order, inventory and issue API (Hono RPC). Mounted by index.ts under /api after the session middleware.
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import type {
+  D1Database,
+  DurableObjectNamespace,
+  R2Bucket,
+} from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { routePath } from "hono/route";
@@ -66,6 +70,7 @@ import {
   recordInitialLifecycle,
   syncLifecycleFromApiStatus,
 } from "./order-state";
+import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
 
 export { reconcile } from "./order-ops";
@@ -81,6 +86,7 @@ export interface OrdersEnv {
     DB: D1Database;
     ORIGIN: string;
     PHOTOS?: R2Bucket;
+    RENTAL_TIMELINE?: DurableObjectNamespace;
   };
   Variables: {
     user: { id: string; email: string; name: string; role: Role };
@@ -370,6 +376,8 @@ const advanceOrder = async (
       actor: { type: "admin", id: user.id },
       metadata: { requestId: requestId ?? null, apiStatus: order.status },
     });
+    // Delivered and picked-up orders start their next emails right away.
+    await syncRentalTimeline(c.env, id);
     logEvent("order.status", requestId, {
       orderId: id,
       from: b.expectedStatus,
@@ -446,6 +454,7 @@ const cancelOrder = async (
       },
       metadata: { requestId: requestId ?? null },
     });
+    await syncRentalTimeline(c.env, id);
     logEvent("order.status", requestId, {
       orderId: id,
       from: "booked",

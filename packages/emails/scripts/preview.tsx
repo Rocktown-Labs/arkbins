@@ -10,6 +10,9 @@ import {
   renderOrderConfirmationEmail,
   renderPickupNoticeEmail,
   renderRefundReceiptEmail,
+  renderReturnProcessedEmail,
+  renderReviewRequestEmail,
+  renderTotesDeliveredEmail,
 } from "../src/index";
 import type { RenderedEmail } from "../src/index";
 
@@ -99,6 +102,64 @@ const previews: [string, Promise<RenderedEmail>][] = [
   [
     "7-refund-receipt",
     renderRefundReceiptEmail({ email, orderId, amountCents: 37_910 }, ctx),
+  ],
+  [
+    "8-totes-delivered",
+    renderTotesDeliveredEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        pieces: { totes: 20, dollies: 2, donationTotes: 1 },
+        pickupDate: "2027-07-05",
+        pickupAddress: address,
+        setupDone: false,
+      },
+      ctx
+    ),
+  ],
+  [
+    "9-return-processed",
+    renderReturnProcessedEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        totes: 20,
+        returnedTotes: 20,
+        dollies: 2,
+        returnedDollies: 2,
+        lateDays: 0,
+        lateFeeCents: 0,
+        totalCents: 37_910,
+      },
+      ctx
+    ),
+  ],
+  [
+    "10-return-missing-totes",
+    renderReturnProcessedEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        totes: 20,
+        returnedTotes: 18,
+        dollies: 2,
+        returnedDollies: 2,
+        lateDays: 1,
+        lateFeeCents: 2500,
+        totalCents: 40_410,
+      },
+      ctx
+    ),
+  ],
+  [
+    "11-review-request",
+    renderReviewRequestEmail(
+      { email, customerName: "Jordan Avery", orderId },
+      ctx
+    ),
   ],
 ];
 

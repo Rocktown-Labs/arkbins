@@ -13,11 +13,14 @@ import { expireCheckoutSession, fulfillCheckoutSession } from "./checkout";
 import type { EmailEnv } from "./email";
 import { transitionOrder } from "./order-state";
 import type { EventsQueue, OrderQueueEvent } from "./queue-events";
+import { syncRentalTimeline } from "./rental-timeline";
+import type { TimelineEnv } from "./rental-timeline";
 
 export interface StripeWebhookEnv extends EmailEnv {
   DB: D1Database;
   ORIGIN: string;
   ARKBINS_EVENTS_QUEUE?: EventsQueue;
+  RENTAL_TIMELINE?: TimelineEnv["RENTAL_TIMELINE"];
 }
 
 const enqueue = async (
@@ -82,6 +85,7 @@ const handleExtensionSession = async (options: {
     extraWeeks,
   });
   if (!queued) {
+    await syncRentalTimeline(options.env, rentalOrderId);
     console.info(
       JSON.stringify({
         event: "order.extended",
@@ -113,6 +117,9 @@ const handleCheckoutCompleted = async (options: {
   });
   if (!fulfilled.handled) {
     return;
+  }
+  if (!deferSideEffects && fulfilled.orderId) {
+    await syncRentalTimeline(options.env, fulfilled.orderId);
   }
   if (!(deferSideEffects && !fulfilled.replayed)) {
     return;
@@ -228,6 +235,7 @@ const handleRefund = async (options: {
     email,
   });
   if (!queued) {
+    await syncRentalTimeline(options.env, orderId);
     console.info(
       JSON.stringify({ event: "order.refunded", orderId, deferred: false })
     );

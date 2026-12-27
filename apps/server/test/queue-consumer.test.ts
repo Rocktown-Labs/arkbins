@@ -9,7 +9,6 @@ import {
   processOrderQueueEvent,
 } from "../src/queue-consumer";
 import type { OrderQueueEvent } from "../src/queue-events";
-import { startRentalLifecycleWorkflow } from "../src/rental-lifecycle";
 import { statements } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
@@ -217,7 +216,7 @@ describe("queue consumer", () => {
     expect(count).toBe(1);
   });
 
-  test("refunded events invoke the ops hook and rental lifecycle stub", async () => {
+  test("refunded events are processed and acked", async () => {
     const orderId = `ord-${crypto.randomUUID()}`;
     const email = `refund-${orderId}@example.test`;
     await insertPaidOrder(orderId, email);
@@ -228,12 +227,6 @@ describe("queue consumer", () => {
       orderId,
       email,
     };
-    const started = await startRentalLifecycleWorkflow(event);
-    expect(started).toMatchObject({
-      orderId,
-      eventType: "order.refunded",
-      stub: true,
-    });
     const message = tracked(event);
     await handleEventsBatch(batchOf([message]), env());
     expect(message.acked).toBe(true);
