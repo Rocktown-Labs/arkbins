@@ -37,6 +37,7 @@ export type TimelineAction =
 export interface TimelineOrder {
   id: string;
   email: string;
+  name: string | null;
   status: "booked" | "delivered" | "picked_up" | "cancelled";
   simulated: number;
   startDate: string;
@@ -125,7 +126,9 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       {
         action: "email.delivery_reminder",
         dueAt: arkansasAt(addDays(order.startDate, -1), 9),
-        expiresAt: arkansasAt(order.startDate, 12),
+        // The email says "tomorrow", so it never sends on delivery day
+        // (same-day bookings are allowed).
+        expiresAt: arkansasAt(order.startDate, 0),
       },
     ];
   }
@@ -143,7 +146,8 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       {
         action: "email.pickup_notice",
         dueAt: arkansasAt(order.endDate, 7),
-        expiresAt: Number.POSITIVE_INFINITY,
+        // Bounded so a hard-bounced address stops retrying.
+        expiresAt: arkansasAt(addDays(order.endDate, 14), 7),
       },
     ];
   }
@@ -172,7 +176,7 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
 const loadOrder = (db: D1Database, orderId: string) =>
   db
     .prepare(
-      `SELECT o.id,o.email,o.status,o.simulated,o.start_date AS startDate,o.end_date AS endDate,
+      `SELECT o.id,o.email,u.name,o.status,o.simulated,o.start_date AS startDate,o.end_date AS endDate,
  o.delivery_window AS deliveryWindow,o.delivery_address AS deliveryAddress,o.pickup_address AS pickupAddress,
  o.totes,o.dollies,o.donation_totes AS donationTotes,o.returned_totes AS returnedTotes,
  o.returned_dollies AS returnedDollies,o.late_days AS lateDays,o.late_fee_cents AS lateFeeCents,
@@ -180,7 +184,7 @@ const loadOrder = (db: D1Database, orderId: string) =>
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='delivered') AS deliveredAt,
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='picked_up') AS pickedUpAt,
  EXISTS(SELECT 1 FROM move_setups m WHERE m.order_id=o.id) AS hasSetup
- FROM rental_orders o WHERE o.id=?1`
+ FROM rental_orders o LEFT JOIN "user" u ON u.id=o.user_id WHERE o.id=?1`
     )
     .bind(orderId)
     .first<TimelineOrder>();
@@ -207,8 +211,8 @@ const markSent = (
     .bind(orderId, action, requestId)
     .run();
 
-const customerName = (email: string) =>
-  email.split("@")[0] || "ArkBins Customer";
+const customerName = (order: TimelineOrder) =>
+  order.name?.trim() || order.email.split("@")[0] || "ArkBins Customer";
 
 const daysBetween = (from: string, to: string) =>
   Math.round(
@@ -223,7 +227,7 @@ const sendFor = (
 ): Promise<EmailResult> => {
   const base = {
     email: order.email,
-    customerName: customerName(order.email),
+    customerName: customerName(order),
     orderId: order.id,
   };
   const pickupAddress = order.pickupAddress || order.deliveryAddress;
@@ -406,11 +410,15 @@ export const syncActiveTimelines = async (
   now = Date.now()
 ) => {
   const since = new Date(now - (REVIEW_DELAY_DAYS + 8) * DAY_MS).toISOString();
+  const day = today(new Date(now));
+  // Bounded by date so orders stuck in a status stop being woken.
   const rows = await env.DB.prepare(
-    `SELECT id FROM rental_orders WHERE simulated=0 AND
- (status IN ('booked','delivered') OR (status='picked_up' AND updated_at>=?1))`
+    `SELECT id FROM rental_orders WHERE simulated=0 AND (
+ (status='booked' AND start_date>=?2) OR
+ (status='delivered' AND end_date>=?3) OR
+ (status='picked_up' AND updated_at>=?1))`
   )
-    .bind(since)
+    .bind(since, day, addDays(day, -15))
     .all<{ id: string }>();
   const ids = (rows.results ?? []).map((row) => row.id);
   for (let i = 0; i < ids.length; i += SWEEP_BATCH) {

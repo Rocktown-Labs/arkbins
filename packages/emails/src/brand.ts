@@ -104,7 +104,12 @@ export const shortRef = (id: string) => `#${id.slice(0, 8)}`;
 
 export const reviewHref = (orderId: string, rating?: number) => {
   if (REVIEW_URL) {
-    return REVIEW_URL;
+    const url = new URL(REVIEW_URL);
+    url.searchParams.set("order", shortRef(orderId).replace("#", ""));
+    if (rating) {
+      url.searchParams.set("rating", String(rating));
+    }
+    return url.toString();
   }
   const stars = rating ? `: ${rating} of 5` : "";
   const subject = `Review for order ${shortRef(orderId)}${stars}`;

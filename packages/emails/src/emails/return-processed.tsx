@@ -45,9 +45,9 @@ const missing = (input: ReturnProcessedEmailInput) =>
 
 const returnedText = (input: ReturnProcessedEmailInput) =>
   [
-    `${input.returnedTotes} of ${input.totes} totes`,
+    `${input.returnedTotes} of ${count(input.totes, "tote", "totes")}`,
     input.dollies > 0
-      ? `${input.returnedDollies} of ${input.dollies} dollies`
+      ? `${input.returnedDollies} of ${count(input.dollies, "dolly", "dollies")}`
       : "",
   ]
     .filter(Boolean)

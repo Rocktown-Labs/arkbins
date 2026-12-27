@@ -21,6 +21,7 @@ import {
   readCapped,
   sniffImage,
 } from "./photo-store";
+import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
 
 const now = "strftime('%Y-%m-%dT%H:%M:%fZ','now')";
@@ -629,6 +630,8 @@ export const dispatch = new Hono<OrdersEnv>()
       if (!proof?.meta.changes || !delivered?.meta.changes) {
         return c.json({ error: "Order changed, refresh" }, 409);
       }
+      // Starts the delivered email and the pickup-day notice.
+      await syncRentalTimeline(c.env, order.id);
       return c.json({ dispatch: await readDispatch(db, order.id) }, 200);
     }
   )

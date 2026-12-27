@@ -11,6 +11,7 @@ import type { TimelineOrder } from "../src/rental-timeline";
 const order = (patch: Partial<TimelineOrder>): TimelineOrder => ({
   id: "ord-1",
   email: "renter@example.test",
+  name: "Jordan Avery",
   status: "booked",
   simulated: 0,
   startDate: "2027-03-10",
@@ -52,7 +53,8 @@ describe("rental timeline", () => {
     const [reminder] = planTimeline(order({}));
     expect(reminder?.action).toBe("email.delivery_reminder");
     expect(reminder?.dueAt).toBe(arkansasAt("2027-03-09", 9));
-    expect(reminder?.expiresAt).toBe(arkansasAt("2027-03-10", 12));
+    // Never on delivery day itself: the email says "tomorrow".
+    expect(reminder?.expiresAt).toBe(arkansasAt("2027-03-10", 0));
   });
 
   test("delivered orders get a welcome now and a pickup notice at 7 AM on pickup day", () => {
@@ -64,6 +66,7 @@ describe("rental timeline", () => {
     ]);
     expect(plan[0]?.dueAt).toBe(Date.parse(deliveredAt));
     expect(plan[1]?.dueAt).toBe(arkansasAt("2027-03-24", 7));
+    expect(plan[1]?.expiresAt).toBe(arkansasAt("2027-04-07", 7));
   });
 
   test("picked-up orders confirm the return now and ask for a review days later", () => {
