@@ -921,6 +921,7 @@ const paidSummary = (pending: PendingOrder) => {
           crew: pending.helpers.crew,
           hours: pending.helpers.hours,
           date: pending.helpers.date,
+          window: pending.helpers.window,
         }
       : null,
     subtotalCents: pending.subtotalCents,
@@ -942,10 +943,18 @@ export const checkoutStatus = async (db: D1Database, sessionId: string) => {
   }
   const pending = toPendingOrder(pendingRow);
   if (pending.status === "paid") {
+    // The account is created from the Stripe session email, which the
+    // customer can change on Stripe's page, so read it from the account.
+    const account = pending.userId
+      ? await db
+          .prepare(`SELECT email FROM "user" WHERE id=?1`)
+          .bind(pending.userId)
+          .first<{ email: string }>()
+      : null;
     return {
       status: "paid" as const,
       orderId: pending.rentalOrderId,
-      email: pending.email,
+      email: account?.email ?? pending.email,
       simulated: Boolean(pending.simulated),
       // The webhook emails a sign-in link once the account exists.
       signInEmailSent: Boolean(pending.magicLinkSentAt),

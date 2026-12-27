@@ -1,8 +1,10 @@
 import { createApiClient } from "@arkbins/api-client";
+import type { InferResponseType } from "@arkbins/api-client";
 import { useCallback, useEffect, useState } from "react";
 
 import { authClient, baseURL } from "../lib/auth-client";
 import {
+  formatCents,
   formatOrderDate,
   pieceSummary,
   shortRef,
@@ -12,46 +14,19 @@ import { TurnstileWidget } from "./turnstile-widget";
 
 const client = createApiClient(baseURL, { init: { credentials: "include" } });
 
-const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
-
-interface PaidSummary {
-  kitName: string;
-  rentalLength: string;
-  totes: number;
-  dollies: number;
-  donationTotes: number;
-  startDate: string;
-  endDate: string;
-  deliveryWindow: string;
-  deliveryAddress: string;
-  pickupAddress: string;
-  helpers: { crew: number; hours: number; date: string } | null;
-  subtotalCents: number;
-  taxCents: number;
-  totalCents: number;
-}
-
-interface StatusBody {
-  status?: string;
-  orderId?: string | null;
-  email?: string;
-  simulated?: boolean;
-  signInEmailSent?: boolean;
-  summary?: PaidSummary;
-}
-
-type Paid = Required<Pick<StatusBody, "email">> & {
-  orderId: string | null;
-  simulated: boolean;
-  signInEmailSent: boolean;
-  summary?: PaidSummary;
-};
+type StatusBody = InferResponseType<
+  typeof client.api.checkout.status.$get,
+  200
+>;
+type Paid = Omit<Extract<StatusBody, { status: "paid" }>, "status">;
+type PaidSummary = Paid["summary"];
 
 type State =
   | { kind: "loading" }
   | { kind: "pending" }
   | { kind: "paid"; paid: Paid }
-  | { kind: "not_found" };
+  | { kind: "not_found" }
+  | { kind: "error" };
 
 // Stripe sends the customer back before its webhook always lands, so a
 // "pending" answer is checked again for about half a minute.
@@ -59,10 +34,13 @@ const POLL_MS = 2000;
 const POLL_TRIES = 15;
 
 const fetchStatus = async (sessionId: string): Promise<StatusBody> => {
-  const response = await fetch(
-    `${baseURL}/api/checkout/status?session_id=${encodeURIComponent(sessionId)}`
-  );
-  return (await response.json()) as StatusBody;
+  const response = await client.api.checkout.status.$get({
+    query: { session_id: sessionId },
+  });
+  if (!response.ok) {
+    throw new Error(`Checkout status failed: ${response.status}`);
+  }
+  return response.json();
 };
 
 const useCheckoutStatus = (sessionId?: string) => {
@@ -75,42 +53,42 @@ const useCheckoutStatus = (sessionId?: string) => {
     }
     let cancelled = false;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const check = async (attempt: number) => {
-      try {
-        const body = await fetchStatus(sessionId);
-        if (cancelled) {
-          return;
-        }
-        if (body.status === "paid" && body.email) {
-          setState({
-            kind: "paid",
-            paid: {
-              email: body.email,
-              orderId: body.orderId ?? null,
-              simulated: body.simulated === true,
-              signInEmailSent: body.signInEmailSent === true,
-              summary: body.summary,
-            },
-          });
-          return;
-        }
-        if (body.status === "pending") {
-          setState({ kind: "pending" });
-          if (attempt < POLL_TRIES) {
-            timer = setTimeout(() => {
-              check(attempt + 1).catch(() => null);
-            }, POLL_MS);
-          }
-          return;
-        }
-        setState({ kind: "not_found" });
-      } catch {
-        if (!cancelled) {
-          setState({ kind: "not_found" });
-        }
+    const retry = (attempt: number) => {
+      if (attempt >= POLL_TRIES) {
+        return false;
       }
+      timer = setTimeout(() => {
+        check(attempt + 1).catch(() => null);
+      }, POLL_MS);
+      return true;
     };
-    void check(1);
+    const check = async (attempt: number) => {
+      let body: StatusBody;
+      try {
+        body = await fetchStatus(sessionId);
+      } catch {
+        // A failed request is not a missing checkout: keep trying.
+        if (!cancelled) {
+          setState(retry(attempt) ? { kind: "pending" } : { kind: "error" });
+        }
+        return;
+      }
+      if (cancelled) {
+        return;
+      }
+      if (body.status === "paid") {
+        const { status: _status, ...paid } = body;
+        setState({ kind: "paid", paid });
+        return;
+      }
+      if (body.status === "pending") {
+        setState({ kind: "pending" });
+        retry(attempt);
+        return;
+      }
+      setState({ kind: "not_found" });
+    };
+    check(1).catch(() => null);
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -146,6 +124,7 @@ const useAccess = () => {
 };
 
 const DASHBOARD = "/dashboard";
+const SIGN_IN = "/sign-in";
 
 const SignInLinkButton = ({
   email,
@@ -186,7 +165,7 @@ const SignInLinkButton = ({
     setBusy(false);
   };
   return (
-    <div className="confirm-link-send">
+    <div className="booked-link-send">
       <TurnstileWidget
         action="magic-link"
         serverUrl={baseURL}
@@ -195,19 +174,19 @@ const SignInLinkButton = ({
       />
       <button
         type="button"
-        className="confirm-btn confirm-btn-secondary"
+        className="booked-btn booked-btn-secondary"
         disabled={busy}
         onClick={send}
       >
         {busy ? "Sending…" : label}
       </button>
       {result === "sent" && (
-        <output className="confirm-small">
+        <output className="booked-small">
           Sent. Check {email} in the next few minutes.
         </output>
       )}
       {result === "failed" && (
-        <p className="confirm-small confirm-error" role="alert">
+        <p className="booked-small booked-error" role="alert">
           That didn’t send. Wait a minute and try again.
         </p>
       )}
@@ -221,13 +200,13 @@ const GoogleButton = ({ email }: { email: string }) => {
     <>
       <button
         type="button"
-        className="confirm-btn confirm-btn-secondary"
+        className="booked-btn booked-btn-secondary"
         onClick={async () => {
           try {
             const result = await authClient.signIn.social({
               provider: "google",
               callbackURL: `${location.origin}${DASHBOARD}`,
-              errorCallbackURL: `${location.origin}/sign-in?error=google`,
+              errorCallbackURL: `${location.origin}${SIGN_IN}?error=google`,
             });
             if (result.error) {
               setError("Google sign-in didn’t work. Use the email link.");
@@ -239,9 +218,9 @@ const GoogleButton = ({ email }: { email: string }) => {
       >
         Continue with Google
       </button>
-      <p className="confirm-small">Use the Google account for {email}.</p>
+      <p className="booked-small">Use the Google account for {email}.</p>
       {error && (
-        <p className="confirm-small confirm-error" role="alert">
+        <p className="booked-small booked-error" role="alert">
           {error}
         </p>
       )}
@@ -253,7 +232,7 @@ const AccessPanel = ({ paid }: { paid: Paid }) => {
   const { signedInEmail, google } = useAccess();
   if (signedInEmail === undefined) {
     return (
-      <section className="confirm-panel" aria-busy="true">
+      <section className="booked-panel" aria-busy="true">
         <h2>Your dashboard</h2>
         <p>Checking this browser…</p>
       </section>
@@ -261,27 +240,27 @@ const AccessPanel = ({ paid }: { paid: Paid }) => {
   }
   if (signedInEmail === paid.email.toLowerCase()) {
     return (
-      <section className="confirm-panel">
+      <section className="booked-panel">
         <h2>Your dashboard</h2>
         <p>
           You’re signed in as <strong>{paid.email}</strong>. This rental is
           already in your dashboard.
         </p>
-        <a className="confirm-btn" href={DASHBOARD}>
+        <a className="booked-btn" href={DASHBOARD}>
           Open my dashboard
         </a>
       </section>
     );
   }
   return (
-    <section className="confirm-panel">
+    <section className="booked-panel">
       <h2>Get into your dashboard</h2>
       <p>
         Your account is set up under <strong>{paid.email}</strong>. There’s no
         password. You sign in with a link we email you.
       </p>
       {paid.signInEmailSent ? (
-        <ol className="confirm-steps">
+        <ol className="booked-steps">
           <li>
             Open the email from ArkBins called{" "}
             <strong>“Your ArkBins sign-in link.”</strong>
@@ -293,11 +272,12 @@ const AccessPanel = ({ paid }: { paid: Paid }) => {
       ) : (
         <p>Send yourself a sign-in link and tap it to open your dashboard.</p>
       )}
-      <p className="confirm-small">
-        Each link works once, for 15 minutes. Later on, sign in from{" "}
-        <a href="/sign-in">arkbins.com/sign-in</a> with the same email.
+      <p className="booked-small">
+        Each link works once, for 15 minutes. Next time, use{" "}
+        <a href={SIGN_IN}>Sign in</a> at the top of any page with the same
+        email.
       </p>
-      <div className="confirm-actions">
+      <div className="booked-actions">
         <SignInLinkButton
           email={paid.email}
           label={
@@ -309,7 +289,7 @@ const AccessPanel = ({ paid }: { paid: Paid }) => {
         {google && <GoogleButton email={paid.email} />}
       </div>
       {signedInEmail && (
-        <p className="confirm-small">
+        <p className="booked-small">
           This browser is signed in as {signedInEmail}, a different account.
           Sign in with {paid.email} to see this rental.
         </p>
@@ -327,15 +307,15 @@ const SummaryCard = ({
 }) => {
   const samePickup = summary.pickupAddress === summary.deliveryAddress;
   return (
-    <section className="confirm-card" aria-label="Order summary">
-      <div className="confirm-card-head">
+    <section className="booked-card" aria-label="Order summary">
+      <div className="booked-card-head">
         <h2>{summary.kitName}</h2>
-        {orderId && <span className="confirm-ref">{shortRef(orderId)}</span>}
+        {orderId && <span className="booked-ref">{shortRef(orderId)}</span>}
       </div>
-      <p className="confirm-pieces">
+      <p className="booked-pieces">
         {pieceSummary(summary)} · {summary.rentalLength}
       </p>
-      <dl className="confirm-facts">
+      <dl className="booked-facts">
         <div>
           <dt>Delivery</dt>
           <dd>
@@ -358,23 +338,26 @@ const SummaryCard = ({
               {summary.helpers.crew} helper
               {summary.helpers.crew === 1 ? "" : "s"} × {summary.helpers.hours}{" "}
               hrs
-              <span>{formatOrderDate(summary.helpers.date)}</span>
+              <span>
+                {formatOrderDate(summary.helpers.date)},{" "}
+                {windowText(summary.helpers.window)}
+              </span>
             </dd>
           </div>
         )}
       </dl>
-      <dl className="confirm-money">
+      <dl className="booked-money">
         <div>
           <dt>Subtotal</dt>
-          <dd>{money(summary.subtotalCents)}</dd>
+          <dd>{formatCents(summary.subtotalCents)}</dd>
         </div>
         <div>
           <dt>Sales tax</dt>
-          <dd>{money(summary.taxCents)}</dd>
+          <dd>{formatCents(summary.taxCents)}</dd>
         </div>
-        <div className="confirm-total">
+        <div className="booked-total">
           <dt>Paid</dt>
-          <dd>{money(summary.totalCents)}</dd>
+          <dd>{formatCents(summary.totalCents)}</dd>
         </div>
       </dl>
     </section>
@@ -382,7 +365,7 @@ const SummaryCard = ({
 };
 
 const NextSteps = ({ summary }: { summary: PaidSummary }) => (
-  <section className="confirm-next">
+  <section className="booked-next">
     <h2>What happens next</h2>
     <ol>
       <li>
@@ -408,29 +391,41 @@ const NextSteps = ({ summary }: { summary: PaidSummary }) => (
 export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
   const state = useCheckoutStatus(sessionId);
   if (state.kind === "loading") {
-    return <p className="confirm-wait">Checking your payment…</p>;
+    return <p className="booked-wait">Checking your payment…</p>;
   }
   if (state.kind === "pending") {
     return (
-      <div className="confirm">
+      <div className="booked">
         <h1>Confirming your payment</h1>
-        <p className="confirm-lead">
+        <p className="booked-lead">
           Stripe is still confirming it. This page updates on its own. If it
           doesn’t after a minute, refresh it. You won’t be charged twice.
         </p>
       </div>
     );
   }
+  if (state.kind === "error") {
+    return (
+      <div className="booked">
+        <h1>We couldn’t load your booking</h1>
+        <p className="booked-lead">
+          Your payment isn’t affected. Refresh this page in a minute. If it
+          still doesn’t load, email{" "}
+          <a href="mailto:hello@arkbins.com">hello@arkbins.com</a>.
+        </p>
+      </div>
+    );
+  }
   if (state.kind === "not_found") {
     return (
-      <div className="confirm">
+      <div className="booked">
         <h1>We couldn’t find this checkout</h1>
-        <p className="confirm-lead">
+        <p className="booked-lead">
           This link doesn’t match a paid ArkBins rental. If you were charged,
           email <a href="mailto:hello@arkbins.com">hello@arkbins.com</a> and
           we’ll sort it out.
         </p>
-        <a className="confirm-btn" href="/book">
+        <a className="booked-btn" href="/book">
           Back to booking
         </a>
       </div>
@@ -438,12 +433,12 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
   }
   const { paid } = state;
   return (
-    <div className="confirm">
-      <div className="confirm-intro">
+    <div className="booked">
+      <div className="booked-intro">
         <h1>You’re booked.</h1>
-        <p className="confirm-lead">
+        <p className="booked-lead">
           {paid.simulated ? "Test payment received" : "Payment received"}
-          {paid.summary ? ` (${money(paid.summary.totalCents)})` : ""}.
+          {` (${formatCents(paid.summary.totalCents)})`}.
           {paid.simulated
             ? ""
             : ` Your rental details are on the way to ${paid.email}.`}
@@ -455,14 +450,12 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
           </p>
         )}
       </div>
-      <div className="confirm-grid">
+      <div className="booked-grid">
         <AccessPanel paid={paid} />
-        {paid.summary && (
-          <SummaryCard summary={paid.summary} orderId={paid.orderId} />
-        )}
+        <SummaryCard summary={paid.summary} orderId={paid.orderId} />
       </div>
-      {paid.summary && <NextSteps summary={paid.summary} />}
-      <p className="confirm-small confirm-help">
+      <NextSteps summary={paid.summary} />
+      <p className="booked-small booked-help">
         Questions or a wrong address? Email{" "}
         <a href="mailto:hello@arkbins.com">hello@arkbins.com</a>.
       </p>

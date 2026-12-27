@@ -1462,6 +1462,7 @@ describe("sandbox checkout on a live site", () => {
 
   test("a test checkout is flagged, labelled at Stripe, and emails nobody", async () => {
     const email = "sandbox.renter@example.invalid";
+    const editedEmail = "edited.renter@example.invalid";
     let sent: Stripe.Checkout.SessionCreateParams | undefined;
     const created = await createPendingCheckout({
       db,
@@ -1524,8 +1525,9 @@ describe("sandbox checkout on a live site", () => {
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId, simulated: "true" },
           customer: "cus_sandbox",
-          customer_email: email,
-          customer_details: { email, name: "Sandbox Renter" },
+          // The renter changed the email on Stripe's page.
+          customer_email: editedEmail,
+          customer_details: { email: editedEmail, name: "Sandbox Renter" },
         } as unknown as Stripe.Checkout.Session,
       });
     } finally {
@@ -1554,6 +1556,8 @@ describe("sandbox checkout on a live site", () => {
     expect(paidStatus).toMatchObject({
       status: "paid",
       simulated: true,
+      // The page names the account the sign-in link goes to.
+      email: editedEmail,
       // A test checkout emails nobody, so the page offers a fresh link.
       signInEmailSent: false,
     });
