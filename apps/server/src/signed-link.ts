@@ -9,7 +9,8 @@ export type LinkPurpose = "review" | "charge";
 const hmac = async (secret: string, message: string) => {
   const key = await crypto.subtle.importKey(
     "raw",
-    encoder.encode(secret),
+    // Trimmed here so signing and checking always use the same key.
+    encoder.encode(secret.trim()),
     { name: "HMAC", hash: "SHA-256" },
     false,
     ["sign"]

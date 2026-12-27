@@ -31,13 +31,13 @@ const useReview = (order: string, token: string, initial: number) => {
     }
     let live = true;
     const read = async () => {
-      const response = await api.reviews.$get({
-        query: { order, t: token },
-      });
+      const response = await api.reviews
+        .$get({ query: { order, t: token } })
+        .catch(() => null);
       if (!live) {
         return;
       }
-      if (!response.ok) {
+      if (!response?.ok) {
         setLoad({ state: "invalid" });
         return;
       }
@@ -107,11 +107,11 @@ const ReviewEditor = ({
     }
     setBusy(true);
     setError("");
-    const response = await api.reviews.$post({
-      json: { orderId: order, token, rating, comment },
-    });
+    const response = await api.reviews
+      .$post({ json: { orderId: order, token, rating, comment } })
+      .catch(() => null);
     setBusy(false);
-    if (!response.ok) {
+    if (!response?.ok) {
       setError("We could not save that. Please try again in a minute.");
       return;
     }

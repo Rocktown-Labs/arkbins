@@ -62,6 +62,8 @@ export interface TimelineOrder {
   hasSetup: number;
   // Damage or missing-tote charges still unpaid. No review ask until settled.
   openCharges: number;
+  // When the last charge was paid or waived. The review ask waits a day past it.
+  chargesSettledAt: string | null;
 }
 
 export interface PlannedEmail {
@@ -165,17 +167,15 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
   }
   if (order.status === "picked_up") {
     const pickedUpAt = instant(order.pickedUpAt, arkansasAt(order.endDate, 12));
-    const reviewAt = arkansasAt(
-      addDays(today(new Date(pickedUpAt)), REVIEW_DELAY_DAYS),
-      10
-    );
+    const reviewAt = reviewDueAt(order, pickedUpAt);
     const returned: PlannedEmail = {
       action: "email.return_processed",
       dueAt: pickedUpAt,
       expiresAt: pickedUpAt + 3 * DAY_MS,
     };
     // Asking for stars while a damage charge is open reads badly. Once the
-    // charge is paid or waived the timeline re-plans and the ask goes out.
+    // charge is paid or waived the timeline re-plans and the ask goes out a
+    // day later, even when that is past the usual window.
     if (order.openCharges > 0) {
       return [returned];
     }
@@ -191,6 +191,23 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
   return [];
 };
 
+// A few days after pickup, or the day after the last charge was settled,
+// whichever is later.
+const reviewDueAt = (order: TimelineOrder, pickedUpAt: number) => {
+  const usual = arkansasAt(
+    addDays(today(new Date(pickedUpAt)), REVIEW_DELAY_DAYS),
+    10
+  );
+  if (!order.chargesSettledAt) {
+    return usual;
+  }
+  const settled = arkansasAt(
+    addDays(today(new Date(order.chargesSettledAt)), 1),
+    10
+  );
+  return Math.max(usual, settled);
+};
+
 const loadOrder = (db: D1Database, orderId: string) =>
   db
     .prepare(
@@ -202,7 +219,8 @@ const loadOrder = (db: D1Database, orderId: string) =>
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='delivered') AS deliveredAt,
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='picked_up') AS pickedUpAt,
  EXISTS(SELECT 1 FROM move_setups m WHERE m.order_id=o.id) AS hasSetup,
- (SELECT COUNT(*) FROM order_charges c WHERE c.order_id=o.id AND c.status='open') AS openCharges
+ (SELECT COUNT(*) FROM order_charges c WHERE c.order_id=o.id AND c.status='open') AS openCharges,
+ (SELECT MAX(c.paid_at) FROM order_charges c WHERE c.order_id=o.id AND c.status IN ('paid','waived')) AS chargesSettledAt
  FROM rental_orders o LEFT JOIN "user" u ON u.id=o.user_id WHERE o.id=?1`
     )
     .bind(orderId)

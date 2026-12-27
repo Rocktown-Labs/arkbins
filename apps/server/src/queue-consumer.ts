@@ -156,7 +156,12 @@ export const processOrderQueueEvent = async (
   env: QueueConsumerEnv,
   event: OrderQueueEvent
 ) => {
-  const action = `queue.${event.type}`;
+  // A rental can be extended more than once, so each paid extension is its
+  // own action. The other events happen once per order.
+  const action =
+    event.type === "order.extended"
+      ? `queue.order.extended.${event.eventId}`
+      : `queue.${event.type}`;
   if (await alreadyHandled(env.DB, event.orderId, action)) {
     notifyOps(event, "replayed");
     return;

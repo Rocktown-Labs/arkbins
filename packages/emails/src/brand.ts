@@ -48,6 +48,7 @@ export const linksFor = (ctx: EmailContext = {}) => {
   return {
     site: origin,
     dashboard: `${origin}/dashboard`,
+    review: `${origin}/review`,
     book: `${origin}/book`,
     faq: `${origin}/#faq`,
     terms: `${origin}/terms`,
@@ -113,7 +114,7 @@ export const reviewHref = (options: {
   const { orderId, rating, token } = options;
   const external = URL.canParse(REVIEW_URL);
   if (token && !external) {
-    const url = new URL(`${linksFor(options.ctx).site}/review`);
+    const url = new URL(linksFor(options.ctx).review);
     url.searchParams.set("order", orderId);
     url.searchParams.set("t", token);
     if (rating) {

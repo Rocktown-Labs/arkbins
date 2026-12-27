@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 
 import type { Order } from "../../../server/src/orders";
 import { baseURL } from "../lib/auth-client";
+import { ADDON_PRICING } from "../lib/bundles";
 
 const { api } = createApiClient(baseURL, {
   init: { credentials: "include" },
@@ -14,8 +15,9 @@ type Charge = InferResponseType<
   200
 >[number];
 
-const EXTRA_WEEK = "$49.99";
 const money = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+// Same price list the booking page uses, kept in step with the server.
+const EXTRA_WEEK = `$${ADDON_PRICING.extraWeek.toFixed(2)}`;
 
 const errorText = async (response: Response, fallback: string) => {
   try {
@@ -50,15 +52,23 @@ const chargeLabel = (charge: Charge) => {
 };
 
 const fetchCharges = async (orderId: string) => {
-  const response = await api.orders[":id"].charges.$get({
-    param: { id: orderId },
-  });
-  return response.ok ? await response.json() : null;
+  try {
+    const response = await api.orders[":id"].charges.$get({
+      param: { id: orderId },
+    });
+    return response.ok ? await response.json() : null;
+  } catch {
+    return null;
+  }
 };
 
-const useCharges = (orderId: string) => {
+// Charges only exist once totes were delivered, so other orders skip the call.
+const useCharges = (orderId: string, enabled: boolean) => {
   const [charges, setCharges] = useState<Charge[]>([]);
   useEffect(() => {
+    if (!enabled) {
+      return;
+    }
     let live = true;
     const read = async () => {
       const list = await fetchCharges(orderId);
@@ -70,7 +80,7 @@ const useCharges = (orderId: string) => {
     return () => {
       live = false;
     };
-  }, [orderId]);
+  }, [orderId, enabled]);
   const reload = useCallback(async () => {
     const list = await fetchCharges(orderId);
     if (list) {
@@ -96,7 +106,7 @@ const ChargeList = ({
           <span>
             <strong>{chargeLabel(charge)}</strong> · {charge.description} ·{" "}
             {money(charge.totalCents ?? charge.amountCents)}
-            {charge.totalCents === null ? " plus tax" : ""} · {charge.status}
+            {charge.status === "open" ? " plus tax" : ""} · {charge.status}
           </span>
           {charge.status === "open" && charge.payUrl && !admin && (
             <a className="btn btn-primary btn-sm" href={charge.payUrl}>
@@ -123,16 +133,20 @@ const AddWeek = ({ order }: { order: Order }) => {
   const extend = async () => {
     setBusy(true);
     setError("");
-    const response = await api.orders[":id"].extend.$post({
-      param: { id: order.id },
-      json: { weeks: 1 },
-    });
-    if (response.ok) {
-      const body = await response.json();
-      window.location.assign(body.checkoutUrl);
-      return;
+    try {
+      const response = await api.orders[":id"].extend.$post({
+        param: { id: order.id },
+        json: { weeks: 1 },
+      });
+      if (response.ok) {
+        const body = await response.json();
+        window.location.assign(body.checkoutUrl);
+        return;
+      }
+      setError(await errorText(response, "Could not start the payment."));
+    } catch {
+      setError("Could not reach ArkBins. Check your connection and try again.");
     }
-    setError(await errorText(response, "Could not start the payment."));
     setBusy(false);
   };
   return (
@@ -180,15 +194,22 @@ const RaiseCharge = ({
     const dollars = Number(form.get("amount"));
     setBusy(true);
     setError("");
-    const response = await api.admin.orders[":id"].charges.$post({
-      param: { id: orderId },
-      json: {
-        kind: form.get("kind") === "missing" ? "missing" : "damage",
-        binCode: String(form.get("binCode") ?? ""),
-        description: String(form.get("description") ?? ""),
-        amountCents: Math.round(dollars * 100),
-      },
-    });
+    let response: Response;
+    try {
+      response = await api.admin.orders[":id"].charges.$post({
+        param: { id: orderId },
+        json: {
+          kind: form.get("kind") === "missing" ? "missing" : "damage",
+          binCode: String(form.get("binCode") ?? ""),
+          description: String(form.get("description") ?? ""),
+          amountCents: Math.round(dollars * 100),
+        },
+      });
+    } catch {
+      setBusy(false);
+      setError("Could not reach ArkBins. Check your connection and try again.");
+      return;
+    }
     setBusy(false);
     if (!response.ok) {
       setError(await errorText(response, "Could not save the charge."));
@@ -260,15 +281,22 @@ export const OrderBilling = ({
   order: Order;
   admin: boolean;
 }) => {
-  const { charges, reload } = useCharges(order.id);
+  const returned = order.status === "delivered" || order.status === "picked_up";
+  const { charges, reload } = useCharges(order.id, returned);
   const note = useMemo(() => returnNote(order.id), [order.id]);
   const [error, setError] = useState("");
   const active = order.status === "booked" || order.status === "delivered";
   const waive = async (id: string) => {
-    const response = await api.admin.charges[":id"].$patch({
-      param: { id },
-      json: { action: "waive" },
-    });
+    let response: Response;
+    try {
+      response = await api.admin.charges[":id"].$patch({
+        param: { id },
+        json: { action: "waive" },
+      });
+    } catch {
+      setError("Could not reach ArkBins. Check your connection and try again.");
+      return;
+    }
     if (!response.ok) {
       setError(await errorText(response, "Could not waive the charge."));
       return;
@@ -286,7 +314,7 @@ export const OrderBilling = ({
           void waive(id);
         }}
       />
-      {admin && order.status !== "cancelled" && (
+      {admin && returned && (
         <RaiseCharge
           orderId={order.id}
           onDone={() => {

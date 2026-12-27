@@ -190,7 +190,10 @@ const handleCheckoutCompleted = async (options: {
   session: Stripe.Checkout.Session;
 }) => {
   if (isChargeSession(options.session)) {
-    await handlePaidCharge(options);
+    // Delayed methods complete unpaid; async_payment_succeeded settles them.
+    if (options.session.payment_status === "paid") {
+      await handlePaidCharge(options);
+    }
     return;
   }
   if (

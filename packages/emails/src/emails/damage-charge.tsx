@@ -88,7 +88,7 @@ export const DamageChargeEmail = ({
   const name = firstName(input.customerName);
   return (
     <Layout
-      preview={`${money(input.amountCents)} plus tax for ${itemText(input).toLowerCase()} on order ${shortRef(input.orderId)}.`}
+      preview={`${money(input.amountCents)} plus tax for ${input.binCode ? `tote ${input.binCode}` : "a tote"} on order ${shortRef(input.orderId)}.`}
       ctx={ctx}
       reason="You are getting this because ArkBins checked in the return for your rental."
     >
@@ -99,7 +99,10 @@ export const DamageChargeEmail = ({
       </Title>
       <P>
         {name ? `Hi ${name}. ` : ""}
-        {intro(input)} Here is what we found and what it costs to fix.
+        {intro(input)}{" "}
+        {input.kind === "missing"
+          ? "Here is what it costs to replace it."
+          : "Here is what we found and what it costs to fix."}
       </P>
       <Details rows={rows(input)} />
       <PrimaryButton href={input.payUrl}>Pay now</PrimaryButton>

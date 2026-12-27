@@ -120,7 +120,13 @@ const staff = {
 
 const seedOrder = async (
   id: string,
-  options: { status?: string; start?: string; end?: string } = {}
+  options: {
+    status?: string;
+    start?: string;
+    end?: string;
+    totes?: number;
+    dollies?: number;
+  } = {}
 ) => {
   const userId = `user-${id}`;
   await db
@@ -134,7 +140,7 @@ const seedOrder = async (
     .prepare(
       `INSERT INTO rental_orders(id,user_id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
  delivery_window,delivery_address,contact_phone,subtotal_cents,tax_cents,total_cents,status,lifecycle_status,simulated)
- VALUES (?1,?2,?3,'1br',1,10,1,1,'Searcy',?4,?5,'10-12','100 Bill Lane, Searcy','501-555-0100',
+ VALUES (?1,?2,?3,'1br',1,?7,?8,1,'Searcy',?4,?5,'10-12','100 Bill Lane, Searcy','501-555-0100',
  12999,1072,14071,?6,'confirmed',1)`
     )
     .bind(
@@ -143,7 +149,9 @@ const seedOrder = async (
       `${id}@example.test`,
       options.start ?? future(2),
       options.end ?? future(9),
-      options.status ?? "booked"
+      options.status ?? "booked",
+      options.totes ?? 10,
+      options.dollies ?? 1
     )
     .run();
   return { ...customer, id: userId, email: `${id}@example.test` };
@@ -244,6 +252,31 @@ describe("add a week", () => {
       weeks: 1,
     });
     expect(done).toMatchObject({ ok: false, status: 409 });
+  });
+
+  test("a delivered rental using every tote can still add a week", async () => {
+    const stock = await db
+      .prepare(
+        `SELECT (SELECT total FROM inventory WHERE sku='tote')
+ + COALESCE((SELECT outstanding FROM tote_plan WHERE id=1),0) AS totes,
+ (SELECT total FROM inventory WHERE sku='dolly') AS dollies`
+      )
+      .first<{ totes: number; dollies: number }>();
+    const user = await seedOrder("ext-full", {
+      status: "delivered",
+      start: future(200),
+      end: future(207),
+      totes: stock?.totes,
+      dollies: stock?.dollies,
+    });
+    const result = await startExtension({
+      env: bindings(),
+      stripe: fakeStripe("cs_test_ext_full"),
+      user,
+      orderId: "ext-full",
+      weeks: 1,
+    });
+    expect(result).toMatchObject({ ok: true, newEndDate: future(214) });
   });
 
   test("the paid webhook moves pickup a week once and carries the fee", async () => {
@@ -446,6 +479,64 @@ describe("damage charges", () => {
     expect(refund.status).toBe(200);
     expect(await field("chg-1", "status")).toBe("picked_up");
     expect(sent).toHaveLength(0);
+  });
+
+  test("an unpaid charge session is not marked paid, and booked orders take no charge", async () => {
+    await seedOrder("chg-unpaid", {
+      status: "picked_up",
+      start: future(-10),
+      end: future(-3),
+    });
+    const result = await createCharge({
+      env: bindings(),
+      user: staff,
+      requestId: "req-chg-unpaid",
+      orderId: "chg-unpaid",
+      input: {
+        kind: "missing",
+        binCode: null,
+        description: "Did not come back",
+        amountCents: 3000,
+      },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) {
+      return;
+    }
+    const chargeId = result.charge.id;
+    const status = await hookStatus({
+      id: "evt_chg_unpaid",
+      type: "checkout.session.completed",
+      data: {
+        object: {
+          id: "cs_test_chg_unpaid",
+          object: "checkout.session",
+          mode: "payment",
+          payment_status: "unpaid",
+          metadata: { kind: "charge", chargeId, rentalOrderId: "chg-unpaid" },
+        },
+      },
+    });
+    expect(status).toBe(200);
+    const row = await db
+      .prepare("SELECT status FROM order_charges WHERE id=?1")
+      .bind(chargeId)
+      .first<string>("status");
+    expect(row).toBe("open");
+
+    const booked = await createCharge({
+      env: bindings(),
+      user: staff,
+      requestId: "req-chg-booked",
+      orderId: "ext-start",
+      input: {
+        kind: "damage",
+        binCode: null,
+        description: "Nothing yet",
+        amountCents: 3000,
+      },
+    });
+    expect(booked).toMatchObject({ ok: false, status: 409 });
   });
 
   test("a pay link with a wrong token is refused", async () => {

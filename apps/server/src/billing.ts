@@ -147,11 +147,28 @@ const fail = (status: Failure["status"], error: string): Failure => ({
 const canSee = (order: BillingOrder, user: BillingEnv["Variables"]["user"]) =>
   order.userId === user.id || can(user.role, { order: ["readAny"] });
 
-const hasRoom = (free: Capacity | null, order: BillingOrder) =>
-  (free?.freeTotes ?? 0) >= order.totes &&
-  (free?.freeDollies ?? 0) >= order.dollies &&
-  (free?.freeDonationTotes === null ||
-    (free?.freeDonationTotes ?? 0) >= order.donationTotes);
+// A booked order holds stock only until end_date, so the extra days need room
+// for its totes. A delivered order is already counted on every day until it is
+// picked up, so the extra days only need to not be overbooked.
+const hasRoom = (free: Capacity | null, order: BillingOrder) => {
+  const need = order.status === "delivered" ? 0 : 1;
+  return (
+    (free?.freeTotes ?? 0) >= need * order.totes &&
+    (free?.freeDollies ?? 0) >= need * order.dollies &&
+    (free?.freeDonationTotes === null ||
+      (free?.freeDonationTotes ?? 0) >= need * order.donationTotes)
+  );
+};
+
+const logStripeError = (event: string, error: unknown, id: string) => {
+  console.error(
+    JSON.stringify({
+      event,
+      id,
+      message: error instanceof Error ? error.message : String(error),
+    })
+  );
+};
 
 // Self-serve "add a week". Opens a Stripe Checkout page for the extra weeks;
 // nothing about the order changes until Stripe says the payment went through.
@@ -184,8 +201,6 @@ export const startExtension = async (options: {
   if (newEndDate < today()) {
     return fail(409, "That would still end before today. Call us instead.");
   }
-  // The order holds its stock until end_date (exclusive), so these days are
-  // checked without counting the order itself.
   const free = await env.DB.prepare(capacitySql)
     .bind(order.endDate, days)
     .first<Capacity>();
@@ -238,7 +253,8 @@ export const startExtension = async (options: {
       newEndDate,
       amountCents,
     };
-  } catch {
+  } catch (error) {
+    logStripeError("extension.checkout_failed", error, order.id);
     return fail(503, "Payments are unavailable right now");
   }
 };
@@ -275,6 +291,8 @@ export const applyExtension = async (
       : (session.payment_intent?.id ?? null);
   const guard = `NOT EXISTS (SELECT 1 FROM audit_events WHERE entity='order' AND entity_id=?1
  AND action='order.extension_paid' AND request_id=?2)`;
+  // weeks is the priced length and tops out at 4, as for 30-day rentals
+  // (migration 015). The real length is always end_date minus start_date.
   const [update] = await db.batch([
     db
       .prepare(
@@ -295,7 +313,8 @@ export const applyExtension = async (
     db
       .prepare(
         `INSERT INTO audit_events(entity,entity_id,action,actor_id,request_id,detail)
- SELECT 'order',?1,'order.extension_paid',NULL,?2,?3 WHERE ${guard}`
+ SELECT 'order',?1,'order.extension_paid',NULL,?2,?3 WHERE ${guard}
+ AND EXISTS (SELECT 1 FROM rental_orders WHERE id=?1 AND status IN ('booked','delivered'))`
       )
       .bind(
         orderId,
@@ -313,8 +332,21 @@ export const applyExtension = async (
   if (!order) {
     return { applied: false, extension: null };
   }
+  const applied = Boolean(update?.meta.changes);
+  if (!applied && order.status !== "booked" && order.status !== "delivered") {
+    // Paid after the rental ended or was cancelled: nothing to extend, so a
+    // person has to refund it.
+    console.error(
+      JSON.stringify({
+        event: "extension.paid_on_inactive_order",
+        orderId,
+        sessionId: session.id,
+        paymentIntent,
+      })
+    );
+  }
   return {
-    applied: Boolean(update?.meta.changes),
+    applied,
     extension: {
       orderId,
       email: order.email,
@@ -348,8 +380,8 @@ export const createCharge = async (options: {
   if (!order) {
     return fail(404, "Not found");
   }
-  if (order.status === "cancelled") {
-    return fail(409, "This order was cancelled");
+  if (order.status !== "delivered" && order.status !== "picked_up") {
+    return fail(409, "Charges are for totes that were delivered");
   }
   const id = crypto.randomUUID();
   await env.DB.batch([
@@ -410,7 +442,7 @@ const chargeOrder = (db: D1Database, chargeId: string) =>
   db
     .prepare(
       `SELECT c.id,c.order_id AS orderId,c.kind,c.bin_code AS binCode,c.description,
- c.amount_cents AS amountCents,c.status,o.email,o.simulated
+ c.amount_cents AS amountCents,c.status,c.stripe_checkout_session_id AS sessionId,o.email,o.simulated
  FROM order_charges c JOIN rental_orders o ON o.id=c.order_id WHERE c.id=?1`
     )
     .bind(chargeId)
@@ -422,6 +454,7 @@ const chargeOrder = (db: D1Database, chargeId: string) =>
       description: string;
       amountCents: number;
       status: Charge["status"];
+      sessionId: string | null;
       email: string;
       simulated: number;
     }>();
@@ -448,6 +481,14 @@ export const openChargeCheckout = async (options: {
   const back = `${env.ORIGIN}/dashboard?tab=rentals&order=${charge.orderId}`;
   if (charge.status !== "open") {
     return { ok: true, settled: back };
+  }
+  // Close the page from the last visit so only one can ever be paid.
+  if (charge.sessionId) {
+    try {
+      await options.stripe.checkout.sessions.expire(charge.sessionId);
+    } catch {
+      // Already expired or completed. Completed means the webhook marks it paid.
+    }
   }
   try {
     const session = await options.stripe.checkout.sessions.create({
@@ -492,7 +533,8 @@ export const openChargeCheckout = async (options: {
       .bind(session.id, session.url, charge.id)
       .run();
     return { ok: true, checkoutUrl: session.url };
-  } catch {
+  } catch (error) {
+    logStripeError("charge.checkout_failed", error, charge.id);
     return fail(503, "Payments are unavailable right now");
   }
 };
@@ -524,6 +566,26 @@ export const markChargePaid = async (
       session.amount_total ?? null
     )
     .first<{ orderId: string }>();
+  if (!updated) {
+    const prior = await db
+      .prepare(
+        "SELECT status,stripe_checkout_session_id AS sessionId FROM order_charges WHERE id=?1"
+      )
+      .bind(chargeId)
+      .first<{ status: string; sessionId: string | null }>();
+    if (prior && prior.sessionId !== session.id) {
+      // Paid twice (or paid after a waive). A person has to refund one.
+      console.error(
+        JSON.stringify({
+          event: "charge.paid_again",
+          chargeId,
+          status: prior.status,
+          sessionId: session.id,
+          paymentIntent,
+        })
+      );
+    }
+  }
   return updated?.orderId ?? null;
 };
 
