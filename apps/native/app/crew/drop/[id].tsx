@@ -1,5 +1,6 @@
-// Drop-off: on the way, arrived, scan two totes at the door, proof photo (required for a
-// contactless drop), then complete. Same steps as the website's Drop-off screen.
+// Drop-off: on the way, slide to arrive, scan one tote at the door, then the proof the
+// customer chose when they booked: a photo for contactless, their 4-digit code, or their own
+// tote scan in the app. Orders from before that choice keep the crew's Contactless/Handed pick.
 // v2 look (spec 8.7): single-row step header, glass status card on the hero, a 16:10 photo
 // tile and a pine celebration once the drop-off is recorded.
 import type { Dispatch } from "@arkbins/api-client";
@@ -7,7 +8,7 @@ import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Linking, Text, View } from "react-native";
 
 import { GlassBar, GlassSurface } from "@/components/nav/glass";
@@ -38,11 +39,14 @@ import {
   StepHeader,
 } from "@/components/vibrant/kit";
 import { PressScale, haptic } from "@/components/vibrant/motion";
+import { SlideToConfirm } from "@/components/vibrant/slide";
 import { api } from "@/lib/api";
-import { checkDropScan, dropState, stamp } from "@/lib/crew";
+import { checkDropScan, doorMethod, dropState, stamp } from "@/lib/crew";
+import type { DoorMethod } from "@/lib/crew";
 import { useFieldOrder } from "@/lib/field-order";
 import { FONTS } from "@/lib/fonts";
 import { failure, send, settle } from "@/lib/http";
+import { receiveOption } from "@/lib/receiving";
 import { mapsHref, shortRef, windowText } from "@/lib/shared";
 import { C, RADIUS, TYPE } from "@/theme/tokens";
 
@@ -67,11 +71,46 @@ const photoLabel = (photoDone: boolean, contactless: boolean) => {
   return contactless ? "Take photo (required)" : "Take photo (optional)";
 };
 
+const PROOF_LABEL: Record<NonNullable<Dispatch["handoffProof"]>, string> = {
+  code: "Customer's code",
+  crew_scan: "Handed to customer",
+  customer_scan: "Customer scanned a tote",
+  photo: "Contactless, photo saved",
+};
+
+const proofTitle = (method: DoorMethod) =>
+  method === "handed" ? "Hand them over" : (receiveOption(method)?.title ?? "");
+
+const PROOF_HINT: Record<DoorMethod, string> = {
+  contactless: "Leave the totes and photograph the spot.",
+  code: "Ask for the 4-digit code in their app.",
+  scan: "They scan any tote from the stack in their app.",
+  handed: "Hand the totes to the customer.",
+};
+
+const handoffText = (d: Dispatch) => {
+  if (d.handoffProof) {
+    return PROOF_LABEL[d.handoffProof];
+  }
+  return d.handoff === "contactless" ? "Contactless" : "Handed to customer";
+};
+
+const customerScanText = (d: Dispatch) => {
+  if (d.customerReceivedAt) {
+    return `Received by the customer ${stamp(d.customerReceivedAt)}`;
+  }
+  return d.arrivedAt
+    ? "Waiting for the customer to scan a tote."
+    : "The customer can scan once you arrive.";
+};
+
+const POLL_MS = 4000;
+
 const STEPS = [
   { key: "way", label: "On way" },
   { key: "arrived", label: "Arrived" },
   { key: "scan", label: "Scan" },
-  { key: "photo", label: "Photo" },
+  { key: "proof", label: "Proof" },
   { key: "done", label: "Done" },
 ] as const;
 
@@ -102,10 +141,28 @@ const DropOffScreen = () => {
   const [draft, setDraft] = useState("");
   const [scanError, setScanError] = useState("");
   const [contactless, setContactless] = useState(true);
+  const [code, setCode] = useState("");
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+
+  // A 'scan' handoff waits on the customer's phone: check every few seconds until it lands.
+  const d = field.data?.dispatch;
+  const waiting = Boolean(
+    d?.receiveMethod === "scan" &&
+    d.arrivedAt &&
+    !d.customerReceivedAt &&
+    !d.droppedAt
+  );
+  const { reload } = field;
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+    const timer = setInterval(reload, POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reload]);
 
   if (field.state === "missing") {
     return (
@@ -176,14 +233,7 @@ const DropOffScreen = () => {
           <CreamSheet>
             <Card>
               <Row label="Order" value={shortRef(order.id)} mono />
-              <Row
-                label="Handoff"
-                value={
-                  dispatch.handoff === "contactless"
-                    ? "Contactless"
-                    : "Handed to customer"
-                }
-              />
+              <Row label="Handoff" value={handoffText(dispatch)} />
               <Row
                 label="Totes verified"
                 value={dispatch.verifiedCodes.join(", ") || "None"}
@@ -238,7 +288,9 @@ const DropOffScreen = () => {
   }
 
   const live = new Set(bins.map((b) => b.code));
-  const state = dropState(dispatch, live.size, verified.length, contactless);
+  const method = doorMethod(dispatch.receiveMethod, contactless);
+  const state = dropState(dispatch, live.size, verified.length, method, code);
+  const showPhoto = method === "contactless" || method === "handed";
   let current = 4;
   if (!dispatch.enRouteAt) {
     current = 0;
@@ -342,9 +394,10 @@ const DropOffScreen = () => {
       api.admin.orders[":id"].dropoff.$post({
         ...param,
         json: {
-          handoff: contactless ? "contactless" : "handed",
+          handoff: method === "contactless" ? "contactless" : "handed",
           note: note.trim() || null,
           verifiedCodes: verified,
+          ...(method === "code" ? { code } : {}),
         },
       })
     );
@@ -534,92 +587,186 @@ const DropOffScreen = () => {
             )}
           </Card>
 
-          <SectionHead title="Proof" />
+          <SectionHead
+            title="Proof"
+            aside={dispatch.receiveMethod ? "Customer's choice" : undefined}
+          />
           <Card>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Chip
-                label="Contactless"
-                selected={contactless}
-                onPress={() => setContactless(true)}
-              />
-              <Chip
-                label="Handed to customer"
-                selected={!contactless}
-                onPress={() => setContactless(false)}
-              />
-            </View>
-            <PressScale
-              accessibilityRole="button"
-              accessibilityLabel={photoLabel(state.photoDone, contactless)}
-              disabled={busy || !dispatch.arrivedAt}
-              feedback="light"
-              onPress={() => {
-                void takePhoto("camera");
-              }}
-              style={{
-                aspectRatio: 16 / 10,
-                borderRadius: RADIUS.card,
-                borderCurve: "continuous",
-                borderWidth: preview ? 0 : 1.5,
-                borderStyle: "dashed",
-                borderColor: state.photoDone ? C.sage : C.creamBorder,
-                backgroundColor: state.photoDone ? C.sageBg : C.creamBg,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                overflow: "hidden",
-                opacity: dispatch.arrivedAt ? 1 : 0.55,
-              }}
-            >
-              {preview ? (
-                <Image
-                  source={{ uri: preview }}
-                  contentFit="cover"
-                  style={{ position: "absolute", inset: 0 }}
-                  accessibilityLabel="Drop-off spot"
-                />
-              ) : (
-                <>
+            {dispatch.receiveMethod ? (
+              <View
+                testID="receive-choice"
+                style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+              >
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: C.pine,
+                  }}
+                >
                   <Icon
                     name={
-                      state.photoDone ? "checkmark.circle.fill" : "camera.fill"
+                      receiveOption(dispatch.receiveMethod)?.icon ??
+                      "shippingbox.fill"
                     }
-                    size={30}
-                    color={state.photoDone ? C.sage : C.coralText}
+                    size={17}
+                    color={C.cream}
                   />
-                  <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
-                    {state.photoDone
-                      ? "Proof photo saved"
-                      : photoLabel(false, contactless)}
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text
+                    style={{
+                      fontFamily: FONTS.bodyBold,
+                      fontSize: 16,
+                      color: C.pine,
+                    }}
+                  >
+                    {proofTitle(method)}
                   </Text>
-                </>
-              )}
-            </PressScale>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  label={state.photoDone ? "Retake" : "Camera"}
-                  tone="secondary"
-                  compact
-                  busy={busy}
-                  disabled={!dispatch.arrivedAt}
+                  <Text style={[TYPE.label, { color: C.inkSoft }]}>
+                    {PROOF_HINT[method]}
+                  </Text>
+                </View>
+              </View>
+            ) : (
+              <View style={{ flexDirection: "row", gap: 8 }}>
+                <Chip
+                  label="Contactless"
+                  selected={contactless}
+                  onPress={() => setContactless(true)}
+                />
+                <Chip
+                  label="Handed to customer"
+                  selected={!contactless}
+                  onPress={() => setContactless(false)}
+                />
+              </View>
+            )}
+            {method === "code" ? (
+              <Field
+                label="Customer's code"
+                testID="drop-code"
+                value={code}
+                placeholder="0000"
+                keyboardType="number-pad"
+                maxLength={4}
+                editable={Boolean(dispatch.arrivedAt)}
+                onChangeText={(text) => setCode(text.replaceAll(/\D/gu, ""))}
+                style={[TYPE.mono, { fontSize: 28, letterSpacing: 10 }]}
+              />
+            ) : null}
+            {method === "scan" ? (
+              <View
+                testID="customer-scan-state"
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 10,
+                  padding: 12,
+                  borderRadius: RADIUS.chip,
+                  backgroundColor: dispatch.customerReceivedAt
+                    ? C.sageBg
+                    : C.creamBg,
+                }}
+              >
+                <Icon
+                  name={
+                    dispatch.customerReceivedAt
+                      ? "checkmark.circle.fill"
+                      : "hourglass"
+                  }
+                  size={18}
+                  color={dispatch.customerReceivedAt ? C.sage : C.coralText}
+                />
+                <Text style={[TYPE.body, { flex: 1 }]}>
+                  {customerScanText(dispatch)}
+                </Text>
+              </View>
+            ) : null}
+            {showPhoto ? (
+              <>
+                <PressScale
+                  accessibilityRole="button"
+                  accessibilityLabel={photoLabel(
+                    state.photoDone,
+                    method === "contactless"
+                  )}
+                  disabled={busy || !dispatch.arrivedAt}
+                  feedback="light"
                   onPress={() => {
                     void takePhoto("camera");
                   }}
-                />
-              </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  label="From photos"
-                  tone="secondary"
-                  compact
-                  disabled={busy || !dispatch.arrivedAt}
-                  onPress={() => {
-                    void takePhoto("library");
+                  style={{
+                    aspectRatio: 16 / 10,
+                    borderRadius: RADIUS.card,
+                    borderCurve: "continuous",
+                    borderWidth: preview ? 0 : 1.5,
+                    borderStyle: "dashed",
+                    borderColor: state.photoDone ? C.sage : C.creamBorder,
+                    backgroundColor: state.photoDone ? C.sageBg : C.creamBg,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    gap: 8,
+                    overflow: "hidden",
+                    opacity: dispatch.arrivedAt ? 1 : 0.55,
                   }}
-                />
-              </View>
-            </View>
+                >
+                  {preview ? (
+                    <Image
+                      source={{ uri: preview }}
+                      contentFit="cover"
+                      style={{ position: "absolute", inset: 0 }}
+                      accessibilityLabel="Drop-off spot"
+                    />
+                  ) : (
+                    <>
+                      <Icon
+                        name={
+                          state.photoDone
+                            ? "checkmark.circle.fill"
+                            : "camera.fill"
+                        }
+                        size={30}
+                        color={state.photoDone ? C.sage : C.coralText}
+                      />
+                      <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
+                        {state.photoDone
+                          ? "Proof photo saved"
+                          : photoLabel(false, method === "contactless")}
+                      </Text>
+                    </>
+                  )}
+                </PressScale>
+                <View style={{ flexDirection: "row", gap: 8 }}>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      label={state.photoDone ? "Retake" : "Camera"}
+                      tone="secondary"
+                      compact
+                      busy={busy}
+                      disabled={!dispatch.arrivedAt}
+                      onPress={() => {
+                        void takePhoto("camera");
+                      }}
+                    />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Button
+                      label="From photos"
+                      tone="secondary"
+                      compact
+                      disabled={busy || !dispatch.arrivedAt}
+                      onPress={() => {
+                        void takePhoto("library");
+                      }}
+                    />
+                  </View>
+                </View>
+              </>
+            ) : null}
             <Field
               label="Note (optional)"
               value={note}
@@ -651,26 +798,23 @@ const DropOffScreen = () => {
             />
           ) : null}
           {current === 1 ? (
-            <Button
-              label="Arrived"
+            <SlideToConfirm
+              label="Slide to arrive"
               testID="arrived"
+              icon="mappin.and.ellipse"
               busy={busy}
-              icon={
-                <Icon name="mappin.and.ellipse" size={15} color={C.white} />
-              }
-              onPress={() => {
+              onConfirm={() => {
                 void step("arrived");
               }}
             />
           ) : null}
           {current >= 2 ? (
-            <Button
-              label="Complete drop-off"
+            <SlideToConfirm
+              label="Slide to finish drop-off"
               testID="complete-drop"
-              tone={state.canComplete ? "primary" : "pine"}
               busy={busy}
               disabled={!state.canComplete}
-              onPress={() => {
+              onConfirm={() => {
                 void complete();
               }}
             />

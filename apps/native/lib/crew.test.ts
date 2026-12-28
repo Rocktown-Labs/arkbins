@@ -3,6 +3,9 @@ import { describe, expect, test } from "bun:test";
 
 import {
   checkDropScan,
+  doorMethod,
+  missingText,
+  pickupGap,
   dropState,
   eventSummary,
   loadProgress,
@@ -10,7 +13,17 @@ import {
   unitLocation,
 } from "./crew";
 
-const dispatch = { enRouteAt: null, arrivedAt: null, hasProofPhoto: false };
+const dispatch: {
+  enRouteAt: string | null;
+  arrivedAt: string | null;
+  hasProofPhoto: boolean;
+  customerReceivedAt: string | null;
+} = {
+  enRouteAt: null,
+  arrivedAt: null,
+  hasProofPhoto: false,
+  customerReceivedAt: null,
+};
 
 describe("pick and load", () => {
   test("counts totes and the red donation tote separately", () => {
@@ -61,18 +74,73 @@ describe("drop-off", () => {
   });
 
   test("walks on the way, arrived, scan and photo", () => {
-    expect(dropState(dispatch, 3, 0, true).hint).toContain("On the way");
-    const arrived = { enRouteAt: "x", arrivedAt: "y", hasProofPhoto: false };
-    expect(dropState(arrived, 3, 1, true).hint).toBe("Scan 1 more tote.");
-    expect(dropState(arrived, 3, 2, true).canComplete).toBe(false);
-    expect(dropState(arrived, 3, 2, false).canComplete).toBe(true);
+    expect(dropState(dispatch, 3, 0, "contactless").hint).toContain(
+      "On the way"
+    );
+    const arrived = { ...dispatch, enRouteAt: "x", arrivedAt: "y" };
+    expect(dropState(arrived, 3, 0, "contactless").hint).toBe(
+      "Scan 1 tote from the stack."
+    );
+    expect(dropState(arrived, 3, 1, "contactless").canComplete).toBe(false);
+    expect(dropState(arrived, 3, 1, "handed").canComplete).toBe(true);
     expect(
-      dropState({ ...arrived, hasProofPhoto: true }, 3, 2, true).canComplete
+      dropState({ ...arrived, hasProofPhoto: true }, 3, 1, "contactless")
+        .canComplete
     ).toBe(true);
   });
 
+  test("a code handoff needs the four digits", () => {
+    const arrived = { ...dispatch, enRouteAt: "x", arrivedAt: "y" };
+    expect(dropState(arrived, 3, 1, "code", "12").canComplete).toBe(false);
+    expect(dropState(arrived, 3, 1, "code", "4821").canComplete).toBe(true);
+  });
+
+  test("a scan handoff waits for the customer", () => {
+    const arrived = { ...dispatch, enRouteAt: "x", arrivedAt: "y" };
+    expect(dropState(arrived, 3, 1, "scan").hint).toContain("Waiting");
+    expect(
+      dropState({ ...arrived, customerReceivedAt: "z" }, 3, 1, "scan")
+        .canComplete
+    ).toBe(true);
+  });
+
+  test("the customer's choice beats the crew's pick", () => {
+    expect(doorMethod("code", true)).toBe("code");
+    expect(doorMethod(null, true)).toBe("contactless");
+    expect(doorMethod(null, false)).toBe("handed");
+  });
+
   test("an order with one bin needs one scan", () => {
-    expect(dropState(dispatch, 1, 0, true).required).toBe(1);
+    expect(dropState(dispatch, 1, 0, "handed").required).toBe(1);
+  });
+});
+
+describe("pickup", () => {
+  test("counts only scanned totes as returned", () => {
+    const gap = pickupGap({
+      totes: 10,
+      donationTotes: 1,
+      scannedTotes: 8,
+      scannedDonation: 0,
+    });
+    expect(gap).toEqual({
+      missingTotes: 2,
+      missingDonation: 1,
+      missing: 3,
+      complete: false,
+    });
+    expect(missingText(gap)).toBe("2 totes and 1 red donation tote");
+  });
+
+  test("a full scan is complete", () => {
+    expect(
+      pickupGap({
+        totes: 2,
+        donationTotes: 0,
+        scannedTotes: 2,
+        scannedDonation: 0,
+      }).complete
+    ).toBe(true);
   });
 });
 

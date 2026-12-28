@@ -7,12 +7,16 @@
 //   the order API's "advance".
 // - Per-tote fleet registry: intake by code range, wash bay, warranty, retirement, sticker reprints.
 // - A customer's saved address and phone, and packing progress on their own active orders.
+// - Field flow v2 (migration 019): the customer's receiving choice drives the handoff proof, the
+//   arrival can be geofenced, and pickups are scanned back tote by tote.
 import type { D1Database } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
 import { canonicalBinCode } from "./bin-code";
+import { distanceMeters, insideGeofence } from "./geofence";
+import { accessTo } from "./moves";
 import { today } from "./order-policy";
 import type { OrdersEnv } from "./orders";
 import {
@@ -21,6 +25,7 @@ import {
   readCapped,
   sniffImage,
 } from "./photo-store";
+import { locateBuilding } from "./radar-route";
 import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
 
@@ -49,7 +54,11 @@ export const dispatchSteps = [
   "arrived",
 ] as const;
 // How many of the order's totes the driver scans at the door to prove the stack is this order's.
-export const VERIFY_COUNT = 2;
+// One scan drops the whole batch.
+export const VERIFY_COUNT = 1;
+export const receiveMethods = ["contactless", "code", "scan"] as const;
+export type ReceiveMethod = (typeof receiveMethods)[number];
+export type HandoffProof = "photo" | "code" | "customer_scan" | "crew_scan";
 const MAX_INTAKE = 200;
 
 export interface StaffMember {
@@ -72,6 +81,38 @@ export interface Dispatch {
   proofNote: string | null;
   hasProofPhoto: boolean;
   updatedAt: string | null;
+  // How the customer chose to receive (null on orders from before the choice existed).
+  receiveMethod: ReceiveMethod | null;
+  // The customer scanned a tote at the door, for a 'scan' handoff.
+  customerReceivedAt: string | null;
+  handoffProof: HandoffProof | null;
+  // Meters from the geocoded address when the crew arrived; null when it couldn't be checked.
+  arriveDistanceM: number | null;
+}
+export interface Receiving {
+  method: ReceiveMethod | null;
+  // Only the owner sees the code; it's what they read out to the crew.
+  code: string | null;
+  enRouteAt: string | null;
+  arrivedAt: string | null;
+  droppedAt: string | null;
+  customerReceivedAt: string | null;
+  handoff: "contactless" | "handed" | null;
+  hasProofPhoto: boolean;
+}
+export interface PickupBin {
+  code: string;
+  kind: "tote" | "donation";
+  pickedUpAt: string | null;
+}
+export interface PickupState {
+  orderId: string;
+  totes: number;
+  donationTotes: number;
+  dollies: number;
+  bins: PickupBin[];
+  scannedTotes: number;
+  scannedDonation: number;
 }
 export interface FleetUnit {
   code: string;
@@ -121,9 +162,14 @@ export interface OrderProgress {
 }
 
 const staffColumns = "id,name,role,phone,vehicle,active=1 AS active";
-const dispatchColumns = `order_id AS orderId,driver_id AS driverId,loaded_at AS loadedAt,en_route_at AS enRouteAt,
- arrived_at AS arrivedAt,dropped_at AS droppedAt,handoff,verified_codes AS verifiedCodes,proof_note AS proofNote,
- proof_photo_key IS NOT NULL AS hasProofPhoto,updated_at AS updatedAt`;
+// Read through rental_orders r LEFT JOIN order_dispatch d, so an order dispatch hasn't touched
+// yet still reports the customer's receiving choice.
+const dispatchColumns = `r.id AS orderId,d.driver_id AS driverId,d.loaded_at AS loadedAt,d.en_route_at AS enRouteAt,
+ d.arrived_at AS arrivedAt,d.dropped_at AS droppedAt,d.handoff,d.verified_codes AS verifiedCodes,d.proof_note AS proofNote,
+ d.proof_photo_key IS NOT NULL AS hasProofPhoto,d.updated_at AS updatedAt,r.receive_method AS receiveMethod,
+ d.customer_received_at AS customerReceivedAt,d.handoff_proof AS handoffProof,d.arrive_distance_m AS arriveDistanceM`;
+const dispatchFrom =
+  "FROM rental_orders r LEFT JOIN order_dispatch d ON d.order_id=r.id";
 const unitColumns = `f.code,f.status,f.turns,f.sticker_revision AS stickerRevision,f.receipt_ref AS receiptRef,
  f.purchased_on AS purchasedOn,f.note,f.updated_at AS updatedAt,b.order_id AS orderId,r.status AS orderStatus,
  (d.loaded_at IS NOT NULL AND r.status='booked') AS loaded`;
@@ -156,7 +202,11 @@ const toDispatch = (row: DispatchRow): Dispatch => ({
     : [],
 });
 const emptyDispatch = (orderId: string): Dispatch => ({
+  arriveDistanceM: null,
   arrivedAt: null,
+  customerReceivedAt: null,
+  handoffProof: null,
+  receiveMethod: null,
   driverId: null,
   droppedAt: null,
   enRouteAt: null,
@@ -176,7 +226,7 @@ const toUnit = (row: UnitRow): FleetUnit => ({
 
 const readDispatch = async (db: D1Database, orderId: string) => {
   const row = await db
-    .prepare(`SELECT ${dispatchColumns} FROM order_dispatch WHERE order_id=?`)
+    .prepare(`SELECT ${dispatchColumns} ${dispatchFrom} WHERE r.id=?`)
     .bind(orderId)
     .first<DispatchRow>();
   return row ? toDispatch(row) : emptyDispatch(orderId);
@@ -189,11 +239,15 @@ interface OrderFacts {
   totes: number;
   donationTotes: number;
   dollies: number;
+  deliveryAddress: string;
+  receiveMethod: ReceiveMethod | null;
+  receiveCode: string | null;
 }
 const readOrder = (db: D1Database, id: string) =>
   db
     .prepare(
-      `SELECT id,status,start_date AS startDate,totes,donation_totes AS donationTotes,dollies
+      `SELECT id,status,start_date AS startDate,totes,donation_totes AS donationTotes,dollies,
+       delivery_address AS deliveryAddress,receive_method AS receiveMethod,receive_code AS receiveCode
        FROM rental_orders WHERE id=?`
     )
     .bind(id)
@@ -228,12 +282,215 @@ const stepInput = z.strictObject({
   step: z.enum(dispatchSteps),
   // Dollies carry no sticker, so the loader confirms the count by hand.
   dolliesLoaded: z.int().min(0).max(100).optional(),
+  // The phone's location when the crew slides "Arrived", for the geofence.
+  at: z
+    .strictObject({
+      lat: z.number().min(-90).max(90),
+      lng: z.number().min(-180).max(180),
+      accuracy: z.number().min(0).max(5000).optional(),
+    })
+    .optional(),
 });
 const dropInput = z.strictObject({
   handoff: z.enum(["contactless", "handed"]),
   verifiedCodes: z.array(z.string().max(40)).max(200),
   note: optionalText(500),
+  // The 4-digit code the customer reads out, for a 'code' handoff.
+  code: z
+    .string()
+    .regex(/^\d{4}$/u)
+    .optional(),
 });
+const receivingInput = z.strictObject({ method: z.enum(receiveMethods) });
+const codesInput = z.strictObject({
+  codes: z.array(z.string().max(40)).min(1).max(200),
+});
+
+// What the crew must collect for each receiving choice. Orders without a choice keep the older
+// rule: the crew picks contactless (photo) or handed (door scan only).
+const handoffRule = (
+  method: ReceiveMethod | null,
+  b: z.infer<typeof dropInput>,
+  current: Dispatch,
+  receiveCode: string | null
+): { proof: HandoffProof } | { error: string; status: 400 | 409 } => {
+  if (method === "contactless" || (!method && b.handoff === "contactless")) {
+    if (b.handoff !== "contactless") {
+      return {
+        error:
+          "The customer chose contactless. Leave the totes and take a photo.",
+        status: 400,
+      };
+    }
+    return current.hasProofPhoto
+      ? { proof: "photo" }
+      : {
+          error: "Contactless drop-offs need a photo of the drop spot",
+          status: 400,
+        };
+  }
+  if (b.handoff !== "handed") {
+    return {
+      error: "The customer chose to meet you. Hand the totes over in person.",
+      status: 400,
+    };
+  }
+  if (method === "code") {
+    return receiveCode && b.code === receiveCode
+      ? { proof: "code" }
+      : {
+          error:
+            "That code doesn't match. Ask the customer to check their app.",
+          status: 400,
+        };
+  }
+  if (method === "scan") {
+    return current.customerReceivedAt
+      ? { proof: "customer_scan" }
+      : {
+          error: "Waiting for the customer to scan a tote in their app.",
+          status: 409,
+        };
+  }
+  return { proof: "crew_scan" };
+};
+
+const randomCode = () => {
+  const [n = 0] = crypto.getRandomValues(new Uint32Array(1));
+  return String(n % 10_000).padStart(4, "0");
+};
+
+const readReceiving = async (
+  db: D1Database,
+  orderId: string,
+  showCode: boolean
+): Promise<Receiving> => {
+  const row = await db
+    .prepare(
+      `SELECT r.receive_method AS method,r.receive_code AS code,d.en_route_at AS enRouteAt,
+       d.arrived_at AS arrivedAt,d.dropped_at AS droppedAt,d.customer_received_at AS customerReceivedAt,
+       d.handoff,d.proof_photo_key IS NOT NULL AS hasProofPhoto
+       ${dispatchFrom} WHERE r.id=?`
+    )
+    .bind(orderId)
+    .first<Omit<Receiving, "hasProofPhoto"> & { hasProofPhoto: number }>();
+  return {
+    arrivedAt: row?.arrivedAt ?? null,
+    code: showCode ? (row?.code ?? null) : null,
+    customerReceivedAt: row?.customerReceivedAt ?? null,
+    droppedAt: row?.droppedAt ?? null,
+    enRouteAt: row?.enRouteAt ?? null,
+    handoff: row?.handoff ?? null,
+    hasProofPhoto: Boolean(row?.hasProofPhoto),
+    method: row?.method ?? null,
+  };
+};
+
+const readPickup = async (
+  db: D1Database,
+  order: OrderFacts
+): Promise<PickupState> => {
+  const { results } = await db
+    .prepare(
+      `SELECT code,picked_up_at AS pickedUpAt FROM order_bins WHERE order_id=? AND active=1 ORDER BY code`
+    )
+    .bind(order.id)
+    .all<{ code: string; pickedUpAt: string | null }>();
+  const bins = results.map((r) => ({
+    ...r,
+    kind: r.code.startsWith("DON") ? ("donation" as const) : ("tote" as const),
+  }));
+  const scanned = bins.filter((b) => b.pickedUpAt);
+  return {
+    bins,
+    dollies: order.dollies,
+    donationTotes: order.donationTotes,
+    orderId: order.id,
+    scannedDonation: scanned.filter((b) => b.kind === "donation").length,
+    scannedTotes: scanned.filter((b) => b.kind === "tote").length,
+    totes: order.totes,
+  };
+};
+
+// Geocode the address and measure the phone's distance. null distance means it couldn't be
+// checked (no Radar key, or Radar couldn't place the address), which doesn't block the crew.
+const arrivalDistance = async (
+  key: string | undefined,
+  address: string,
+  at: { lat: number; lng: number }
+) => {
+  if (!key) {
+    return null;
+  }
+  const building = await locateBuilding(key, address).catch(() => null);
+  return building ? Math.round(distanceMeters(at, building)) : null;
+};
+
+const distanceText = (m: number) =>
+  m < 1000 ? `${m} m` : `${(m / 1609.344).toFixed(1)} mi`;
+
+type StepInput = z.infer<typeof stepInput>;
+type ArrivalCheck =
+  | { distance: number | null }
+  | {
+      distance: number;
+      refusal: { error: string; code: "outside_geofence"; distanceM: number };
+    };
+
+// First arrival with a phone location: measure it, and refuse when it's outside the fence.
+const checkArrival = async (
+  key: string | undefined,
+  address: string,
+  at: StepInput["at"],
+  first: boolean
+): Promise<ArrivalCheck> => {
+  if (!(at && first)) {
+    return { distance: null };
+  }
+  const distance = await arrivalDistance(key, address, at);
+  if (distance === null || insideGeofence(distance, at.accuracy)) {
+    return { distance };
+  }
+  return {
+    distance,
+    refusal: {
+      error: `You're about ${distanceText(distance)} from the address. Arrive when you're at the house.`,
+      code: "outside_geofence",
+      distanceM: distance,
+    },
+  };
+};
+
+// Each step needs the one before it.
+const stepBlocked = (step: StepInput["step"], current: Dispatch) => {
+  if (step === "unloaded" && current.enRouteAt) {
+    return "The driver already left";
+  }
+  if (step === "en_route" && !current.loadedAt) {
+    return "Load the order first";
+  }
+  if (step === "arrived" && !current.enRouteAt) {
+    return "Tap “On the way” first";
+  }
+  return null;
+};
+
+const loadBlocked = async (
+  db: D1Database,
+  order: { id: string; totes: number; donationTotes: number; dollies: number },
+  dolliesLoaded: number | undefined
+) => {
+  const codes = await liveCodes(db, order.id);
+  const totes = codes.filter((code) => code.startsWith("BIN")).length;
+  const donation = codes.length - totes;
+  if (totes < order.totes || donation < order.donationTotes) {
+    return `Scan every tote first: ${totes}/${order.totes} totes, ${donation}/${order.donationTotes} donation`;
+  }
+  if (dolliesLoaded !== order.dollies) {
+    return `Confirm all ${order.dollies} dollies are loaded`;
+  }
+  return null;
+};
 const intakeInput = z
   .strictObject({
     kind: z.enum(["tote", "donation"]),
@@ -356,8 +613,8 @@ export const dispatch = new Hono<OrdersEnv>()
   // Every open order's dispatch row, for the schedule and filters.
   .get("/admin/dispatch", async (c) => {
     const { results } = await c.env.DB.prepare(
-      `SELECT ${dispatchColumns} FROM order_dispatch
-       WHERE order_id IN (SELECT id FROM rental_orders WHERE status IN ('booked','delivered'))`
+      `SELECT ${dispatchColumns} FROM order_dispatch d JOIN rental_orders r ON r.id=d.order_id
+       WHERE r.status IN ('booked','delivered')`
     ).all<DispatchRow>();
     return c.json({ dispatch: results.map(toDispatch) }, 200);
   })
@@ -412,7 +669,7 @@ export const dispatch = new Hono<OrdersEnv>()
     validator("json", parse(stepInput, "Invalid dispatch step")),
     async (c) => {
       const db = c.env.DB;
-      const { step, dolliesLoaded } = c.req.valid("json");
+      const { step, dolliesLoaded, at } = c.req.valid("json");
       const order = await readOrder(db, c.req.param("id"));
       if (!order) {
         return c.json(notFound, 404);
@@ -424,26 +681,14 @@ export const dispatch = new Hono<OrdersEnv>()
         );
       }
       const current = await readDispatch(db, order.id);
-      if (step === "loaded") {
-        const codes = await liveCodes(db, order.id);
-        const totes = codes.filter((c2) => c2.startsWith("BIN")).length;
-        const donation = codes.length - totes;
-        if (totes < order.totes || donation < order.donationTotes) {
-          return c.json(
-            {
-              error: `Scan every tote first: ${totes}/${order.totes} totes, ${donation}/${order.donationTotes} donation`,
-            },
-            409
-          );
-        }
-        if (dolliesLoaded !== order.dollies) {
-          return c.json(
-            { error: `Confirm all ${order.dollies} dollies are loaded` },
-            409
-          );
-        }
+      const blocked =
+        step === "loaded"
+          ? await loadBlocked(db, order, dolliesLoaded)
+          : stepBlocked(step, current);
+      if (blocked) {
+        return c.json({ error: blocked }, 409);
       }
-      // Each step needs the one before it and is a no-op when already recorded.
+      // Each step is a no-op when already recorded.
       const sql = {
         loaded: `loaded_at=COALESCE(loaded_at,${now})`,
         unloaded:
@@ -451,14 +696,17 @@ export const dispatch = new Hono<OrdersEnv>()
         en_route: `en_route_at=CASE WHEN loaded_at IS NOT NULL THEN COALESCE(en_route_at,${now}) ELSE en_route_at END`,
         arrived: `arrived_at=CASE WHEN en_route_at IS NOT NULL THEN COALESCE(arrived_at,${now}) ELSE arrived_at END`,
       }[step];
-      if (step === "unloaded" && current.enRouteAt) {
-        return c.json({ error: "The driver already left" }, 409);
-      }
-      if (step === "en_route" && !current.loadedAt) {
-        return c.json({ error: "Load the order first" }, 409);
-      }
-      if (step === "arrived" && !current.enRouteAt) {
-        return c.json({ error: "Tap “On the way” first" }, 409);
+      const arrival =
+        step === "arrived"
+          ? await checkArrival(
+              c.env.RADAR_SECRET_KEY,
+              order.deliveryAddress,
+              at,
+              !current.arrivedAt
+            )
+          : { distance: null };
+      if ("refusal" in arrival) {
+        return c.json(arrival.refusal, 409);
       }
       await db
         .prepare(
@@ -467,12 +715,24 @@ export const dispatch = new Hono<OrdersEnv>()
         )
         .bind(order.id, c.var.user.id, c.get("requestId") ?? null)
         .run();
+      const located = step === "arrived" ? at : undefined;
+      const arriveSet = located
+        ? `,arrive_lat=CASE WHEN arrived_at IS NULL THEN ?4 ELSE arrive_lat END,
+             arrive_lng=CASE WHEN arrived_at IS NULL THEN ?5 ELSE arrive_lng END,
+             arrive_distance_m=CASE WHEN arrived_at IS NULL THEN ?6 ELSE arrive_distance_m END`
+        : "";
+      // SET expressions read the row as it was, so arrived_at IS NULL means "first arrival".
       await db
         .prepare(
-          `UPDATE order_dispatch SET ${sql},updated_by=?2,request_id=?3,updated_at=${now}
+          `UPDATE order_dispatch SET ${sql}${arriveSet},updated_by=?2,request_id=?3,updated_at=${now}
            WHERE order_id=?1 AND dropped_at IS NULL`
         )
-        .bind(order.id, c.var.user.id, c.get("requestId") ?? null)
+        .bind(
+          order.id,
+          c.var.user.id,
+          c.get("requestId") ?? null,
+          ...(located ? [located.lat, located.lng, arrival.distance] : [])
+        )
         .run();
       return c.json({ dispatch: await readDispatch(db, order.id) }, 200);
     }
@@ -596,18 +856,21 @@ export const dispatch = new Hono<OrdersEnv>()
       if (verified.length < required) {
         return c.json({ error: `Scan ${required} totes from this order` }, 400);
       }
-      if (b.handoff === "contactless" && !current.hasProofPhoto) {
-        return c.json(
-          { error: "Contactless drop-offs need a photo of the drop spot" },
-          400
-        );
+      const rule = handoffRule(
+        order.receiveMethod,
+        b,
+        current,
+        order.receiveCode
+      );
+      if ("error" in rule) {
+        return c.json({ error: rule.error }, rule.status);
       }
       const requestId = c.get("requestId") ?? null;
       const [proof, delivered] = await db.batch([
         db
           .prepare(
             `UPDATE order_dispatch SET dropped_at=${now},handoff=?2,verified_codes=?3,proof_note=?4,
-             updated_by=?5,request_id=?6,updated_at=${now}
+             updated_by=?5,request_id=?6,handoff_proof=?7,updated_at=${now}
              WHERE order_id=?1 AND dropped_at IS NULL AND arrived_at IS NOT NULL
              AND EXISTS (SELECT 1 FROM rental_orders WHERE id=?1 AND status='booked')`
           )
@@ -617,7 +880,8 @@ export const dispatch = new Hono<OrdersEnv>()
             JSON.stringify(verified),
             b.note ?? null,
             c.var.user.id,
-            requestId
+            requestId,
+            rule.proof
           ),
         db
           .prepare(
@@ -633,6 +897,52 @@ export const dispatch = new Hono<OrdersEnv>()
       // Starts the delivered email and the pickup-day notice.
       await syncRentalTimeline(c.env, order.id);
       return c.json({ dispatch: await readDispatch(db, order.id) }, 200);
+    }
+  )
+  // ---- Pickup: scan each tote back onto the truck ----
+  .get("/admin/orders/:id/pickup", async (c) => {
+    const order = await readOrder(c.env.DB, c.req.param("id"));
+    if (!order) {
+      return c.json(notFound, 404);
+    }
+    return c.json({ pickup: await readPickup(c.env.DB, order) }, 200);
+  })
+  .post(
+    "/admin/orders/:id/pickup/scan",
+    validator("json", parse(codesInput, "Invalid codes")),
+    async (c) => {
+      const db = c.env.DB;
+      const order = await readOrder(db, c.req.param("id"));
+      if (!order) {
+        return c.json(notFound, 404);
+      }
+      if (order.status !== "delivered") {
+        return c.json({ error: "Pickup scans are for delivered orders" }, 409);
+      }
+      const onOrder = new Set(await liveCodes(db, order.id));
+      const scanned = [
+        ...new Set(
+          c.req
+            .valid("json")
+            .codes.map((raw) => canonicalBinCode(raw) ?? raw.trim())
+        ),
+      ];
+      const stray = scanned.filter((v) => !onOrder.has(v));
+      const good = scanned.filter((v) => onOrder.has(v));
+      if (good.length) {
+        await db
+          .prepare(
+            `UPDATE order_bins SET picked_up_at=COALESCE(picked_up_at,${now}),
+             picked_up_by=COALESCE(picked_up_by,?2)
+             WHERE order_id=?1 AND active=1 AND code IN (SELECT value FROM json_each(?3))`
+          )
+          .bind(order.id, c.var.user.id, JSON.stringify(good))
+          .run();
+      }
+      return c.json(
+        { pickup: await readPickup(db, order), scanned: good, stray },
+        200
+      );
     }
   )
   // ---- Fleet ----
@@ -907,6 +1217,132 @@ export const dispatch = new Hono<OrdersEnv>()
       return c.json({ unit: unit ? toUnit(unit) : null }, 200);
     }
   )
+  // ---- Customer: how they receive the delivery ----
+  .get("/orders/:id/receiving", async (c) => {
+    const access = await accessTo(c.env.DB, c.req.param("id"), c.var.user);
+    if (!access) {
+      return c.json(notFound, 404);
+    }
+    return c.json(
+      {
+        receiving: await readReceiving(
+          c.env.DB,
+          access.order.id,
+          access.role === "owner"
+        ),
+      },
+      200
+    );
+  })
+  .put(
+    "/orders/:id/receiving",
+    validator("json", parse(receivingInput, "Pick how you'll receive it")),
+    async (c) => {
+      const db = c.env.DB;
+      const access = await accessTo(db, c.req.param("id"), c.var.user);
+      if (!access) {
+        return c.json(notFound, 404);
+      }
+      if (access.role !== "owner") {
+        return c.json(
+          { error: "Only the person who booked can change this" },
+          403
+        );
+      }
+      if (access.order.status !== "booked") {
+        return c.json({ error: "This delivery is already done" }, 409);
+      }
+      const { method } = c.req.valid("json");
+      // The code is kept once made, so switching away and back doesn't change what they read out.
+      const saved = await db
+        .prepare(
+          `UPDATE rental_orders SET receive_method=?2,
+           receive_code=CASE WHEN ?2='code' THEN COALESCE(receive_code,?3) ELSE receive_code END,
+           updated_at=${now} WHERE id=?1 AND status='booked'
+           AND NOT EXISTS (SELECT 1 FROM order_dispatch WHERE order_id=?1 AND arrived_at IS NOT NULL)`
+        )
+        .bind(access.order.id, method, randomCode())
+        .run();
+      if (!saved.meta.changes) {
+        return c.json(
+          { error: "The crew is already at your door, so this is locked" },
+          409
+        );
+      }
+      return c.json(
+        { receiving: await readReceiving(db, access.order.id, true) },
+        200
+      );
+    }
+  )
+  // 'scan' handoff: anyone on the move scans one tote from the stack once the crew arrives.
+  .post(
+    "/orders/:id/receiving/scan",
+    validator(
+      "json",
+      parse(z.strictObject({ code: z.string().max(40) }), "Scan a tote")
+    ),
+    async (c) => {
+      const db = c.env.DB;
+      const access = await accessTo(db, c.req.param("id"), c.var.user);
+      if (!access) {
+        return c.json(notFound, 404);
+      }
+      const raw = c.req.valid("json").code;
+      const scanned = canonicalBinCode(raw) ?? raw.trim();
+      const onOrder = await liveCodes(db, access.order.id);
+      if (!onOrder.includes(scanned)) {
+        return c.json({ error: `${scanned} isn't on your order` }, 400);
+      }
+      const saved = await db
+        .prepare(
+          `UPDATE order_dispatch SET customer_received_at=COALESCE(customer_received_at,${now}),updated_at=${now}
+           WHERE order_id=?1 AND arrived_at IS NOT NULL AND dropped_at IS NULL
+           AND EXISTS (SELECT 1 FROM rental_orders WHERE id=?1 AND receive_method='scan' AND status='booked')`
+        )
+        .bind(access.order.id)
+        .run();
+      if (!saved.meta.changes) {
+        return c.json({ error: "Scan a tote once the crew has arrived" }, 409);
+      }
+      return c.json(
+        {
+          receiving: await readReceiving(
+            db,
+            access.order.id,
+            access.role === "owner"
+          ),
+        },
+        200
+      );
+    }
+  )
+  // The contactless drop photo, for the customer's delivered notification.
+  .get("/orders/:id/dropoff/photo", async (c) => {
+    const access = await accessTo(c.env.DB, c.req.param("id"), c.var.user);
+    if (!access) {
+      return c.json(notFound, 404);
+    }
+    const row = await c.env.DB.prepare(
+      "SELECT proof_photo_key AS key FROM order_dispatch WHERE order_id=? AND dropped_at IS NOT NULL"
+    )
+      .bind(access.order.id)
+      .first<{ key: string | null }>();
+    const object =
+      c.env.PHOTOS && row?.key ? await c.env.PHOTOS.get(row.key) : null;
+    if (!object) {
+      return c.json({ error: "Photo not found" }, 404);
+    }
+    return new Response(object.body as unknown as ReadableStream, {
+      headers: {
+        "Cache-Control": "private, no-store",
+        "Content-Disposition": "inline",
+        "Content-Security-Policy": "default-src 'none'",
+        "Content-Type": object.httpMetadata?.contentType ?? "image/jpeg",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+  })
   // ---- Customer ----
   .get("/me/profile", async (c) => {
     const row = await c.env.DB.prepare(

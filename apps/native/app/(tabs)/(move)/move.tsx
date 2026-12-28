@@ -1,6 +1,6 @@
 // Move tab (prototype screens 2 and 5). Before setup: the order card, its timeline and a
 // "Set up your move" card with three steps. Once set up: search, stats, recently packed bins
-// and the people helping.
+// and the people helping. Both show how the delivery is received (contactless, code or scan).
 import type { Bin } from "@arkbins/api-client";
 import { useRouter } from "expo-router";
 import { useState } from "react";
@@ -21,6 +21,7 @@ import {
   ToteRow,
   WhiteCard,
 } from "@/components/move/parts";
+import { ReceivingCard } from "@/components/move/receiving-card";
 import { Button, ErrorText, Loading, Notice } from "@/components/ui";
 import { Icon } from "@/components/vibrant/kit";
 import { useMotion } from "@/components/vibrant/motion";
@@ -35,6 +36,7 @@ const RECENT = 8;
 const SETUP_STEPS = [
   { icon: "person.2.fill", text: "Add the people helping you pack" },
   { icon: "square.grid.2x2.fill", text: "Pick the rooms you're packing" },
+  { icon: "hand.raised.fill", text: "Choose how you receive the delivery" },
   {
     icon: "qrcode.viewfinder",
     text: "Scan a sticker on each tote as you fill it",
@@ -45,7 +47,8 @@ const SetupCard = ({ onStart }: { onStart: () => void }) => (
   <WhiteCard>
     <Text style={TYPE.cardTitle}>Set up your move</Text>
     <Text style={[TYPE.body, { color: C.inkSoft }]}>
-      Two quick steps, so every bin knows its room and who packed it.
+      Three quick steps, so every bin knows its room and who packed it, and the
+      crew knows how to hand them over.
     </Text>
     {SETUP_STEPS.map((step, i) => (
       <View
@@ -130,6 +133,7 @@ const MoveScreen = () => {
       <Animated.View entering={motion.enterAt(0)}>
         <OrderSummary order={order} />
       </Animated.View>
+      <ReceivingCard />
       {move && !setUp && move.role === "owner" ? (
         <Animated.View entering={motion.enterAt(1)}>
           <SetupCard onStart={() => router.push("/move/setup")} />

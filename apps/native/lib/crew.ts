@@ -8,12 +8,14 @@ import type {
   FleetStatus,
   FleetUnit,
   Order,
+  PickupState,
+  ReceiveMethod,
 } from "@arkbins/api-client";
 
 import { parseBinCodes, shortRef } from "@/lib/shared";
 
 // Matches the server's VERIFY_COUNT: totes the driver scans at the door.
-export const VERIFY_COUNT = 2;
+export const VERIFY_COUNT = 1;
 
 export const plural = (n: number, one: string, many: string) =>
   `${n} ${n === 1 ? one : many}`;
@@ -84,33 +86,96 @@ export const checkDropScan = (
   return { error: "", verified: [...new Set([...verified, ...codes])] };
 };
 
+// What the door needs. The customer's choice wins; orders booked before the choice existed
+// fall back to the crew's own Contactless or Handed pick.
+export type DoorMethod = ReceiveMethod | "handed";
+export const doorMethod = (
+  receiveMethod: ReceiveMethod | null,
+  legacyContactless: boolean
+): DoorMethod =>
+  receiveMethod ?? (legacyContactless ? "contactless" : "handed");
+
+export const CODE_PATTERN = /^\d{4}$/u;
+
 export const dropState = (
-  dispatch: Pick<Dispatch, "enRouteAt" | "arrivedAt" | "hasProofPhoto">,
+  dispatch: Pick<
+    Dispatch,
+    "enRouteAt" | "arrivedAt" | "hasProofPhoto" | "customerReceivedAt"
+  >,
   liveCount: number,
   verifiedCount: number,
-  contactless: boolean
+  method: DoorMethod,
+  code = ""
 ) => {
   const required = Math.min(VERIFY_COUNT, liveCount);
   const scanDone = verifiedCount >= required;
   const photoDone = dispatch.hasProofPhoto;
-  const canComplete =
-    Boolean(dispatch.arrivedAt) && scanDone && (!contactless || photoDone);
+  const proofDone = (() => {
+    switch (method) {
+      case "contactless": {
+        return photoDone;
+      }
+      case "code": {
+        return CODE_PATTERN.test(code);
+      }
+      case "scan": {
+        return Boolean(dispatch.customerReceivedAt);
+      }
+      default: {
+        return true;
+      }
+    }
+  })();
+  const canComplete = Boolean(dispatch.arrivedAt) && scanDone && proofDone;
   const hint = (() => {
     if (!dispatch.enRouteAt) {
       return "Start with \u201COn the way\u201D.";
     }
     if (!dispatch.arrivedAt) {
-      return "Tap Arrived to unlock the scan.";
+      return "Slide to arrive when you're at the door.";
     }
     if (!scanDone) {
-      return `Scan ${plural(required - verifiedCount, "more tote", "more totes")}.`;
+      return `Scan ${plural(required - verifiedCount, "tote", "totes")} from the stack.`;
     }
-    return contactless && !photoDone
-      ? "Take the drop-off photo to finish."
-      : "Ready to complete.";
+    if (proofDone) {
+      return "Ready to finish.";
+    }
+    switch (method) {
+      case "contactless": {
+        return "Take the drop-off photo to finish.";
+      }
+      case "code": {
+        return "Ask the customer for their 4-digit code.";
+      }
+      default: {
+        return "Waiting for the customer to scan a tote in their app.";
+      }
+    }
   })();
-  return { required, scanDone, photoDone, canComplete, hint };
+  return { required, scanDone, photoDone, proofDone, canComplete, hint };
 };
+
+// What is still out at the customer's on a pickup. Only scanned totes count as returned.
+export const pickupGap = (
+  p: Pick<
+    PickupState,
+    "totes" | "donationTotes" | "scannedTotes" | "scannedDonation"
+  >
+) => {
+  const missingTotes = Math.max(p.totes - p.scannedTotes, 0);
+  const missingDonation = Math.max(p.donationTotes - p.scannedDonation, 0);
+  const missing = missingTotes + missingDonation;
+  return { missingTotes, missingDonation, missing, complete: missing === 0 };
+};
+
+export const missingText = (gap: ReturnType<typeof pickupGap>) =>
+  [
+    gap.missingTotes > 0 && plural(gap.missingTotes, "tote", "totes"),
+    gap.missingDonation > 0 &&
+      plural(gap.missingDonation, "red donation tote", "red donation totes"),
+  ]
+    .filter(Boolean)
+    .join(" and ");
 
 export const FLEET_STATUS_LABEL: Record<FleetStatus, string> = {
   available: "Available",
