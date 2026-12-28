@@ -1,8 +1,10 @@
-// Move setup (prototype screens 3 and 4), owner only. Step 1: the people packing, each with
+// Move setup (prototype screens 3, 4 and 4b), owner only. Step 1: the people packing, each with
 // an optional phone or email that gets a 7-day invite link to share. Step 2: rooms, with
-// Donations always included. Saves through PUT /orders/:id/setup.
+// Donations always included. Step 3: how they receive the delivery, which tells the crew what
+// to collect at the door. Saves through PUT /orders/:id/setup and PUT /orders/:id/receiving.
+import type { ReceiveMethod, Receiving } from "@arkbins/api-client";
 import { useRouter } from "expo-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Share, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -22,6 +24,7 @@ import { FONTS } from "@/lib/fonts";
 import { failure, settle } from "@/lib/http";
 import { DONATIONS, MEMBER_PALETTE, ROOM_PRESETS, initials } from "@/lib/move";
 import type { Member } from "@/lib/move";
+import { RECEIVE_OPTIONS } from "@/lib/receiving";
 import { useStatusBarOnFocus } from "@/lib/status-bar";
 import { C, RADIUS, TYPE } from "@/theme/tokens";
 
@@ -30,7 +33,10 @@ const OWNER_ID = "owner";
 
 const newId = () => `m-${Math.random().toString(36).slice(2, 10)}`;
 
-const StepBar = ({ step, onClose }: { step: 1 | 2; onClose: () => void }) => (
+type Step = 1 | 2 | 3;
+const STEPS = 3;
+
+const StepBar = ({ step, onClose }: { step: Step; onClose: () => void }) => (
   <View style={{ paddingHorizontal: PAGE_PAD, gap: 12, paddingBottom: 10 }}>
     <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
       <RoundButton icon="xmark" label="Close setup" onPress={onClose} />
@@ -40,7 +46,7 @@ const StepBar = ({ step, onClose }: { step: 1 | 2; onClose: () => void }) => (
           { flex: 1, color: C.sage, textAlign: "center", marginRight: 44 },
         ]}
       >
-        Step {step} of 2
+        Step {step} of {STEPS}
       </Text>
     </View>
     <View
@@ -53,7 +59,7 @@ const StepBar = ({ step, onClose }: { step: 1 | 2; onClose: () => void }) => (
     >
       <View
         style={{
-          width: step === 1 ? "50%" : "100%",
+          width: `${Math.round((step / STEPS) * 100)}%`,
           height: 6,
           borderRadius: 3,
           backgroundColor: C.coralText,
@@ -126,7 +132,8 @@ const SetupScreen = () => {
   const insets = useSafeAreaInsets();
   const motion = useMotion();
   const { move, name, refresh } = useMove();
-  const [step, setStep] = useState<1 | 2>(1);
+  const [step, setStep] = useState<Step>(1);
+  const [receive, setReceive] = useState<ReceiveMethod | null>(null);
   const [members, setMembers] = useState<Member[]>(() => {
     if (move?.members.length) {
       return move.members;
@@ -151,6 +158,26 @@ const SetupScreen = () => {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [links, setLinks] = useState<Record<string, string>>({});
+
+  const moveOrderId = move?.order.id;
+  useEffect(() => {
+    if (!moveOrderId) {
+      return;
+    }
+    let active = true;
+    void settle(
+      api.orders[":id"].receiving.$get({ param: { id: moveOrderId } })
+    ).then((reply) => {
+      const saved = (reply.body as { receiving?: Receiving } | null)?.receiving;
+      if (active && reply.ok && saved?.method) {
+        setReceive(saved.method);
+      }
+      return null;
+    });
+    return () => {
+      active = false;
+    };
+  }, [moveOrderId]);
 
   if (!move) {
     return null;
@@ -252,10 +279,24 @@ const SetupScreen = () => {
         json: { rooms: [...rooms, DONATIONS], members },
       })
     );
+    const received =
+      reply.ok && receive && move.order.status === "booked"
+        ? await settle(
+            api.orders[":id"].receiving.$put({
+              param: { id: orderId },
+              json: { method: receive },
+            })
+          )
+        : null;
     setBusy(false);
     if (!reply.ok) {
       haptic.error();
       setError(failure(reply, "Couldn't save your setup."));
+      return;
+    }
+    if (received && !received.ok) {
+      haptic.error();
+      setError(failure(received, "Couldn't save how you'll receive it."));
       return;
     }
     haptic.success();
@@ -411,7 +452,97 @@ const SetupScreen = () => {
               </View>
             </WhiteCard>
           </Animated.View>
-        ) : (
+        ) : null}
+        {step === 3 ? (
+          <Animated.View
+            key="receive"
+            entering={motion.enter}
+            style={{ gap: 16 }}
+          >
+            <View style={{ gap: 6 }}>
+              <Text
+                style={[TYPE.section, { fontSize: 28, lineHeight: 34 }]}
+                accessibilityRole="header"
+              >
+                How do you want to receive it?
+              </Text>
+              <Text style={[TYPE.body, { color: C.inkSoft }]}>
+                The crew sees your choice when they get to your door. You can
+                change it until they arrive.
+              </Text>
+            </View>
+            {RECEIVE_OPTIONS.map((option) => {
+              const selected = receive === option.method;
+              return (
+                <PressScale
+                  key={option.method}
+                  testID={`receive-${option.method}`}
+                  accessibilityRole="radio"
+                  accessibilityState={{ selected }}
+                  accessibilityLabel={option.title}
+                  accessibilityHint={option.body}
+                  feedback="select"
+                  onPress={() => setReceive(option.method)}
+                >
+                  <WhiteCard
+                    style={{
+                      flexDirection: "row",
+                      alignItems: "center",
+                      gap: 14,
+                      borderWidth: 2,
+                      borderColor: selected ? C.pine : "transparent",
+                    }}
+                  >
+                    <View
+                      style={{
+                        width: 44,
+                        height: 44,
+                        borderRadius: 22,
+                        alignItems: "center",
+                        justifyContent: "center",
+                        backgroundColor: selected ? C.pine : C.creamBg,
+                      }}
+                    >
+                      <Icon
+                        name={option.icon}
+                        size={19}
+                        color={selected ? C.cream : C.pine}
+                      />
+                    </View>
+                    <View style={{ flex: 1, gap: 3 }}>
+                      <Text
+                        style={{
+                          fontFamily: FONTS.bodyBold,
+                          fontSize: 16,
+                          color: C.pine,
+                        }}
+                      >
+                        {option.title}
+                      </Text>
+                      <Text
+                        style={{
+                          fontFamily: FONTS.bodyMedium,
+                          fontSize: 13,
+                          lineHeight: 18,
+                          color: C.inkSoft,
+                        }}
+                      >
+                        {option.body}
+                      </Text>
+                    </View>
+                    <Icon
+                      name={selected ? "checkmark.circle.fill" : "circle"}
+                      size={22}
+                      color={selected ? C.pine : "#B9C9C2"}
+                    />
+                  </WhiteCard>
+                </PressScale>
+              );
+            })}
+            {receive ? null : <Hint>Pick one to finish.</Hint>}
+          </Animated.View>
+        ) : null}
+        {step === 2 ? (
           <Animated.View
             key="rooms"
             entering={motion.enter}
@@ -531,10 +662,10 @@ const SetupScreen = () => {
               </View>
             </WhiteCard>
             {rooms.length === 0 ? (
-              <Hint>Pick at least one room to finish.</Hint>
+              <Hint>Pick at least one room to continue.</Hint>
             ) : null}
           </Animated.View>
-        )}
+        ) : null}
         <ErrorText>{error}</ErrorText>
       </ScrollView>
       <View
@@ -553,9 +684,13 @@ const SetupScreen = () => {
           gap: 10,
         }}
       >
-        {step === 2 ? (
+        {step > 1 ? (
           <View style={{ flex: 1 }}>
-            <Button label="Back" tone="secondary" onPress={() => setStep(1)} />
+            <Button
+              label="Back"
+              tone="secondary"
+              onPress={() => setStep(step === 3 ? 2 : 1)}
+            />
           </View>
         ) : null}
         <View style={{ flex: 2, borderRadius: RADIUS.pill }}>
@@ -565,17 +700,26 @@ const SetupScreen = () => {
               onPress={() => setStep(2)}
               testID="setup-next"
             />
-          ) : (
+          ) : null}
+          {step === 2 ? (
+            <Button
+              label="Next: receiving"
+              disabled={rooms.length === 0}
+              onPress={() => setStep(3)}
+              testID="setup-next-receive"
+            />
+          ) : null}
+          {step === 3 ? (
             <Button
               label="Finish setup"
               busy={busy}
-              disabled={rooms.length === 0}
+              disabled={!receive}
               onPress={() => {
                 void finish();
               }}
               testID="setup-finish"
             />
-          )}
+          ) : null}
         </View>
       </View>
     </View>

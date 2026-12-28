@@ -76,6 +76,8 @@ export interface PlannedEmail {
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const RETRY_MS = 15 * 60_000;
+// A send that keeps failing (a hard-bounced address) stops after this many tries.
+const MAX_SEND_FAILURES = 6;
 // Days after pickup before we ask for a review.
 export const REVIEW_DELAY_DAYS = 3;
 // How long a pickup notice keeps retrying, so a hard bounce stops.
@@ -155,7 +157,8 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       },
       {
         action: "email.pickup_notice",
-        dueAt: arkansasAt(order.endDate, 7),
+        // Never in the same wake as the delivery email on a late drop-off.
+        dueAt: Math.max(arkansasAt(order.endDate, 7), deliveredAt + DAY_MS),
         // Bounded so a hard-bounced address stops retrying. A late drop-off
         // still gets the full grace from delivery.
         expiresAt: Math.max(
@@ -233,6 +236,16 @@ const alreadySent = (db: D1Database, orderId: string, action: string) =>
     )
     .bind(orderId, action)
     .first();
+
+const failedSends = async (db: D1Database, orderId: string, action: string) => {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM audit_events WHERE entity='order' AND entity_id=?1 AND action=?2`
+    )
+    .bind(orderId, `${action}.failed`)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+};
 
 const markSent = (
   db: D1Database,
@@ -356,6 +369,11 @@ export const runTimeline = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop
+    const failures = await failedSends(env.DB, order.id, planned.action);
+    if (failures >= MAX_SEND_FAILURES) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop
     const result = await sendFor(env, order, planned.action, now);
     // "log" means no provider is configured (local and some previews): treat
     // it as sent so a preview never loops. A real provider failure retries.
@@ -363,15 +381,23 @@ export const runTimeline = async (
       // oxlint-disable-next-line no-await-in-loop
       await markSent(env.DB, order.id, planned.action, requestId);
     } else {
+      const gaveUp = failures + 1 >= MAX_SEND_FAILURES;
       console.error(
         JSON.stringify({
-          event: "rental_timeline.send_failed",
+          event: gaveUp
+            ? "rental_timeline.send_abandoned"
+            : "rental_timeline.send_failed",
           orderId: order.id,
           action: planned.action,
           provider: result.provider,
+          attempt: failures + 1,
         })
       );
-      later(Math.min(now + RETRY_MS, planned.expiresAt));
+      // oxlint-disable-next-line no-await-in-loop
+      await markSent(env.DB, order.id, `${planned.action}.failed`, requestId);
+      if (!gaveUp) {
+        later(Math.min(now + RETRY_MS, planned.expiresAt));
+      }
     }
   }
   return next;

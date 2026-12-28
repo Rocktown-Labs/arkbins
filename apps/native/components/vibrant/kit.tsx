@@ -116,11 +116,14 @@ export const StepHeader = ({
   current,
   onJump,
   onDark = false,
+  compact = false,
 }: {
   steps: readonly StepItem[];
   current: number;
   onJump?: (index: number) => void;
   onDark?: boolean;
+  /** Only the current step shows its label, so five steps fit a phone. */
+  compact?: boolean;
 }) => (
   <View
     style={{ flexDirection: "row", alignItems: "center", gap: 6 }}
@@ -157,19 +160,21 @@ export const StepHeader = ({
             }}
           >
             <Dot state={state} index={i} onDark={onDark} />
-            <Text
-              numberOfLines={1}
-              maxFontSizeMultiplier={1.1}
-              style={{
-                flexShrink: 1,
-                fontFamily:
-                  state === "current" ? FONTS.bodyHeavy : FONTS.bodyBold,
-                fontSize: 12,
-                color: state === "upcoming" ? upcomingInk : ink,
-              }}
-            >
-              {s.label}
-            </Text>
+            {compact && state !== "current" ? null : (
+              <Text
+                numberOfLines={1}
+                maxFontSizeMultiplier={1.1}
+                style={{
+                  flexShrink: 1,
+                  fontFamily:
+                    state === "current" ? FONTS.bodyHeavy : FONTS.bodyBold,
+                  fontSize: 12,
+                  color: state === "upcoming" ? upcomingInk : ink,
+                }}
+              >
+                {s.label}
+              </Text>
+            )}
           </PressScale>
           {i < steps.length - 1 ? (
             <View

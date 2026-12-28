@@ -42,6 +42,11 @@ export type {
   FleetStatus,
   FleetSummary,
   FleetUnit,
+  HandoffProof,
+  PickupBin,
+  PickupState,
+  ReceiveMethod,
+  Receiving,
   StaffMember,
 } from "server/src/dispatch";
 export { canonicalBinCode } from "server/src/bin-code";

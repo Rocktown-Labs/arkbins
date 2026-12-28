@@ -1,5 +1,7 @@
-// Drop-off: on the way, arrived, scan two totes at the door, proof photo (required for a
-// contactless drop), then complete. Same steps as the website's Drop-off screen.
+// Drop-off: on the way, slide to arrive, then only the handoff the customer chose when they
+// booked. Contactless: scan one tote, photo the spot, submit. Code: scan one tote, enter the
+// 4-digit code they read out, close out. Scan: knock and show the door pass QR; the customer
+// scans it, then one tote, in their app. Orders from before the choice go contactless.
 // v2 look (spec 8.7): single-row step header, glass status card on the hero, a 16:10 photo
 // tile and a pine celebration once the drop-off is recorded.
 import type { Dispatch } from "@arkbins/api-client";
@@ -7,20 +9,19 @@ import { Image } from "expo-image";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useState } from "react";
-import { Linking, Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import type { ReactNode } from "react";
+import { ActivityIndicator, Linking, Text, View } from "react-native";
 
 import { GlassBar, GlassSurface } from "@/components/nav/glass";
 import { Scanner } from "@/components/scanner";
 import {
   Button,
   Card,
-  Chip,
   ErrorText,
   Field,
   Loading,
   Notice,
-  ProgressLine,
   Row,
 } from "@/components/ui";
 import {
@@ -30,19 +31,28 @@ import {
   PHOTOS,
   VibrantScroll,
 } from "@/components/vibrant/hero";
-import {
-  EmptyState,
-  Icon,
-  Pill,
-  SectionHead,
-  StepHeader,
-} from "@/components/vibrant/kit";
+import { EmptyState, Icon, Pill, StepHeader } from "@/components/vibrant/kit";
 import { PressScale, haptic } from "@/components/vibrant/motion";
+import { OtpInput } from "@/components/vibrant/otp";
+import type { OtpStatus } from "@/components/vibrant/otp";
+import { QrMatrix } from "@/components/vibrant/qr-decal";
+import { SlideToConfirm } from "@/components/vibrant/slide";
+import { StepPanel } from "@/components/vibrant/step-panel";
 import { api } from "@/lib/api";
-import { checkDropScan, dropState, stamp } from "@/lib/crew";
+import {
+  checkDropScan,
+  doorMethod,
+  doorPassQr,
+  dropState,
+  dropSteps,
+  handoffPanels,
+  stamp,
+} from "@/lib/crew";
+import type { DoorMethod, PanelKey } from "@/lib/crew";
 import { useFieldOrder } from "@/lib/field-order";
 import { FONTS } from "@/lib/fonts";
 import { failure, send, settle } from "@/lib/http";
+import { receiveOption } from "@/lib/receiving";
 import { mapsHref, shortRef, windowText } from "@/lib/shared";
 import { C, RADIUS, TYPE } from "@/theme/tokens";
 
@@ -67,13 +77,239 @@ const photoLabel = (photoDone: boolean, contactless: boolean) => {
   return contactless ? "Take photo (required)" : "Take photo (optional)";
 };
 
-const STEPS = [
-  { key: "way", label: "On way" },
-  { key: "arrived", label: "Arrived" },
-  { key: "scan", label: "Scan" },
-  { key: "photo", label: "Photo" },
-  { key: "done", label: "Done" },
-] as const;
+const PROOF_LABEL: Record<NonNullable<Dispatch["handoffProof"]>, string> = {
+  code: "Customer's code",
+  crew_scan: "Handed to customer",
+  customer_scan: "Customer scanned a tote",
+  photo: "Contactless, photo saved",
+};
+
+// What the crew sees before arrival: the one handoff this customer picked.
+const AHEAD: Record<DoorMethod, { title: string; body: string }> = {
+  contactless: {
+    title: "Contactless drop",
+    body: "Scan one tote, photograph where you left them, then submit.",
+  },
+  code: {
+    title: "Customer gives a code",
+    body: "Scan one tote, then ask for the 4-digit code in their app.",
+  },
+  scan: {
+    title: "Customer scans to receive",
+    body: "Knock. The customer scans the QR on your phone, then one tote.",
+  },
+};
+
+const FINISH_LABEL: Record<DoorMethod, string> = {
+  contactless: "Slide to submit drop-off",
+  code: "Slide to close out",
+  scan: "Slide to finish drop-off",
+};
+
+// The accordion at the door: what each step is called, and what a locked one waits for.
+const PANEL: Record<PanelKey, { title: string; waiting: string }> = {
+  scan: { title: "Scan one tote", waiting: "" },
+  photo: { title: "Photo of the spot", waiting: "Opens after the tote scan" },
+  code: { title: "Get their code", waiting: "Opens after the tote scan" },
+  pass: { title: "Customer scans your QR", waiting: "" },
+  tote: {
+    title: "Customer scans a tote",
+    waiting: "Opens once the customer scans your QR",
+  },
+};
+
+const handoffText = (d: Dispatch) => {
+  if (d.handoffProof) {
+    return PROOF_LABEL[d.handoffProof];
+  }
+  return d.handoff === "contactless" ? "Contactless" : "Handed to customer";
+};
+
+const POLL_MS = 4000;
+
+// 'scan' handoff, step 1: the crew holds this up at the door for the customer to scan.
+const PassBody = ({ pass }: { pass: string | null }) => (
+  <>
+    <Text style={[TYPE.body, { color: C.inkSoft, textAlign: "center" }]}>
+      Knock, then hold up your phone. They tap “Scan to receive” in ArkBins and
+      scan this.
+    </Text>
+    {pass ? (
+      <View
+        testID="door-pass"
+        accessible
+        accessibilityLabel="Door pass QR code"
+        style={{
+          alignSelf: "center",
+          padding: 12,
+          borderRadius: RADIUS.card,
+          borderCurve: "continuous",
+          backgroundColor: C.white,
+        }}
+      >
+        <QrMatrix value={doorPassQr(pass)} size={220} color={C.pineDeep} />
+      </View>
+    ) : (
+      <Loading label="Making the door code…" />
+    )}
+    <Waiting text="Waiting for their scan. This updates by itself." />
+  </>
+);
+
+const Waiting = ({ text }: { text: string }) => (
+  <View
+    testID="customer-scan-state"
+    style={{
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+    }}
+  >
+    <ActivityIndicator size="small" color={C.coralText} />
+    <Text style={[TYPE.label, { color: C.inkSoft }]}>{text}</Text>
+  </View>
+);
+
+const ScanBody = ({
+  scanning,
+  draft,
+  error,
+  onOpen,
+  onClose,
+  onDraft,
+  onCheck,
+}: {
+  scanning: boolean;
+  draft: string;
+  error: string;
+  onOpen: () => void;
+  onClose: () => void;
+  onDraft: (text: string) => void;
+  onCheck: (raw: string) => void;
+}) => (
+  <>
+    {scanning ? (
+      <Scanner onScan={onCheck} onClose={onClose} />
+    ) : (
+      <Button
+        label="Scan with camera"
+        icon={<Icon name="qrcode.viewfinder" size={15} color={C.white} />}
+        onPress={onOpen}
+      />
+    )}
+    <Field
+      label="Or type a code"
+      value={draft}
+      autoCapitalize="characters"
+      placeholder="BIN-042"
+      error={error}
+      onChangeText={onDraft}
+      onSubmitEditing={() => draft.trim() && onCheck(draft)}
+      style={[TYPE.mono, { fontSize: 16 }]}
+    />
+    {draft.trim() ? (
+      <Button
+        label="Check code"
+        tone="soft"
+        compact
+        onPress={() => onCheck(draft)}
+      />
+    ) : null}
+  </>
+);
+
+const PhotoBody = ({
+  preview,
+  photoDone,
+  busy,
+  note,
+  onNote,
+  onTake,
+}: {
+  preview: string;
+  photoDone: boolean;
+  busy: boolean;
+  note: string;
+  onNote: (text: string) => void;
+  onTake: (source: "camera" | "library") => void;
+}) => (
+  <>
+    <PressScale
+      accessibilityRole="button"
+      accessibilityLabel={photoLabel(photoDone, true)}
+      disabled={busy}
+      feedback="light"
+      onPress={() => onTake("camera")}
+      style={{
+        aspectRatio: 16 / 10,
+        borderRadius: RADIUS.card,
+        borderCurve: "continuous",
+        borderWidth: preview ? 0 : 1.5,
+        borderStyle: "dashed",
+        borderColor: photoDone ? C.sage : C.creamBorder,
+        backgroundColor: photoDone ? C.sageBg : C.creamBg,
+        alignItems: "center",
+        justifyContent: "center",
+        gap: 8,
+        overflow: "hidden",
+      }}
+    >
+      {preview ? (
+        <Image
+          source={{ uri: preview }}
+          contentFit="cover"
+          style={{ position: "absolute", inset: 0 }}
+          accessibilityLabel="Drop-off spot"
+        />
+      ) : (
+        <>
+          <Icon
+            name={photoDone ? "checkmark.circle.fill" : "camera.fill"}
+            size={30}
+            color={photoDone ? C.sage : C.coralText}
+          />
+          <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
+            {photoDone ? "Proof photo saved" : photoLabel(false, true)}
+          </Text>
+        </>
+      )}
+    </PressScale>
+    <View style={{ flexDirection: "row", gap: 8 }}>
+      <View style={{ flex: 1 }}>
+        <Button
+          label={photoDone ? "Retake" : "Camera"}
+          tone="secondary"
+          compact
+          busy={busy}
+          onPress={() => onTake("camera")}
+        />
+      </View>
+      <View style={{ flex: 1 }}>
+        <Button
+          label="From photos"
+          tone="secondary"
+          compact
+          disabled={busy}
+          onPress={() => onTake("library")}
+        />
+      </View>
+    </View>
+    <Field
+      label="Where you left them (optional)"
+      value={note}
+      placeholder="Porch, gate, left by side door"
+      maxLength={500}
+      multiline
+      onChangeText={onNote}
+    />
+  </>
+);
+
+const CODE_LENGTH = 4;
+// After a wrong code the red shake plays, then the slots clear for the next try.
+const CLEAR_MS = 700;
+const FOLD_MS = 650;
 
 const BigCheck = () => (
   <View
@@ -101,11 +337,32 @@ const DropOffScreen = () => {
   const [verified, setVerified] = useState<string[]>([]);
   const [draft, setDraft] = useState("");
   const [scanError, setScanError] = useState("");
-  const [contactless, setContactless] = useState(true);
+  const [code, setCode] = useState("");
+  const [codeStatus, setCodeStatus] = useState<OtpStatus>("idle");
+  const [codeMsg, setCodeMsg] = useState("");
+  // The green match shows for a beat before the code step folds away.
+  const [codeFolded, setCodeFolded] = useState(false);
   const [note, setNote] = useState("");
   const [preview, setPreview] = useState("");
   const [busy, setBusy] = useState(false);
   const [scanning, setScanning] = useState(false);
+
+  // A 'scan' handoff waits on the customer's phone: check every few seconds until it lands.
+  const d = field.data?.dispatch;
+  const waiting = Boolean(
+    d?.receiveMethod === "scan" &&
+    d.arrivedAt &&
+    !d.customerReceivedAt &&
+    !d.droppedAt
+  );
+  const { reload } = field;
+  useEffect(() => {
+    if (!waiting) {
+      return;
+    }
+    const timer = setInterval(reload, POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reload]);
 
   if (field.state === "missing") {
     return (
@@ -176,14 +433,7 @@ const DropOffScreen = () => {
           <CreamSheet>
             <Card>
               <Row label="Order" value={shortRef(order.id)} mono />
-              <Row
-                label="Handoff"
-                value={
-                  dispatch.handoff === "contactless"
-                    ? "Contactless"
-                    : "Handed to customer"
-                }
-              />
+              <Row label="Handoff" value={handoffText(dispatch)} />
               <Row
                 label="Totes verified"
                 value={dispatch.verifiedCodes.join(", ") || "None"}
@@ -238,7 +488,16 @@ const DropOffScreen = () => {
   }
 
   const live = new Set(bins.map((b) => b.code));
-  const state = dropState(dispatch, live.size, verified.length, contactless);
+  const method = doorMethod(dispatch.receiveMethod);
+  const codeOk = codeStatus === "valid";
+  const state = dropState(dispatch, live.size, verified.length, method, codeOk);
+  const panels = handoffPanels(
+    method,
+    dispatch,
+    state.scanDone,
+    codeOk && codeFolded
+  );
+  const steps = dropSteps(method);
   let current = 4;
   if (!dispatch.enRouteAt) {
     current = 0;
@@ -274,6 +533,41 @@ const DropOffScreen = () => {
     haptic.success();
     setDraft("");
     setVerified(next.verified);
+  };
+  // The slide stays locked until the server says the code the customer read out matches.
+  const checkCode = async (digits: string) => {
+    setCodeStatus("checking");
+    setCodeMsg("");
+    const result = await settle(
+      api.admin.orders[":id"].dropoff.code.$post({
+        ...param,
+        json: { code: digits },
+      })
+    );
+    if (result.ok) {
+      haptic.success();
+      setCodeStatus("valid");
+      setCodeMsg("Code matches. Slide to close out.");
+      setTimeout(() => setCodeFolded(true), FOLD_MS);
+      return;
+    }
+    haptic.error();
+    if (result.status === 400) {
+      setCodeStatus("invalid");
+      setCodeMsg(failure(result, "That code doesn't match."));
+      setTimeout(() => setCode((now) => (now === digits ? "" : now)), CLEAR_MS);
+      return;
+    }
+    setCodeStatus("idle");
+    setCodeMsg(failure(result, "Couldn't check the code"));
+  };
+  const enterCode = (digits: string) => {
+    setCode(digits);
+    setCodeStatus("idle");
+    setCodeMsg("");
+    if (digits.length === CODE_LENGTH) {
+      void checkCode(digits);
+    }
   };
   const takePhoto = async (source: "camera" | "library") => {
     const options: ImagePicker.ImagePickerOptions = {
@@ -342,9 +636,10 @@ const DropOffScreen = () => {
       api.admin.orders[":id"].dropoff.$post({
         ...param,
         json: {
-          handoff: contactless ? "contactless" : "handed",
-          note: note.trim() || null,
+          handoff: method === "contactless" ? "contactless" : "handed",
+          note: method === "contactless" ? note.trim() || null : null,
           verifiedCodes: verified,
+          ...(method === "code" && codeOk ? { code } : {}),
         },
       })
     );
@@ -356,6 +651,74 @@ const DropOffScreen = () => {
     }
     haptic.success();
     field.reload();
+  };
+
+  const summaries: Record<PanelKey, string> = {
+    scan: verified.join(", "),
+    photo: note.trim() || "Proof photo saved",
+    code: "Code matches",
+    pass: dispatch.doorPassScannedAt
+      ? `Scanned ${stamp(dispatch.doorPassScannedAt)}`
+      : "Scanned",
+    tote: dispatch.customerReceivedAt
+      ? `Received ${stamp(dispatch.customerReceivedAt)}`
+      : "",
+  };
+  const retryCode =
+    codeStatus === "idle" && Boolean(codeMsg) && code.length === CODE_LENGTH;
+  const bodies: Record<PanelKey, ReactNode> = {
+    scan: (
+      <ScanBody
+        scanning={scanning}
+        draft={draft}
+        error={scanError}
+        onOpen={() => setScanning(true)}
+        onClose={() => setScanning(false)}
+        onDraft={setDraft}
+        onCheck={check}
+      />
+    ),
+    photo: (
+      <PhotoBody
+        preview={preview}
+        photoDone={state.photoDone}
+        busy={busy}
+        note={note}
+        onNote={setNote}
+        onTake={(source) => {
+          void takePhoto(source);
+        }}
+      />
+    ),
+    code: (
+      <>
+        <Text style={[TYPE.body, { color: C.inkSoft }]}>
+          Ask the customer to read the 4-digit code from their app.
+        </Text>
+        <OtpInput
+          label="Customer's code"
+          testID="drop-code"
+          value={code}
+          status={codeStatus}
+          message={codeMsg}
+          length={CODE_LENGTH}
+          autoFocus
+          onChange={enterCode}
+        />
+        {retryCode ? (
+          <Button
+            label="Check again"
+            tone="soft"
+            compact
+            onPress={() => {
+              void checkCode(code);
+            }}
+          />
+        ) : null}
+      </>
+    ),
+    pass: <PassBody pass={dispatch.doorPass} />,
+    tote: <Waiting text="Now the customer scans any one tote. Hang tight." />,
   };
 
   const statusLine = (() => {
@@ -456,189 +819,72 @@ const DropOffScreen = () => {
           </GlassSurface>
         </HeroHeader>
         <CreamSheet>
-          <StepHeader steps={STEPS} current={current} />
+          <StepHeader compact current={current} steps={steps} />
           {order.payment === "test" ? (
             <Notice tone="coral">TEST ORDER.</Notice>
           ) : null}
 
-          <SectionHead
-            title="Door scan"
-            aside={`${Math.min(verified.length, state.required)} / ${state.required}`}
-          />
-          <Card>
-            <ProgressLine
-              done={Math.min(verified.length, state.required)}
-              total={state.required}
-              track={C.creamBorder}
-            />
-            <Text style={[TYPE.body, { color: C.inkSoft }]}>
-              Scan any totes from the stack.
-            </Text>
-            {dispatch.arrivedAt ? (
-              <>
-                {scanning ? (
-                  <Scanner onScan={check} onClose={() => setScanning(false)} />
-                ) : (
-                  <Button
-                    label="Scan with camera"
-                    tone="secondary"
-                    compact
-                    icon={
-                      <Icon name="qrcode.viewfinder" size={14} color={C.pine} />
-                    }
-                    onPress={() => setScanning(true)}
-                  />
-                )}
-                <Field
-                  label="Or type a code"
-                  value={draft}
-                  autoCapitalize="characters"
-                  placeholder="BIN-042"
-                  error={scanError}
-                  onChangeText={setDraft}
-                  onSubmitEditing={() => check(draft)}
-                  style={[TYPE.mono, { fontSize: 16 }]}
-                />
-                <Button
-                  label="Check code"
-                  tone="soft"
-                  compact
-                  disabled={!draft.trim()}
-                  onPress={() => check(draft)}
-                />
-                {verified.length > 0 ? (
-                  <View
-                    style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
-                  >
-                    {verified.map((c) => (
-                      <Pill
-                        key={c}
-                        label={c}
-                        tone="sage"
-                        mono
-                        leading={
-                          <Icon
-                            name="checkmark"
-                            size={10}
-                            color={C.sage}
-                            weight="bold"
-                          />
-                        }
-                      />
-                    ))}
-                  </View>
-                ) : null}
-              </>
-            ) : (
-              <Pill label="Unlocks when you arrive" tone="neutral" />
-            )}
-          </Card>
-
-          <SectionHead title="Proof" />
-          <Card>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <Chip
-                label="Contactless"
-                selected={contactless}
-                onPress={() => setContactless(true)}
-              />
-              <Chip
-                label="Handed to customer"
-                selected={!contactless}
-                onPress={() => setContactless(false)}
-              />
-            </View>
-            <PressScale
-              accessibilityRole="button"
-              accessibilityLabel={photoLabel(state.photoDone, contactless)}
-              disabled={busy || !dispatch.arrivedAt}
-              feedback="light"
-              onPress={() => {
-                void takePhoto("camera");
-              }}
-              style={{
-                aspectRatio: 16 / 10,
-                borderRadius: RADIUS.card,
-                borderCurve: "continuous",
-                borderWidth: preview ? 0 : 1.5,
-                borderStyle: "dashed",
-                borderColor: state.photoDone ? C.sage : C.creamBorder,
-                backgroundColor: state.photoDone ? C.sageBg : C.creamBg,
-                alignItems: "center",
-                justifyContent: "center",
-                gap: 8,
-                overflow: "hidden",
-                opacity: dispatch.arrivedAt ? 1 : 0.55,
-              }}
-            >
-              {preview ? (
-                <Image
-                  source={{ uri: preview }}
-                  contentFit="cover"
-                  style={{ position: "absolute", inset: 0 }}
-                  accessibilityLabel="Drop-off spot"
-                />
-              ) : (
-                <>
+          {dispatch.arrivedAt ? null : (
+            <Card>
+              <View
+                testID="receive-choice"
+                style={{ flexDirection: "row", alignItems: "center", gap: 12 }}
+              >
+                <View
+                  style={{
+                    width: 40,
+                    height: 40,
+                    borderRadius: 20,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    backgroundColor: C.pine,
+                  }}
+                >
                   <Icon
-                    name={
-                      state.photoDone ? "checkmark.circle.fill" : "camera.fill"
-                    }
-                    size={30}
-                    color={state.photoDone ? C.sage : C.coralText}
+                    name={receiveOption(method)?.icon ?? "shippingbox.fill"}
+                    size={17}
+                    color={C.cream}
                   />
-                  <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
-                    {state.photoDone
-                      ? "Proof photo saved"
-                      : photoLabel(false, contactless)}
+                </View>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text
+                    style={{
+                      fontFamily: FONTS.bodyBold,
+                      fontSize: 16,
+                      color: C.pine,
+                    }}
+                  >
+                    {AHEAD[method].title}
                   </Text>
-                </>
-              )}
-            </PressScale>
-            <View style={{ flexDirection: "row", gap: 8 }}>
-              <View style={{ flex: 1 }}>
-                <Button
-                  label={state.photoDone ? "Retake" : "Camera"}
-                  tone="secondary"
-                  compact
-                  busy={busy}
-                  disabled={!dispatch.arrivedAt}
-                  onPress={() => {
-                    void takePhoto("camera");
-                  }}
-                />
+                  <Text style={[TYPE.label, { color: C.inkSoft }]}>
+                    {AHEAD[method].body}
+                  </Text>
+                </View>
               </View>
-              <View style={{ flex: 1 }}>
-                <Button
-                  label="From photos"
-                  tone="secondary"
-                  compact
-                  disabled={busy || !dispatch.arrivedAt}
-                  onPress={() => {
-                    void takePhoto("library");
-                  }}
-                />
-              </View>
-            </View>
-            <Field
-              label="Note (optional)"
-              value={note}
-              placeholder="Porch, gate, left by side door"
-              maxLength={500}
-              multiline
-              onChangeText={setNote}
-            />
-          </Card>
-          <ErrorText>{field.error}</ErrorText>
-          {state.canComplete ? null : (
-            <Text style={[TYPE.label, { textAlign: "center" }]}>
-              {state.hint}
-            </Text>
+            </Card>
           )}
+
+          {dispatch.arrivedAt
+            ? panels.map((panel, i) => (
+                <StepPanel
+                  key={panel.key}
+                  n={i + 1}
+                  testID={`panel-${panel.key}`}
+                  state={panel.state}
+                  title={PANEL[panel.key].title}
+                  summary={summaries[panel.key]}
+                  waitingFor={PANEL[panel.key].waiting}
+                  reopenable={panel.key === "photo"}
+                >
+                  {bodies[panel.key]}
+                </StepPanel>
+              ))
+            : null}
         </CreamSheet>
       </VibrantScroll>
       <GlassBar>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, gap: 8 }}>
+          <ErrorText>{field.error}</ErrorText>
           {current === 0 ? (
             <Button
               label="On the way"
@@ -651,26 +897,24 @@ const DropOffScreen = () => {
             />
           ) : null}
           {current === 1 ? (
-            <Button
-              label="Arrived"
+            <SlideToConfirm
+              label="Slide to arrive"
               testID="arrived"
+              icon="mappin.and.ellipse"
               busy={busy}
-              icon={
-                <Icon name="mappin.and.ellipse" size={15} color={C.white} />
-              }
-              onPress={() => {
+              onConfirm={() => {
                 void step("arrived");
               }}
             />
           ) : null}
           {current >= 2 ? (
-            <Button
-              label="Complete drop-off"
+            <SlideToConfirm
+              label={state.canComplete ? FINISH_LABEL[method] : state.lock}
+              icon={state.canComplete ? undefined : "lock.fill"}
               testID="complete-drop"
-              tone={state.canComplete ? "primary" : "pine"}
               busy={busy}
               disabled={!state.canComplete}
-              onPress={() => {
+              onConfirm={() => {
                 void complete();
               }}
             />

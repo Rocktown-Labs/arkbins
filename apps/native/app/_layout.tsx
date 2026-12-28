@@ -97,6 +97,10 @@ export default function Layout() {
                   options={{ ...heroHeaderOptions, title: "Drop-off" }}
                 />
                 <Stack.Screen
+                  name="crew/pickup/[id]"
+                  options={{ ...heroHeaderOptions, title: "Pickup" }}
+                />
+                <Stack.Screen
                   name="crew/bin/[code]"
                   options={{ ...heroHeaderOptions, title: "Bin record" }}
                 />

@@ -556,7 +556,15 @@ const BinDetail = ({
     if (!into) {
       return;
     }
-    await save({ items: bin.items.filter((i) => i.id !== item.id) });
+    const out = await save({
+      items: bin.items.filter((i) => i.id !== item.id),
+    });
+    if (!out) {
+      setError(
+        `It was added to ${target.code} but is still in this bin too. Remove it here to finish.`
+      );
+      return;
+    }
     setMoving(null);
     setOpenItem(null);
   };
