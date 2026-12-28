@@ -16,7 +16,7 @@ import {
   sniffImage,
 } from "../src/photo-store";
 import type { BinPhoto } from "../src/photo-store";
-import { customer, future, startWorker } from "./harness";
+import { customer, future, startWorker, HOOK_TIMEOUT_MS } from "./harness";
 
 const owner = customer("u-owner");
 const kim = customer("u-kim");
@@ -96,13 +96,13 @@ beforeAll(async () => {
     startWorker(),
     startWorker({ photos: false }),
   ]);
-});
+}, HOOK_TIMEOUT_MS);
 beforeEach(async () => {
   await worker.reset();
-});
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await Promise.all([worker.dispose(), bare.dispose()]);
-});
+}, HOOK_TIMEOUT_MS);
 
 describe("sniffImage", () => {
   test("recognises JPEG, PNG and WebP by their bytes only", () => {

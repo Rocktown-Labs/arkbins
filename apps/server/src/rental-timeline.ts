@@ -21,10 +21,14 @@ import {
 } from "./email";
 import type { EmailEnv, EmailResult } from "./email";
 import { today } from "./order-policy";
+import { linkToken } from "./signed-link";
 
 export interface TimelineEnv extends EmailEnv {
   DB: D1Database;
   RENTAL_TIMELINE?: DurableObjectNamespace;
+  // Signs the review link. Without it the review email falls back to a
+  // pre-filled email to support.
+  BETTER_AUTH_SECRET?: string;
 }
 
 export type TimelineAction =
@@ -56,6 +60,10 @@ export interface TimelineOrder {
   deliveredAt: string | null;
   pickedUpAt: string | null;
   hasSetup: number;
+  // Damage or missing-tote charges still unpaid. No review ask until settled.
+  openCharges: number;
+  // When the last charge was paid or waived. The review ask waits a day past it.
+  chargesSettledAt: string | null;
 }
 
 export interface PlannedEmail {
@@ -68,6 +76,8 @@ export interface PlannedEmail {
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 const RETRY_MS = 15 * 60_000;
+// A send that keeps failing (a hard-bounced address) stops after this many tries.
+const MAX_SEND_FAILURES = 6;
 // Days after pickup before we ask for a review.
 export const REVIEW_DELAY_DAYS = 3;
 // How long a pickup notice keeps retrying, so a hard bounce stops.
@@ -147,7 +157,8 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       },
       {
         action: "email.pickup_notice",
-        dueAt: arkansasAt(order.endDate, 7),
+        // Never in the same wake as the delivery email on a late drop-off.
+        dueAt: Math.max(arkansasAt(order.endDate, 7), deliveredAt + DAY_MS),
         // Bounded so a hard-bounced address stops retrying. A late drop-off
         // still gets the full grace from delivery.
         expiresAt: Math.max(
@@ -159,16 +170,20 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
   }
   if (order.status === "picked_up") {
     const pickedUpAt = instant(order.pickedUpAt, arkansasAt(order.endDate, 12));
-    const reviewAt = arkansasAt(
-      addDays(today(new Date(pickedUpAt)), REVIEW_DELAY_DAYS),
-      10
-    );
+    const reviewAt = reviewDueAt(order, pickedUpAt);
+    const returned: PlannedEmail = {
+      action: "email.return_processed",
+      dueAt: pickedUpAt,
+      expiresAt: pickedUpAt + 3 * DAY_MS,
+    };
+    // Asking for stars while a damage charge is open reads badly. Once the
+    // charge is paid or waived the timeline re-plans and the ask goes out a
+    // day later, even when that is past the usual window.
+    if (order.openCharges > 0) {
+      return [returned];
+    }
     return [
-      {
-        action: "email.return_processed",
-        dueAt: pickedUpAt,
-        expiresAt: pickedUpAt + 3 * DAY_MS,
-      },
+      returned,
       {
         action: "email.review_request",
         dueAt: reviewAt,
@@ -177,6 +192,23 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
     ];
   }
   return [];
+};
+
+// A few days after pickup, or the day after the last charge was settled,
+// whichever is later.
+const reviewDueAt = (order: TimelineOrder, pickedUpAt: number) => {
+  const usual = arkansasAt(
+    addDays(today(new Date(pickedUpAt)), REVIEW_DELAY_DAYS),
+    10
+  );
+  if (!order.chargesSettledAt) {
+    return usual;
+  }
+  const settled = arkansasAt(
+    addDays(today(new Date(order.chargesSettledAt)), 1),
+    10
+  );
+  return Math.max(usual, settled);
 };
 
 const loadOrder = (db: D1Database, orderId: string) =>
@@ -189,7 +221,9 @@ const loadOrder = (db: D1Database, orderId: string) =>
  o.total_cents AS totalCents,
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='delivered') AS deliveredAt,
  (SELECT MAX(a.created_at) FROM audit_events a WHERE a.entity='order' AND a.entity_id=o.id AND a.action='picked_up') AS pickedUpAt,
- EXISTS(SELECT 1 FROM move_setups m WHERE m.order_id=o.id) AS hasSetup
+ EXISTS(SELECT 1 FROM move_setups m WHERE m.order_id=o.id) AS hasSetup,
+ (SELECT COUNT(*) FROM order_charges c WHERE c.order_id=o.id AND c.status='open') AS openCharges,
+ (SELECT MAX(c.paid_at) FROM order_charges c WHERE c.order_id=o.id AND c.status IN ('paid','waived')) AS chargesSettledAt
  FROM rental_orders o LEFT JOIN "user" u ON u.id=o.user_id WHERE o.id=?1`
     )
     .bind(orderId)
@@ -202,6 +236,16 @@ const alreadySent = (db: D1Database, orderId: string, action: string) =>
     )
     .bind(orderId, action)
     .first();
+
+const failedSends = async (db: D1Database, orderId: string, action: string) => {
+  const row = await db
+    .prepare(
+      `SELECT COUNT(*) AS n FROM audit_events WHERE entity='order' AND entity_id=?1 AND action=?2`
+    )
+    .bind(orderId, `${action}.failed`)
+    .first<{ n: number }>();
+  return row?.n ?? 0;
+};
 
 const markSent = (
   db: D1Database,
@@ -224,6 +268,19 @@ const daysBetween = (from: string, to: string) =>
   Math.round(
     (Date.parse(`${to}T12:00:00Z`) - Date.parse(`${from}T12:00:00Z`)) / DAY_MS
   );
+
+const sendReview = async (
+  env: TimelineEnv,
+  base: { email: string; customerName: string; orderId: string }
+) => {
+  const secret = env.BETTER_AUTH_SECRET?.trim();
+  return sendReviewRequestEmail(env, {
+    ...base,
+    ...(secret
+      ? { reviewToken: await linkToken(secret, "review", base.orderId) }
+      : {}),
+  });
+};
 
 const sendFor = (
   env: TimelineEnv,
@@ -280,7 +337,7 @@ const sendFor = (
       totalCents: order.totalCents,
     });
   }
-  return sendReviewRequestEmail(env, base);
+  return sendReview(env, base);
 };
 
 // Sends every email that is due and not yet sent, then returns when the next
@@ -312,6 +369,11 @@ export const runTimeline = async (
       continue;
     }
     // oxlint-disable-next-line no-await-in-loop
+    const failures = await failedSends(env.DB, order.id, planned.action);
+    if (failures >= MAX_SEND_FAILURES) {
+      continue;
+    }
+    // oxlint-disable-next-line no-await-in-loop
     const result = await sendFor(env, order, planned.action, now);
     // "log" means no provider is configured (local and some previews): treat
     // it as sent so a preview never loops. A real provider failure retries.
@@ -319,15 +381,23 @@ export const runTimeline = async (
       // oxlint-disable-next-line no-await-in-loop
       await markSent(env.DB, order.id, planned.action, requestId);
     } else {
+      const gaveUp = failures + 1 >= MAX_SEND_FAILURES;
       console.error(
         JSON.stringify({
-          event: "rental_timeline.send_failed",
+          event: gaveUp
+            ? "rental_timeline.send_abandoned"
+            : "rental_timeline.send_failed",
           orderId: order.id,
           action: planned.action,
           provider: result.provider,
+          attempt: failures + 1,
         })
       );
-      later(Math.min(now + RETRY_MS, planned.expiresAt));
+      // oxlint-disable-next-line no-await-in-loop
+      await markSent(env.DB, order.id, `${planned.action}.failed`, requestId);
+      if (!gaveUp) {
+        later(Math.min(now + RETRY_MS, planned.expiresAt));
+      }
     }
   }
   return next;

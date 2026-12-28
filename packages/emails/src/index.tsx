@@ -6,6 +6,12 @@ import type { ReactElement } from "react";
 
 import type { EmailContext } from "./brand";
 import {
+  DamageChargeEmail,
+  damageChargeSubject,
+  damageChargeText,
+} from "./emails/damage-charge";
+import type { DamageChargeEmailInput } from "./emails/damage-charge";
+import {
   DeliveryReminderEmail,
   deliveryReminderSubject,
   deliveryReminderText,
@@ -56,9 +62,13 @@ import type { TotesDeliveredEmailInput } from "./emails/totes-delivered";
 
 export type { EmailContext } from "./brand";
 export { MAGIC_LINK_MINUTES } from "./brand";
+export type { DamageChargeEmailInput } from "./emails/damage-charge";
 export type { DeliveryReminderEmailInput } from "./emails/delivery-reminder";
 export type { MagicLinkEmailInput } from "./emails/magic-link";
-export type { OrderConfirmationEmailInput } from "./emails/order-confirmation";
+export type {
+  Extension,
+  OrderConfirmationEmailInput,
+} from "./emails/order-confirmation";
 export type { PickupNoticeEmailInput } from "./emails/pickup-notice";
 export type { RefundReceiptEmailInput } from "./emails/refund-receipt";
 export type { ReturnProcessedEmailInput } from "./emails/return-processed";
@@ -170,4 +180,15 @@ export const renderReviewRequestEmail = (
     reviewRequestSubject(),
     reviewRequestText(input, ctx),
     <ReviewRequestEmail input={input} ctx={ctx} />
+  );
+
+export const renderDamageChargeEmail = (
+  input: DamageChargeEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    damageChargeSubject(input),
+    damageChargeText(input, ctx),
+    <DamageChargeEmail input={input} ctx={ctx} />
   );

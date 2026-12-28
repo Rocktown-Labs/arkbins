@@ -9,7 +9,7 @@ import {
   processOrderQueueEvent,
 } from "../src/queue-consumer";
 import type { OrderQueueEvent } from "../src/queue-events";
-import { statements } from "./harness";
+import { statements, HOOK_TIMEOUT_MS } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
   "../../../packages/infra/migrations/",
@@ -123,10 +123,10 @@ beforeAll(async () => {
   await mf.ready;
   db = await mf.getD1Database("DB");
   await applyMigrations(db);
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await mf?.dispose();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 describe("queue consumer", () => {
   test("processes a confirmed batch, sends mail hooks, and acks", async () => {
@@ -211,9 +211,19 @@ describe("queue consumer", () => {
       .prepare(
         `SELECT COUNT(*) AS n FROM audit_events WHERE entity='order' AND entity_id=? AND action=?`
       )
-      .bind(orderId, "queue.order.extended")
+      .bind(orderId, "queue.order.extended.evt_extend")
       .first<number>("n");
     expect(count).toBe(1);
+
+    // A second paid extension on the same rental is its own event and is handled.
+    await processOrderQueueEvent(env(), { ...event, eventId: "evt_extend_2" });
+    const both = await db
+      .prepare(
+        `SELECT COUNT(*) AS n FROM audit_events WHERE entity='order' AND entity_id=? AND action LIKE 'queue.order.extended.%'`
+      )
+      .bind(orderId)
+      .first<number>("n");
+    expect(both).toBe(2);
   });
 
   test("refunded events are processed and acked", async () => {

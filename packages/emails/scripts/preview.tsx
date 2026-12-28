@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { DEFAULT_ORIGIN } from "../src/brand";
 import {
+  renderDamageChargeEmail,
   renderDeliveryReminderEmail,
   renderMagicLinkEmail,
   renderOrderConfirmationEmail,
@@ -51,7 +52,18 @@ const previews: [string, Promise<RenderedEmail>][] = [
   [
     "3-order-extended",
     renderOrderConfirmationEmail(
-      { ...order, variant: "extended", endDate: "2027-07-12" },
+      {
+        ...order,
+        variant: "extended",
+        endDate: "2027-07-12",
+        extension: {
+          weeks: 1,
+          weekCents: 4999,
+          subtotalCents: 4999,
+          taxCents: 0,
+          totalCents: 4999,
+        },
+      },
       ctx
     ),
   ],
@@ -157,7 +169,39 @@ const previews: [string, Promise<RenderedEmail>][] = [
   [
     "11-review-request",
     renderReviewRequestEmail(
-      { email, customerName: "Jordan Avery", orderId },
+      { email, customerName: "Jordan Avery", orderId, reviewToken: "preview" },
+      ctx
+    ),
+  ],
+  [
+    "12-damage-charge",
+    renderDamageChargeEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        kind: "damage",
+        binCode: "AB-0142",
+        description: "Cracked side wall and a broken lid hinge.",
+        amountCents: 2500,
+        payUrl: `${origin ?? DEFAULT_ORIGIN}/api/charges/pay/preview?t=preview`,
+      },
+      ctx
+    ),
+  ],
+  [
+    "13-missing-tote-charge",
+    renderDamageChargeEmail(
+      {
+        email,
+        customerName: "Jordan Avery",
+        orderId,
+        kind: "missing",
+        binCode: "AB-0157",
+        description: "This tote was not in the stack at pickup.",
+        amountCents: 3500,
+        payUrl: `${origin ?? DEFAULT_ORIGIN}/api/charges/pay/preview?t=preview`,
+      },
       ctx
     ),
   ],

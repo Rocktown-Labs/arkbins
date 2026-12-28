@@ -48,6 +48,7 @@ export const linksFor = (ctx: EmailContext = {}) => {
   return {
     site: origin,
     dashboard: `${origin}/dashboard`,
+    review: `${origin}/review`,
     book: `${origin}/book`,
     faq: `${origin}/#faq`,
     terms: `${origin}/terms`,
@@ -102,8 +103,26 @@ export const windowText = (code: string) => WINDOW_TEXT[code] ?? code;
 
 export const shortRef = (id: string) => `#${id.slice(0, 8)}`;
 
-export const reviewHref = (orderId: string, rating?: number) => {
-  if (URL.canParse(REVIEW_URL)) {
+// With a signed token the link opens the review page on our site. Without one
+// (or with REVIEW_URL set for an outside page) it falls back as before.
+export const reviewHref = (options: {
+  orderId: string;
+  rating?: number;
+  token?: string;
+  ctx?: EmailContext;
+}) => {
+  const { orderId, rating, token } = options;
+  const external = URL.canParse(REVIEW_URL);
+  if (token && !external) {
+    const url = new URL(linksFor(options.ctx).review);
+    url.searchParams.set("order", orderId);
+    url.searchParams.set("t", token);
+    if (rating) {
+      url.searchParams.set("rating", String(rating));
+    }
+    return url.toString();
+  }
+  if (external) {
     const url = new URL(REVIEW_URL);
     url.searchParams.set("order", orderId.slice(0, 8));
     if (rating) {

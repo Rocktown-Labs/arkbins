@@ -17,6 +17,7 @@ import {
   writeOriginAllowed,
 } from "./auth";
 import type { AuthBindings } from "./auth";
+import { billing, billingPublic, isPublicBillingPath } from "./billing";
 import {
   cancelPendingCheckout,
   checkoutInput,
@@ -432,7 +433,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     return c.json({ status: "cancelled", orderId: body.data.orderId }, 200);
   })
   .use("/api/*", async (c, proceed) => {
-    if (PUBLIC_API.has(c.req.path)) {
+    if (PUBLIC_API.has(c.req.path) || isPublicBillingPath(c.req.path)) {
       await proceed();
       return;
     }
@@ -458,7 +459,9 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     await proceed();
   })
   .get("/api/me", (c) => c.json(c.var.user))
+  .route("/api", billingPublic)
   .route("/api", orders)
+  .route("/api", billing)
   .route("/api", photos)
   // Hono's onError takes a callback by design; keep it as the single error hook.
   // oxlint-disable-next-line promise/prefer-await-to-callbacks

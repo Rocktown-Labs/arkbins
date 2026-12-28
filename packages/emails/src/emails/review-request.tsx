@@ -19,6 +19,8 @@ export interface ReviewRequestEmailInput {
   email: string;
   customerName: string;
   orderId: string;
+  // Signed link token for the review page. Without it links open an email.
+  reviewToken?: string;
 }
 
 const RATINGS = [1, 2, 3, 4, 5] as const;
@@ -37,7 +39,7 @@ export const reviewRequestText = (
       `It has been a few days since we picked up the totes for order ${shortRef(input.orderId)}.`,
       "If you have a minute, tell us how the move went. It helps other people moving nearby find us.",
       "",
-      `Leave a review: ${reviewHref(input.orderId)}`,
+      `Leave a review: ${reviewHref({ orderId: input.orderId, token: input.reviewToken, ctx })}`,
       "",
       `Something not right? Write to us at ${SUPPORT_EMAIL}.`,
     ],
@@ -46,13 +48,21 @@ export const reviewRequestText = (
 };
 
 // Five tappable stars. Each opens the review link with that rating attached.
-const Stars = ({ orderId }: { orderId: string }) => (
+const Stars = ({
+  orderId,
+  token,
+  ctx,
+}: {
+  orderId: string;
+  token?: string;
+  ctx?: EmailContext;
+}) => (
   <Section style={{ margin: "4px 0 8px", textAlign: "center" }}>
     <Text style={{ margin: 0, lineHeight: "44px" }}>
       {RATINGS.map((rating) => (
         <Link
           key={rating}
-          href={reviewHref(orderId, rating)}
+          href={reviewHref({ orderId, rating, token, ctx })}
           aria-label={`${rating} star${rating === 1 ? "" : "s"}`}
           style={{
             display: "inline-block",
@@ -100,8 +110,14 @@ export const ReviewRequestEmail = ({
         totes. If you have a minute, tell us how it went. It helps other people
         moving nearby find us.
       </P>
-      <Stars orderId={input.orderId} />
-      <PrimaryButton href={reviewHref(input.orderId)}>
+      <Stars orderId={input.orderId} token={input.reviewToken} ctx={ctx} />
+      <PrimaryButton
+        href={reviewHref({
+          orderId: input.orderId,
+          token: input.reviewToken,
+          ctx,
+        })}
+      >
         Leave a review
       </PrimaryButton>
       <Note>Something not right? Write to us at {SUPPORT_EMAIL}.</Note>
@@ -119,6 +135,7 @@ const Preview = (props: {
         email: "jordan@example.com",
         customerName: "Jordan Avery",
         orderId: "49c72270-5b1e-4d0a-9f3c-0f6c1d2e3a4b",
+        reviewToken: "preview",
       }
     }
     ctx={props.ctx}

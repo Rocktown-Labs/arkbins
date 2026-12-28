@@ -3,6 +3,7 @@
 // skip and never log secrets, tokens, or magic-link URLs.
 
 import {
+  renderDamageChargeEmail,
   renderDeliveryReminderEmail,
   renderMagicLinkEmail,
   renderOrderConfirmationEmail,
@@ -13,6 +14,7 @@ import {
   renderTotesDeliveredEmail,
 } from "@arkbins/emails";
 import type {
+  DamageChargeEmailInput,
   DeliveryReminderEmailInput,
   EmailContext,
   MagicLinkEmailInput,
@@ -271,7 +273,7 @@ const sendRendered = async (
       JSON.stringify({
         event: "email.render_failed",
         provider,
-        detail: error instanceof Error ? error.message : String(error),
+        detail: redact(error instanceof Error ? error.message : String(error)),
       })
     );
     return { delivered: false, provider };
@@ -316,3 +318,8 @@ export const sendReviewRequestEmail = (
   env: EmailEnv,
   input: ReviewRequestEmailInput
 ) => sendRendered(env, (ctx) => renderReviewRequestEmail(input, ctx));
+
+export const sendDamageChargeEmail = (
+  env: EmailEnv,
+  input: DamageChargeEmailInput
+) => sendRendered(env, (ctx) => renderDamageChargeEmail(input, ctx));

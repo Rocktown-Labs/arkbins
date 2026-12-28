@@ -25,7 +25,7 @@ import { SlideToConfirm } from "./SlideToConfirm";
 import { StickerDecal } from "./sticker-sheet";
 
 // Matches the server's VERIFY_COUNT: totes the driver scans at the door.
-export const VERIFY_COUNT = 2;
+export const VERIFY_COUNT = 1;
 
 const enc = encodeURIComponent;
 
@@ -539,6 +539,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
   const [contactless, setContactless] = useState(true);
   const [preview, setPreview] = useState("");
   const [note, setNote] = useState("");
+  const [doorCode, setDoorCode] = useState("");
   const [busy, setBusy] = useState(false);
   useEffect(
     () => () => {
@@ -585,8 +586,18 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
   const required = Math.min(VERIFY_COUNT, live.size);
   const scanDone = verified.length >= required;
   const photoDone = dispatch.hasProofPhoto;
+  // The customer's receiving choice decides the proof. Older orders keep the toggle.
+  const method = dispatch.receiveMethod;
+  const leaveIt =
+    method === "contactless" ||
+    (method !== "code" && method !== "scan" && contactless);
+  const codeDone = method !== "code" || /^\d{4}$/u.test(doorCode);
   const canComplete =
-    Boolean(dispatch.arrivedAt) && scanDone && (!contactless || photoDone);
+    Boolean(dispatch.arrivedAt) &&
+    method !== "scan" &&
+    scanDone &&
+    codeDone &&
+    (!leaveIt || photoDone);
   const step = async (next: "en_route" | "arrived") => {
     setBusy(true);
     field.setError("");
@@ -658,9 +669,10 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
       `/admin/orders/${id}/dropoff`,
       "POST",
       {
-        handoff: contactless ? "contactless" : "handed",
+        handoff: leaveIt ? "contactless" : "handed",
         note: note.trim() || null,
         verifiedCodes: verified,
+        ...(method === "code" ? { code: doorCode } : {}),
       }
     );
     setBusy(false);
@@ -671,6 +683,9 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
     field.reload();
   };
   const hint = (() => {
+    if (method === "scan") {
+      return "Finish this one in the ArkBins app.";
+    }
     if (!dispatch.enRouteAt) {
       return "Start with “On the way”.";
     }
@@ -680,6 +695,9 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
     if (!scanDone) {
       const left = required - verified.length;
       return `Scan ${plural(left, "more tote", "more totes")}.`;
+    }
+    if (!codeDone) {
+      return "Enter the customer’s 4-digit code.";
     }
     return "Take the drop-off photo to finish.";
   })();
@@ -812,30 +830,58 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
         {scanError && <p className="field-error">{scanError}</p>}
       </section>
       <section
-        className={`field-step${photoDone && contactless ? " is-done" : ""}`}
+        className={`field-step${photoDone && leaveIt ? " is-done" : ""}`}
       >
         <div className="field-step-head">
           <span className="field-step-num">4</span>
           <strong>Proof</strong>
         </div>
-        <div className="seg-control">
-          <button
-            type="button"
-            aria-pressed={contactless}
-            className={`seg-btn${contactless ? " active" : ""}`}
-            onClick={() => setContactless(true)}
-          >
-            Contactless
-          </button>
-          <button
-            type="button"
-            aria-pressed={!contactless}
-            className={`seg-btn${contactless ? "" : " active"}`}
-            onClick={() => setContactless(false)}
-          >
-            Handed to customer
-          </button>
-        </div>
+        {method === "contactless" && (
+          <p className="field-hint">
+            The customer chose contactless. Leave the totes and take a photo.
+          </p>
+        )}
+        {method === "scan" && (
+          <p className="field-hint">
+            The customer chose to scan at the door. They scan the QR on your
+            phone in the ArkBins app, so finish this drop-off there.
+          </p>
+        )}
+        {method === "code" && (
+          <input
+            type="text"
+            inputMode="numeric"
+            autoComplete="one-time-code"
+            className="rapid-scan-input"
+            aria-label="Customer’s 4-digit code"
+            placeholder="Customer’s 4-digit code"
+            value={doorCode}
+            onChange={(e) =>
+              setDoorCode(e.target.value.replaceAll(/\D/gu, "").slice(0, 4))
+            }
+            disabled={!dispatch.arrivedAt}
+          />
+        )}
+        {!method && (
+          <div className="seg-control">
+            <button
+              type="button"
+              aria-pressed={contactless}
+              className={`seg-btn${contactless ? " active" : ""}`}
+              onClick={() => setContactless(true)}
+            >
+              Contactless
+            </button>
+            <button
+              type="button"
+              aria-pressed={!contactless}
+              className={`seg-btn${contactless ? "" : " active"}`}
+              onClick={() => setContactless(false)}
+            >
+              Handed to customer
+            </button>
+          </div>
+        )}
         <label className="field-photo">
           <input
             type="file"
@@ -844,7 +890,7 @@ export const DropOffPage = ({ orderId }: { orderId: string }) => {
             onChange={upload}
             disabled={busy || !dispatch.arrivedAt}
           />
-          <span>{photoLabel(photoDone, contactless)}</span>
+          <span>{photoLabel(photoDone, leaveIt)}</span>
         </label>
         {preview ? (
           <img

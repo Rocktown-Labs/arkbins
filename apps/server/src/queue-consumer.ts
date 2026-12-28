@@ -67,12 +67,13 @@ interface RentalRow {
   startDate: string;
   endDate: string;
   deliveryAddress: string;
+  simulated: number;
 }
 
 const rentalFor = (db: D1Database, orderId: string) =>
   db
     .prepare(
-      `SELECT email,kit,start_date AS startDate,end_date AS endDate,delivery_address AS deliveryAddress
+      `SELECT email,kit,start_date AS startDate,end_date AS endDate,delivery_address AS deliveryAddress,simulated
  FROM rental_orders WHERE id=?1`
     )
     .bind(orderId)
@@ -99,6 +100,23 @@ const confirmationFrom = (
   };
 };
 
+// The extended email shows what the extension cost, never the booking total,
+// which the customer paid earlier.
+const amountsFor = (
+  event: Extract<
+    OrderQueueEvent,
+    { type: "order.confirmed" | "order.extended" }
+  >,
+  pending: PendingOrder | null
+) => {
+  if (event.type === "order.extended") {
+    return event.extension ? { extension: event.extension } : {};
+  }
+  return pending
+    ? { totalCents: pending.totalCents ?? pending.amountCents }
+    : {};
+};
+
 const sendConfirmation = async (
   env: QueueConsumerEnv,
   event: Extract<
@@ -109,10 +127,10 @@ const sendConfirmation = async (
   const pending = event.pendingOrderId
     ? await readPendingOrder(env.DB, event.pendingOrderId)
     : null;
-  if (pending?.simulated) {
+  const rental = await rentalFor(env.DB, event.orderId);
+  if (pending?.simulated || rental?.simulated) {
     return;
   }
-  const rental = await rentalFor(env.DB, event.orderId);
   await sendOrderConfirmationEmail(env, {
     ...confirmationFrom(rental, pending, event),
     variant: event.type === "order.extended" ? "extended" : "confirmed",
@@ -125,9 +143,9 @@ const sendConfirmation = async (
             dollies: pending.dollies,
             donationTotes: pending.donationTotes,
           },
-          totalCents: pending.totalCents ?? pending.amountCents,
         }
       : {}),
+    ...amountsFor(event, pending),
   });
 };
 
@@ -138,7 +156,12 @@ export const processOrderQueueEvent = async (
   env: QueueConsumerEnv,
   event: OrderQueueEvent
 ) => {
-  const action = `queue.${event.type}`;
+  // A rental can be extended more than once, so each paid extension is its
+  // own action. The other events happen once per order.
+  const action =
+    event.type === "order.extended"
+      ? `queue.order.extended.${event.eventId}`
+      : `queue.${event.type}`;
   if (await alreadyHandled(env.DB, event.orderId, action)) {
     notifyOps(event, "replayed");
     return;

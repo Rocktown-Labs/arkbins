@@ -37,6 +37,16 @@ export interface OrderConfirmationEmailInput {
   pickupAddress?: string;
   pieces?: Pieces;
   totalCents?: number;
+  // What the extension itself cost. Only the extended variant uses it.
+  extension?: Extension;
+}
+
+export interface Extension {
+  weeks: number;
+  weekCents: number;
+  subtotalCents: number;
+  taxCents: number;
+  totalCents: number;
 }
 
 const extended = (input: OrderConfirmationEmailInput) =>
@@ -52,6 +62,23 @@ const deliveryLine = (input: OrderConfirmationEmailInput) =>
     ? `${dateText(input.startDate)}, ${windowText(input.deliveryWindow)}`
     : dateText(input.startDate);
 
+const weeksText = (weeks: number) =>
+  `${weeks} extra week${weeks === 1 ? "" : "s"}`;
+
+// The extension is its own charge, so the email shows that charge and not the
+// original booking total.
+const extensionRows = (extension?: Extension): Detail[] =>
+  extension
+    ? [
+        {
+          label: "Extension",
+          value: `${weeksText(extension.weeks)} at ${money(extension.weekCents)}`,
+        },
+        { label: "Tax", value: money(extension.taxCents) },
+        { label: "Charged", value: money(extension.totalCents) },
+      ]
+    : [];
+
 const detailRows = (input: OrderConfirmationEmailInput): Detail[] => {
   const kit = input.pieces
     ? `${input.kitName} (${piecesText(input.pieces)})`
@@ -60,13 +87,18 @@ const detailRows = (input: OrderConfirmationEmailInput): Detail[] => {
     { label: "Order", value: shortRef(input.orderId) },
     { label: "Kit", value: kit },
     { label: "Delivery", value: deliveryLine(input) },
-    { label: "Pickup", value: dateText(input.endDate) },
+    {
+      label: extended(input) ? "New pickup" : "Pickup",
+      value: dateText(input.endDate),
+    },
     { label: "Address", value: input.deliveryAddress },
   ];
   if (input.pickupAddress && input.pickupAddress !== input.deliveryAddress) {
     rows.push({ label: "Pickup at", value: input.pickupAddress });
   }
-  if (typeof input.totalCents === "number") {
+  if (extended(input)) {
+    rows.push(...extensionRows(input.extension));
+  } else if (typeof input.totalCents === "number") {
     rows.push({ label: "Paid", value: money(input.totalCents) });
   }
   return rows;

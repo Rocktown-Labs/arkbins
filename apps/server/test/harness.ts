@@ -16,6 +16,9 @@ const MIGRATIONS = readdirSync(MIGRATIONS_DIR)
   .filter((file) => file.endsWith(".sql"))
   .toSorted();
 const DAY_MS = 86_400_000;
+// Booting workerd and migrating a fresh D1 takes a few seconds alone and much
+// longer on a busy machine, so suite hooks get more than bun 5 s default.
+export const HOOK_TIMEOUT_MS = 60_000;
 
 // Splits a migration file into statements, keeping CREATE TRIGGER ... END; bodies whole.
 export const statements = (sql: string) => {
