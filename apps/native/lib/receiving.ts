@@ -24,11 +24,15 @@ export const RECEIVE_OPTIONS: {
   },
   {
     method: "scan",
-    title: "Scan one tote",
-    body: "Scan any tote from the stack in this app. One scan receives them all.",
+    title: "Scan to receive",
+    body: "Meet the crew at the door. Scan the code on their phone, then any tote, and you're done.",
     icon: "qrcode.viewfinder",
   },
 ];
 
 export const receiveOption = (method: ReceiveMethod | null | undefined) =>
   RECEIVE_OPTIONS.find((option) => option.method === method) ?? null;
+
+// The QR on the crew's phone for a scan handoff (lib/crew.ts doorPassQr makes it).
+export const isDoorPass = (raw: string) =>
+  raw.trim().toUpperCase().startsWith("ARKBINS-DOOR:");

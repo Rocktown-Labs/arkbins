@@ -1,6 +1,6 @@
 // How this delivery is received, on the Move tab. The owner picks or changes the method until
 // the crew arrives and sees their 4-digit code; for a scan handoff anyone on the move scans
-// one tote once the crew is at the door; after a contactless drop it shows the crew's photo.
+// the code on the crew's phone, then one tote; after a contactless drop it shows the photo.
 import type { ReceiveMethod, Receiving } from "@arkbins/api-client";
 import { Image } from "expo-image";
 import { useFocusEffect } from "expo-router";
@@ -16,7 +16,7 @@ import { useMove } from "@/contexts/move-context";
 import { api, authHeaders } from "@/lib/api";
 import { FONTS } from "@/lib/fonts";
 import { failure, settle } from "@/lib/http";
-import { RECEIVE_OPTIONS, receiveOption } from "@/lib/receiving";
+import { isDoorPass, RECEIVE_OPTIONS, receiveOption } from "@/lib/receiving";
 import { C, RADIUS, TYPE } from "@/theme/tokens";
 
 const POLL_MS = 8000;
@@ -53,30 +53,46 @@ const cardTitle = (r: Receiving) => {
   return "How you’ll receive it";
 };
 
+// Two scans at the door: the pass on the crew's phone (proof you met them), then any tote.
 const ScanToReceive = ({
   busy,
-  onScan,
+  pass,
+  onPass,
+  onTote,
 }: {
   busy: boolean;
-  onScan: (raw: string) => void;
+  pass: string;
+  onPass: (raw: string) => void;
+  onTote: (raw: string) => void;
 }) => {
   const [scanning, setScanning] = useState(false);
-  return scanning ? (
-    <Scanner
-      onScan={(raw) => {
-        setScanning(false);
-        onScan(raw);
-      }}
-      onClose={() => setScanning(false)}
-    />
-  ) : (
-    <Button
-      label="Scan a tote to receive"
-      testID="receive-scan"
-      busy={busy}
-      icon={<Icon name="qrcode.viewfinder" size={15} color={C.white} />}
-      onPress={() => setScanning(true)}
-    />
+  const stepTwo = Boolean(pass);
+  if (scanning) {
+    return (
+      <Scanner
+        onScan={(raw) => {
+          setScanning(false);
+          (stepTwo ? onTote : onPass)(raw);
+        }}
+        onClose={() => setScanning(false)}
+      />
+    );
+  }
+  return (
+    <View style={{ gap: 8 }}>
+      <Text style={[TYPE.label, { color: C.inkSoft }]}>
+        {stepTwo
+          ? "Step 2 of 2: scan any tote from the stack."
+          : "Step 1 of 2: scan the code on the crew’s phone."}
+      </Text>
+      <Button
+        label={stepTwo ? "Scan a tote" : "Scan the crew’s phone"}
+        testID={stepTwo ? "receive-scan-tote" : "receive-scan"}
+        busy={busy}
+        icon={<Icon name="qrcode.viewfinder" size={15} color={C.white} />}
+        onPress={() => setScanning(true)}
+      />
+    </View>
   );
 };
 
@@ -235,6 +251,7 @@ export const ReceivingCard = () => {
   const [picking, setPicking] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [pass, setPass] = useState("");
   const photo = Boolean(receiving?.droppedAt && receiving.hasProofPhoto);
 
   if (!(receiving && open)) {
@@ -274,11 +291,31 @@ export const ReceivingCard = () => {
     }
   };
 
-  const scan = (raw: string) =>
+  const checkPass = async (raw: string) => {
+    if (!isDoorPass(raw)) {
+      haptic.error();
+      setError(
+        "That isn’t the crew’s code. Scan the code on their phone first."
+      );
+      return;
+    }
+    const ok = await apply(
+      api.orders[":id"].receiving.scan.$post({
+        param: { id: orderId },
+        json: { pass: raw },
+      }),
+      "Couldn't check that code."
+    );
+    if (ok) {
+      setPass(raw);
+    }
+  };
+
+  const scanTote = (raw: string) =>
     apply(
       api.orders[":id"].receiving.scan.$post({
         param: { id: orderId },
-        json: { code: raw },
+        json: { pass, code: raw },
       }),
       "Couldn't receive with that tote."
     );
@@ -299,8 +336,12 @@ export const ReceivingCard = () => {
       {awaitingScan(receiving) ? (
         <ScanToReceive
           busy={busy}
-          onScan={(raw) => {
-            void scan(raw);
+          pass={pass}
+          onPass={(raw) => {
+            void checkPass(raw);
+          }}
+          onTote={(raw) => {
+            void scanTote(raw);
           }}
         />
       ) : null}

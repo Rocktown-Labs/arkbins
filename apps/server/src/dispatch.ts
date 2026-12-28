@@ -88,6 +88,9 @@ export interface Dispatch {
   handoffProof: HandoffProof | null;
   // Meters from the geocoded address when the crew arrived; null when it couldn't be checked.
   arriveDistanceM: number | null;
+  // 'scan' handoff: the one-time pass the crew's phone shows as a QR at the door. The customer
+  // scans it, then a tote, which proves they met the crew. Staff only; customers never read it.
+  doorPass: string | null;
 }
 export interface Receiving {
   method: ReceiveMethod | null;
@@ -167,7 +170,8 @@ const staffColumns = "id,name,role,phone,vehicle,active=1 AS active";
 const dispatchColumns = `r.id AS orderId,d.driver_id AS driverId,d.loaded_at AS loadedAt,d.en_route_at AS enRouteAt,
  d.arrived_at AS arrivedAt,d.dropped_at AS droppedAt,d.handoff,d.verified_codes AS verifiedCodes,d.proof_note AS proofNote,
  d.proof_photo_key IS NOT NULL AS hasProofPhoto,d.updated_at AS updatedAt,r.receive_method AS receiveMethod,
- d.customer_received_at AS customerReceivedAt,d.handoff_proof AS handoffProof,d.arrive_distance_m AS arriveDistanceM`;
+ d.customer_received_at AS customerReceivedAt,d.handoff_proof AS handoffProof,d.arrive_distance_m AS arriveDistanceM,
+ CASE WHEN r.receive_method='scan' THEN d.door_pass END AS doorPass`;
 const dispatchFrom =
   "FROM rental_orders r LEFT JOIN order_dispatch d ON d.order_id=r.id";
 const unitColumns = `f.code,f.status,f.turns,f.sticker_revision AS stickerRevision,f.receipt_ref AS receiptRef,
@@ -205,6 +209,7 @@ const emptyDispatch = (orderId: string): Dispatch => ({
   arriveDistanceM: null,
   arrivedAt: null,
   customerReceivedAt: null,
+  doorPass: null,
   handoffProof: null,
   receiveMethod: null,
   driverId: null,
@@ -302,6 +307,18 @@ const dropInput = z.strictObject({
     .optional(),
 });
 const receivingInput = z.strictObject({ method: z.enum(receiveMethods) });
+// 'scan' handoff: the pass from the crew's phone first, then (with it) one tote from the stack.
+const receiveScanInput = z.strictObject({
+  pass: z.string().max(80),
+  code: z.string().max(40).optional(),
+});
+export const DOOR_PASS_PREFIX = "ARKBINS-DOOR:";
+const passOf = (raw: string) => {
+  const trimmed = raw.trim();
+  return trimmed.toUpperCase().startsWith(DOOR_PASS_PREFIX)
+    ? trimmed.slice(DOOR_PASS_PREFIX.length)
+    : trimmed;
+};
 const codesInput = z.strictObject({
   codes: z.array(z.string().max(40)).min(1).max(200),
 });
@@ -354,6 +371,13 @@ const handoffRule = (
   }
   return { proof: "crew_scan" };
 };
+
+// 12 characters from an alphabet without look-alikes, about 60 bits.
+const PASS_ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
+const randomPass = () =>
+  [...crypto.getRandomValues(new Uint8Array(12))]
+    .map((n) => PASS_ALPHABET[n % PASS_ALPHABET.length])
+    .join("");
 
 const randomCode = () => {
   const [n = 0] = crypto.getRandomValues(new Uint32Array(1));
@@ -734,6 +758,15 @@ export const dispatch = new Hono<OrdersEnv>()
           ...(located ? [located.lat, located.lng, arrival.distance] : [])
         )
         .run();
+      if (step === "arrived") {
+        // Made once at the door; the crew's phone shows it as a QR for a 'scan' handoff.
+        await db
+          .prepare(
+            "UPDATE order_dispatch SET door_pass=COALESCE(door_pass,?2) WHERE order_id=?1 AND arrived_at IS NOT NULL"
+          )
+          .bind(order.id, randomPass())
+          .run();
+      }
       return c.json({ dispatch: await readDispatch(db, order.id) }, 200);
     }
   )
@@ -852,7 +885,12 @@ export const dispatch = new Hono<OrdersEnv>()
       if (stray.length) {
         return c.json({ error: `Not on this order: ${stray.join(", ")}` }, 400);
       }
-      const required = Math.min(VERIFY_COUNT, onOrder.size);
+      // For a 'scan' handoff the customer's own tote scan stands in for the crew's.
+      const scanHandoff = order.receiveMethod === "scan";
+      if (scanHandoff && verified.length === 0) {
+        verified.push(...current.verifiedCodes);
+      }
+      const required = scanHandoff ? 0 : Math.min(VERIFY_COUNT, onOrder.size);
       if (verified.length < required) {
         return c.json({ error: `Scan ${required} totes from this order` }, 400);
       }
@@ -1275,12 +1313,13 @@ export const dispatch = new Hono<OrdersEnv>()
       );
     }
   )
-  // 'scan' handoff: anyone on the move scans one tote from the stack once the crew arrives.
+  // 'scan' handoff, at the door: anyone on the move scans the QR pass on the crew's phone, then
+  // one tote from the stack. A call with only the pass checks it; with a tote too, it receives.
   .post(
     "/orders/:id/receiving/scan",
     validator(
       "json",
-      parse(z.strictObject({ code: z.string().max(40) }), "Scan a tote")
+      parse(receiveScanInput, "Scan the code on the crew's phone")
     ),
     async (c) => {
       const db = c.env.DB;
@@ -1288,31 +1327,52 @@ export const dispatch = new Hono<OrdersEnv>()
       if (!access) {
         return c.json(notFound, 404);
       }
-      const raw = c.req.valid("json").code;
-      const scanned = canonicalBinCode(raw) ?? raw.trim();
+      const input = c.req.valid("json");
+      const door = await db
+        .prepare(
+          `SELECT d.door_pass AS pass FROM order_dispatch d JOIN rental_orders r ON r.id=d.order_id
+           WHERE d.order_id=? AND r.receive_method='scan' AND r.status='booked'
+           AND d.arrived_at IS NOT NULL AND d.dropped_at IS NULL`
+        )
+        .bind(access.order.id)
+        .first<{ pass: string | null }>();
+      if (!door?.pass) {
+        return c.json({ error: "Scan once the crew is at your door" }, 409);
+      }
+      if (passOf(input.pass) !== door.pass) {
+        return c.json(
+          { error: "That isn't the code on the crew's phone. Try again." },
+          400
+        );
+      }
+      const own = access.role === "owner";
+      if (!input.code) {
+        return c.json(
+          { receiving: await readReceiving(db, access.order.id, own) },
+          200
+        );
+      }
+      const scanned = canonicalBinCode(input.code) ?? input.code.trim();
       const onOrder = await liveCodes(db, access.order.id);
       if (!onOrder.includes(scanned)) {
         return c.json({ error: `${scanned} isn't on your order` }, 400);
       }
       const saved = await db
         .prepare(
-          `UPDATE order_dispatch SET customer_received_at=COALESCE(customer_received_at,${now}),updated_at=${now}
-           WHERE order_id=?1 AND arrived_at IS NOT NULL AND dropped_at IS NULL
-           AND EXISTS (SELECT 1 FROM rental_orders WHERE id=?1 AND receive_method='scan' AND status='booked')`
+          `UPDATE order_dispatch SET customer_received_at=COALESCE(customer_received_at,${now}),
+           verified_codes=COALESCE(verified_codes,json_array(?2)),updated_at=${now}
+           WHERE order_id=?1 AND arrived_at IS NOT NULL AND dropped_at IS NULL`
         )
-        .bind(access.order.id)
+        .bind(access.order.id, scanned)
         .run();
       if (!saved.meta.changes) {
-        return c.json({ error: "Scan a tote once the crew has arrived" }, 409);
+        return c.json(
+          { error: "The crew already finished this drop-off" },
+          409
+        );
       }
       return c.json(
-        {
-          receiving: await readReceiving(
-            db,
-            access.order.id,
-            access.role === "owner"
-          ),
-        },
+        { receiving: await readReceiving(db, access.order.id, own) },
         200
       );
     }

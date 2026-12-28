@@ -4,8 +4,12 @@ import { describe, expect, test } from "bun:test";
 import {
   checkDropScan,
   doorMethod,
+  doorPassQr,
+  dropSteps,
   missingText,
+  pickupBoard,
   pickupGap,
+  sortScan,
   dropState,
   eventSummary,
   loadProgress,
@@ -82,7 +86,6 @@ describe("drop-off", () => {
       "Scan 1 tote from the stack."
     );
     expect(dropState(arrived, 3, 1, "contactless").canComplete).toBe(false);
-    expect(dropState(arrived, 3, 1, "handed").canComplete).toBe(true);
     expect(
       dropState({ ...arrived, hasProofPhoto: true }, 3, 1, "contactless")
         .canComplete
@@ -95,27 +98,65 @@ describe("drop-off", () => {
     expect(dropState(arrived, 3, 1, "code", "4821").canComplete).toBe(true);
   });
 
-  test("a scan handoff waits for the customer", () => {
+  test("a scan handoff needs no crew scan and waits for the customer", () => {
     const arrived = { ...dispatch, enRouteAt: "x", arrivedAt: "y" };
-    expect(dropState(arrived, 3, 1, "scan").hint).toContain("Waiting");
+    const waiting = dropState(arrived, 3, 0, "scan");
+    expect(waiting.required).toBe(0);
+    expect(waiting.canComplete).toBe(false);
+    expect(waiting.hint).toContain("scans your phone");
     expect(
-      dropState({ ...arrived, customerReceivedAt: "z" }, 3, 1, "scan")
+      dropState({ ...arrived, customerReceivedAt: "z" }, 3, 0, "scan")
         .canComplete
     ).toBe(true);
   });
 
-  test("the customer's choice beats the crew's pick", () => {
-    expect(doorMethod("code", true)).toBe("code");
-    expect(doorMethod(null, true)).toBe("contactless");
-    expect(doorMethod(null, false)).toBe("handed");
+  test("only the customer's choice is shown, and old orders go contactless", () => {
+    expect(doorMethod("code")).toBe("code");
+    expect(doorMethod(null)).toBe("contactless");
+    expect(dropSteps("code").map((s) => s.label)).toEqual([
+      "On way",
+      "Arrived",
+      "Scan",
+      "Code",
+      "Done",
+    ]);
+    expect(dropSteps("scan")[2]?.label).toBe("Knock");
+    expect(doorPassQr("ABC")).toBe("ARKBINS-DOOR:ABC");
   });
 
   test("an order with one bin needs one scan", () => {
-    expect(dropState(dispatch, 1, 0, "handed").required).toBe(1);
+    expect(dropState(dispatch, 1, 0, "contactless").required).toBe(1);
   });
 });
 
 describe("pickup", () => {
+  test("a big pickup shows one count and the sorted totes still out", () => {
+    const bins = Array.from({ length: 80 }, (_, i) => ({
+      code: `BIN-${String(80 - i).padStart(3, "0")}`,
+      kind: i < 8 ? ("donation" as const) : ("tote" as const),
+      pickedUpAt: i % 2 === 0 ? "t" : null,
+    }));
+    const board = pickupBoard(bins, new Set(["BIN-079"]));
+    expect(board.total).toBe(80);
+    expect(board.back).toBe(41);
+    expect(board.left).toHaveLength(39);
+    expect(board.left[0]).toBe("BIN-001");
+    expect(board.donation).toEqual({ total: 8, back: 5 });
+  });
+
+  test("a sweep sends each new code once and reports strays", () => {
+    const onOrder = new Set(["BIN-001", "BIN-002"]);
+    const seen = new Set(["BIN-001"]);
+    expect(sortScan("BIN-001", onOrder, seen)).toEqual({
+      valid: true,
+      fresh: [],
+      stray: [],
+    });
+    expect(sortScan("bin2", onOrder, seen).fresh).toEqual(["BIN-002"]);
+    expect(sortScan("BIN-077", onOrder, seen).stray).toEqual(["BIN-077"]);
+    expect(sortScan("hello", onOrder, seen).valid).toBe(false);
+  });
+
   test("counts only scanned totes as returned", () => {
     const gap = pickupGap({
       totes: 10,

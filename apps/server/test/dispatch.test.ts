@@ -358,28 +358,50 @@ describe("receiving choice and per-tote pickup", () => {
     });
   });
 
-  test("a scan handoff waits for the customer to scan a tote", async () => {
+  test("a scan handoff needs the pass on the crew's phone, then a tote", async () => {
     const order = await book();
     await choose(order.id, "scan");
-    const scan = (code: string) =>
-      call(owner, "POST", `/api/orders/${order.id}/receiving/scan`, { code });
+    const scan = (json: { pass: string; code?: string }) =>
+      call(owner, "POST", `/api/orders/${order.id}/receiving/scan`, json);
     await loadFully(order);
     await step(order.id, "en_route");
-    expect(await statusOf(scan("BIN-001"))).toBe(409);
-    await step(order.id, "arrived");
-    const payload = { handoff: "handed", verifiedCodes: ["BIN-001"] };
+    expect(await statusOf(scan({ pass: "X", code: "BIN-001" }))).toBe(409);
+    const arrived = await step(order.id, "arrived");
+    const { doorPass } = (arrived.body as { dispatch: Dispatch }).dispatch;
+    expect(doorPass).toMatch(/^[2-9A-HJKMNP-Z]{12}$/u);
+    // The crew finishes with no door scan of their own: the customer's tote stands in.
+    const payload = { handoff: "handed", verifiedCodes: [] };
     expect(await statusOf(drop(order.id, payload))).toBe(409);
-    expect(await statusOf(scan("BIN-099"))).toBe(400);
-    const scanned = await scan("bin2");
+    expect(await statusOf(scan({ pass: "WRONG", code: "BIN-001" }))).toBe(400);
+    const pass = `ARKBINS-DOOR:${doorPass}`;
+    const checked = await scan({ pass });
+    expect(checked.status).toBe(200);
+    expect(
+      (checked.body as { receiving: Receiving }).receiving.customerReceivedAt
+    ).toBeNull();
+    expect(await statusOf(scan({ pass, code: "BIN-099" }))).toBe(400);
+    const scanned = await scan({ pass, code: "bin2" });
     expect(scanned.status).toBe(200);
     expect(
       (scanned.body as { receiving: Receiving }).receiving.customerReceivedAt
     ).toBeTruthy();
     const done = await drop(order.id, payload);
     expect(done.status).toBe(200);
-    expect((done.body as { dispatch: Dispatch }).dispatch.handoffProof).toBe(
-      "customer_scan"
-    );
+    expect((done.body as { dispatch: Dispatch }).dispatch).toMatchObject({
+      handoffProof: "customer_scan",
+      verifiedCodes: ["BIN-002"],
+    });
+  });
+
+  test("only a scan handoff exposes the door pass", async () => {
+    const order = await book();
+    await choose(order.id, "code");
+    await loadFully(order);
+    await step(order.id, "en_route");
+    const arrived = await step(order.id, "arrived");
+    expect(
+      (arrived.body as { dispatch: Dispatch }).dispatch.doorPass
+    ).toBeNull();
   });
 
   test("contactless needs the photo, and the customer can see it after", async () => {

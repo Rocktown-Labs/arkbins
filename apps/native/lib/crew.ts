@@ -12,6 +12,7 @@ import type {
   ReceiveMethod,
 } from "@arkbins/api-client";
 
+import { sortedCopy } from "@/lib/move";
 import { parseBinCodes, shortRef } from "@/lib/shared";
 
 // Matches the server's VERIFY_COUNT: totes the driver scans at the door.
@@ -86,16 +87,41 @@ export const checkDropScan = (
   return { error: "", verified: [...new Set([...verified, ...codes])] };
 };
 
-// What the door needs. The customer's choice wins; orders booked before the choice existed
-// fall back to the crew's own Contactless or Handed pick.
-export type DoorMethod = ReceiveMethod | "handed";
-export const doorMethod = (
-  receiveMethod: ReceiveMethod | null,
-  legacyContactless: boolean
-): DoorMethod =>
-  receiveMethod ?? (legacyContactless ? "contactless" : "handed");
+// What the door needs: only the customer's choice is shown. Orders booked before the choice
+// existed go contactless (scan one tote, photo the spot), which the server accepts for them.
+export type DoorMethod = ReceiveMethod;
+export const doorMethod = (receiveMethod: ReceiveMethod | null): DoorMethod =>
+  receiveMethod ?? "contactless";
 
 export const CODE_PATTERN = /^\d{4}$/u;
+
+// The step strip for each choice. Contactless: scan a tote, photo. Code: scan a tote, get their
+// code. Scan: knock and show the door pass; the customer scans it and a tote themselves.
+export const dropSteps = (method: DoorMethod) => {
+  const middle = {
+    contactless: [
+      { key: "scan", label: "Scan" },
+      { key: "proof", label: "Photo" },
+    ],
+    code: [
+      { key: "scan", label: "Scan" },
+      { key: "proof", label: "Code" },
+    ],
+    scan: [
+      { key: "scan", label: "Knock" },
+      { key: "proof", label: "They scan" },
+    ],
+  }[method];
+  return [
+    { key: "way", label: "On way" },
+    { key: "arrived", label: "Arrived" },
+    ...middle,
+    { key: "done", label: "Done" },
+  ];
+};
+
+export const DOOR_PASS_PREFIX = "ARKBINS-DOOR:";
+export const doorPassQr = (pass: string) => `${DOOR_PASS_PREFIX}${pass}`;
 
 export const dropState = (
   dispatch: Pick<
@@ -107,25 +133,15 @@ export const dropState = (
   method: DoorMethod,
   code = ""
 ) => {
-  const required = Math.min(VERIFY_COUNT, liveCount);
+  // For a scan handoff the customer's own tote scan stands in for the crew's.
+  const required = method === "scan" ? 0 : Math.min(VERIFY_COUNT, liveCount);
   const scanDone = verifiedCount >= required;
   const photoDone = dispatch.hasProofPhoto;
-  const proofDone = (() => {
-    switch (method) {
-      case "contactless": {
-        return photoDone;
-      }
-      case "code": {
-        return CODE_PATTERN.test(code);
-      }
-      case "scan": {
-        return Boolean(dispatch.customerReceivedAt);
-      }
-      default: {
-        return true;
-      }
-    }
-  })();
+  const proofDone = {
+    contactless: photoDone,
+    code: CODE_PATTERN.test(code),
+    scan: Boolean(dispatch.customerReceivedAt),
+  }[method];
   const canComplete = Boolean(dispatch.arrivedAt) && scanDone && proofDone;
   const hint = (() => {
     if (!dispatch.enRouteAt) {
@@ -140,17 +156,11 @@ export const dropState = (
     if (proofDone) {
       return "Ready to finish.";
     }
-    switch (method) {
-      case "contactless": {
-        return "Take the drop-off photo to finish.";
-      }
-      case "code": {
-        return "Ask the customer for their 4-digit code.";
-      }
-      default: {
-        return "Waiting for the customer to scan a tote in their app.";
-      }
-    }
+    return {
+      contactless: "Take the drop-off photo to finish.",
+      code: "Ask the customer for their 4-digit code.",
+      scan: "Knock. The customer scans your phone, then one tote.",
+    }[method];
   })();
   return { required, scanDone, photoDone, proofDone, canComplete, hint };
 };
@@ -176,6 +186,43 @@ export const missingText = (gap: ReturnType<typeof pickupGap>) =>
   ]
     .filter(Boolean)
     .join(" and ");
+
+// A pickup with 80 totes can't list every row. The screen shows one big count, the totes
+// still out (sorted, so the crew can read stickers off the stack), and any strays.
+export const pickupBoard = (
+  bins: Pick<PickupState["bins"][number], "code" | "kind" | "pickedUpAt">[],
+  pending: ReadonlySet<string> = new Set()
+) => {
+  const back = (b: (typeof bins)[number]) =>
+    Boolean(b.pickedUpAt) || pending.has(b.code);
+  const left = bins.filter((b) => !back(b)).map((b) => b.code);
+  const kinds = (kind: "tote" | "donation") => {
+    const all = bins.filter((b) => b.kind === kind);
+    return { total: all.length, back: all.filter(back).length };
+  };
+  return {
+    total: bins.length,
+    back: bins.length - left.length,
+    left: sortedCopy(left, (a, b) => a.localeCompare(b)),
+    totes: kinds("tote"),
+    donation: kinds("donation"),
+  };
+};
+
+// A continuous sweep reads the same sticker many times. Only new codes on the order go to the
+// server; repeats are ignored quietly and codes from another order are reported once.
+export const sortScan = (
+  raw: string,
+  onOrder: ReadonlySet<string>,
+  seen: ReadonlySet<string>
+) => {
+  const codes = parseBinCodes(raw);
+  return {
+    valid: codes.length > 0,
+    fresh: codes.filter((c) => onOrder.has(c) && !seen.has(c)),
+    stray: codes.filter((c) => !(onOrder.has(c) || seen.has(c))),
+  };
+};
 
 export const FLEET_STATUS_LABEL: Record<FleetStatus, string> = {
   available: "Available",

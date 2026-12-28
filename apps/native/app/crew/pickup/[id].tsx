@@ -1,6 +1,7 @@
-// Pickup: scan every tote back off the customer's stack, count the dollies, then slide to
-// finish. Only scanned totes count as returned, so a short stack opens a shortfall issue on
-// the server. A pickup past the return date asks who caused the delay (late fee rules).
+// Pickup: scan every tote before leaving the customer's, count the dollies, then slide to
+// finish. Built for big stacks (80+ totes): one big count, a camera that stays open while the
+// crew sweeps the stack, and only the totes still out, sorted. Only scanned totes count as
+// returned, so a short stack opens a shortfall on the server. A late pickup asks who caused it.
 import type { Order, PickupState } from "@arkbins/api-client";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
@@ -27,15 +28,16 @@ import {
   PushedFallback,
   VibrantScroll,
 } from "@/components/vibrant/hero";
-import { EmptyState, Icon, Pill, SectionHead } from "@/components/vibrant/kit";
+import { EmptyState, Icon, SectionHead } from "@/components/vibrant/kit";
 import { haptic } from "@/components/vibrant/motion";
 import { SlideToConfirm } from "@/components/vibrant/slide";
 import { api } from "@/lib/api";
-import { missingText, pickupGap, plural } from "@/lib/crew";
+import { missingText, pickupBoard, pickupGap, plural } from "@/lib/crew";
 import { FONTS } from "@/lib/fonts";
 import { failure, settle } from "@/lib/http";
-import { mapsHref, parseBinCodes, shortRef } from "@/lib/shared";
-import { C, TYPE } from "@/theme/tokens";
+import { usePickupScans } from "@/lib/pickup-scans";
+import { mapsHref, shortRef } from "@/lib/shared";
+import { C, RADIUS, TYPE } from "@/theme/tokens";
 
 type LateReason = "customer" | "arkbins";
 
@@ -43,6 +45,36 @@ const LATE_LABEL: Record<LateReason, string> = {
   customer: "Customer wasn't ready",
   arkbins: "ArkBins was late",
 };
+
+// Enough sticker codes to read off the stack without scrolling past 80 rows.
+const LEFT_PREVIEW = 24;
+
+const CodeChip = ({ code }: { code: string }) => (
+  <View
+    testID={`pickup-left-${code}`}
+    style={{
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      paddingVertical: 6,
+      paddingHorizontal: 10,
+      borderRadius: RADIUS.chip,
+      backgroundColor: C.creamBg,
+      borderWidth: 1,
+      borderColor: C.creamBorder,
+    }}
+  >
+    <View
+      style={{
+        width: 8,
+        height: 8,
+        borderRadius: 4,
+        backgroundColor: code.startsWith("DON") ? C.donationRed : C.yellowLid,
+      }}
+    />
+    <Text style={[TYPE.mono, { fontSize: 13 }]}>{code}</Text>
+  </View>
+);
 
 // oxlint-disable-next-line complexity -- one phone screen walks scan, dollies, shortfall and finish.
 const PickupScreen = () => {
@@ -52,8 +84,9 @@ const PickupScreen = () => {
   const [pickup, setPickup] = useState<PickupState>();
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState("");
-  const [scanNote, setScanNote] = useState("");
   const [draft, setDraft] = useState("");
+  const [typing, setTyping] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [dollies, setDollies] = useState<number | null>(null);
   const [shortOk, setShortOk] = useState(false);
@@ -87,6 +120,7 @@ const PickupScreen = () => {
       void load();
     }, [load])
   );
+  const scans = usePickupScans(id, pickup, setPickup);
 
   if (missing) {
     return (
@@ -149,46 +183,21 @@ const PickupScreen = () => {
     );
   }
 
-  const gap = pickupGap(pickup);
+  const board = pickupBoard(pickup.bins, scans.pending);
+  const gap = pickupGap({
+    totes: pickup.totes,
+    donationTotes: pickup.donationTotes,
+    scannedTotes: board.totes.back,
+    scannedDonation: board.donation.back,
+  });
   const returnedDollies = dollies ?? order.dollies;
-  const scannedAll = pickup.scannedTotes + pickup.scannedDonation;
-  const expected = pickup.totes + pickup.donationTotes;
+  const saved = scans.pending.size === 0;
   const canFinish =
-    scannedAll > 0 && (gap.complete || shortOk) && (lateDays === 0 || late);
-
-  const scan = async (raw: string) => {
-    const codes = parseBinCodes(raw);
-    if (codes.length === 0) {
-      haptic.error();
-      setScanNote("That isn't an ArkBins sticker code.");
-      return;
-    }
-    setBusy(true);
-    const reply = await settle(
-      api.admin.orders[":id"].pickup.scan.$post({
-        param: { id },
-        json: { codes },
-      })
-    );
-    setBusy(false);
-    if (!(reply.ok && reply.body && "pickup" in reply.body)) {
-      haptic.error();
-      setScanNote(failure(reply, "Couldn't save that scan."));
-      return;
-    }
-    const { stray } = reply.body;
-    setPickup(reply.body.pickup);
-    setDraft("");
-    if (stray.length > 0) {
-      haptic.error();
-      setScanNote(
-        `${stray.join(", ")} isn't on this order. Leave it with the customer or log it at HQ.`
-      );
-      return;
-    }
-    haptic.success();
-    setScanNote("");
-  };
+    board.back > 0 &&
+    saved &&
+    (gap.complete || shortOk) &&
+    (lateDays === 0 || late);
+  const shownLeft = showAll ? board.left : board.left.slice(0, LEFT_PREVIEW);
 
   const finish = async () => {
     setBusy(true);
@@ -224,8 +233,11 @@ const PickupScreen = () => {
   };
 
   const hint = (() => {
-    if (scannedAll === 0) {
-      return "Scan the first tote to start.";
+    if (board.back === 0) {
+      return "Scan every tote before you leave.";
+    }
+    if (!saved) {
+      return "Saving scans…";
     }
     if (!(gap.complete || shortOk)) {
       return `Scan ${missingText(gap)}, or confirm they're missing.`;
@@ -272,106 +284,173 @@ const PickupScreen = () => {
           {order.payment === "test" ? (
             <Notice tone="coral">TEST ORDER.</Notice>
           ) : null}
-          <SectionHead
-            title="Scan each tote"
-            aside={`${scannedAll} / ${expected}`}
-          />
           <Card>
+            <View
+              testID="pickup-count"
+              accessible
+              accessibilityLabel={`${board.back} of ${board.total} totes scanned`}
+              style={{ flexDirection: "row", alignItems: "flex-end", gap: 8 }}
+            >
+              <Text
+                style={[
+                  TYPE.hero,
+                  { color: C.pine, fontSize: 56, lineHeight: 66 },
+                ]}
+              >
+                {board.back}
+              </Text>
+              <Text
+                style={[
+                  TYPE.cardTitle,
+                  { color: C.inkSoft, marginBottom: 10, flex: 1 },
+                ]}
+              >
+                {`of ${board.total} scanned`}
+              </Text>
+            </View>
             <ProgressLine
-              done={Math.min(scannedAll, expected)}
-              total={expected}
+              done={board.back}
+              total={board.total}
               track={C.creamBorder}
             />
+            <Text style={[TYPE.label, { color: C.inkSoft }]}>
+              {[
+                `Totes ${board.totes.back} of ${board.totes.total}`,
+                board.donation.total > 0 &&
+                  `Red donation ${board.donation.back} of ${board.donation.total}`,
+              ]
+                .filter(Boolean)
+                .join("  ·  ")}
+            </Text>
             {scanning ? (
-              <Scanner
-                onScan={(code) => {
-                  void scan(code);
-                }}
-                onClose={() => setScanning(false)}
-              />
+              <>
+                <Scanner
+                  onScan={(raw) => scans.scan(raw)}
+                  onClose={() => setScanning(false)}
+                />
+                <Text style={[TYPE.label, { textAlign: "center" }]}>
+                  {scans.last
+                    ? `${scans.last} counted. Keep sweeping the stack.`
+                    : "Sweep the camera across the stack. Each sticker counts once."}
+                </Text>
+              </>
             ) : (
               <Button
-                label="Scan with camera"
+                label={
+                  board.back > 0
+                    ? "Keep scanning"
+                    : `Start scanning ${board.total} totes`
+                }
                 testID="pickup-camera"
-                tone="secondary"
-                compact
                 icon={
-                  <Icon name="qrcode.viewfinder" size={14} color={C.pine} />
+                  <Icon name="qrcode.viewfinder" size={15} color={C.white} />
                 }
                 onPress={() => setScanning(true)}
               />
             )}
-            <Field
-              label="Or type codes"
-              testID="pickup-code"
-              value={draft}
-              autoCapitalize="characters"
-              placeholder="BIN-042, BIN-043"
-              error={scanNote}
-              onChangeText={(text) => {
-                setDraft(text);
-                setScanNote("");
-              }}
-              onSubmitEditing={() => {
-                void scan(draft);
-              }}
-              style={[TYPE.mono, { fontSize: 16 }]}
-            />
-            <Button
-              label="Check codes"
-              testID="pickup-check"
-              tone="soft"
-              compact
-              busy={busy}
-              disabled={!draft.trim()}
-              onPress={() => {
-                void scan(draft);
-              }}
-            />
-            <View style={{ gap: 8 }}>
-              {pickup.bins.map((bin) => {
-                const back = Boolean(bin.pickedUpAt);
-                const lid =
-                  bin.kind === "donation" ? C.donationRed : C.yellowLid;
-                return (
-                  <View
-                    key={bin.code}
-                    testID={`pickup-bin-${bin.code}`}
-                    style={{
-                      flexDirection: "row",
-                      alignItems: "center",
-                      gap: 10,
-                    }}
-                  >
-                    <View
-                      style={{
-                        width: 10,
-                        height: 10,
-                        borderRadius: 5,
-                        backgroundColor: lid,
-                      }}
-                    />
-                    <Text style={[TYPE.mono, { flex: 1, fontSize: 15 }]}>
-                      {bin.code}
-                    </Text>
-                    <Pill
-                      label={back ? "Back" : "Still out"}
-                      tone={back ? "sage" : "neutral"}
-                      leading={
-                        back ? (
-                          <Icon
-                            name="checkmark"
-                            size={10}
-                            color={C.sage}
-                            weight="bold"
-                          />
-                        ) : undefined
-                      }
-                    />
-                  </View>
-                );
-              })}
-            </View>
+            {scans.note ? <ErrorText>{scans.note}</ErrorText> : null}
+            {scans.saveError ? (
+              <View style={{ gap: 6 }}>
+                <ErrorText>{scans.saveError}</ErrorText>
+                <Button
+                  label="Try saving again"
+                  tone="soft"
+                  compact
+                  onPress={() => scans.retry()}
+                />
+              </View>
+            ) : null}
+            {typing ? (
+              <>
+                <Field
+                  label="Type codes"
+                  testID="pickup-code"
+                  value={draft}
+                  autoCapitalize="characters"
+                  placeholder="BIN-042, BIN-043"
+                  onChangeText={setDraft}
+                  onSubmitEditing={() => {
+                    if (!draft.trim()) {
+                      return;
+                    }
+                    scans.scan(draft);
+                    setDraft("");
+                  }}
+                  style={[TYPE.mono, { fontSize: 16 }]}
+                />
+                <Button
+                  label="Check codes"
+                  testID="pickup-check"
+                  tone="soft"
+                  compact
+                  disabled={!draft.trim()}
+                  onPress={() => {
+                    scans.scan(draft);
+                    setDraft("");
+                  }}
+                />
+              </>
+            ) : (
+              <Button
+                label="Sticker won't scan? Type it"
+                testID="pickup-type"
+                tone="secondary"
+                compact
+                onPress={() => setTyping(true)}
+              />
+            )}
+          </Card>
+
+          {scans.strays.length > 0 ? (
+            <Card tone="cream">
+              <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
+                {`Not on this order: ${scans.strays.join(", ")}`}
+              </Text>
+              <Text style={[TYPE.label, { color: C.inkSoft }]}>
+                Leave it with the customer, or log it at HQ.
+              </Text>
+            </Card>
+          ) : null}
+
+          <SectionHead
+            title={board.left.length > 0 ? "Still out" : "All back"}
+            aside={
+              board.left.length > 0 ? String(board.left.length) : undefined
+            }
+          />
+          <Card>
+            {board.left.length > 0 ? (
+              <>
+                <View
+                  style={{ flexDirection: "row", flexWrap: "wrap", gap: 6 }}
+                >
+                  {shownLeft.map((code) => (
+                    <CodeChip key={code} code={code} />
+                  ))}
+                </View>
+                {board.left.length > LEFT_PREVIEW ? (
+                  <Button
+                    label={
+                      showAll ? "Show fewer" : `Show all ${board.left.length}`
+                    }
+                    tone="secondary"
+                    compact
+                    onPress={() => setShowAll(!showAll)}
+                  />
+                ) : null}
+              </>
+            ) : (
+              <View
+                style={{ flexDirection: "row", alignItems: "center", gap: 10 }}
+              >
+                <Icon name="checkmark.circle.fill" size={18} color={C.sage} />
+                <Text
+                  style={[TYPE.body, { flex: 1, fontFamily: FONTS.bodyBold }]}
+                >
+                  {`Every tote is scanned. ${plural(board.total, "tote", "totes")} back.`}
+                </Text>
+              </View>
+            )}
           </Card>
 
           <SectionHead title="Dollies" />
@@ -386,7 +465,7 @@ const PickupScreen = () => {
             />
           </Card>
 
-          {scannedAll > 0 && !gap.complete ? (
+          {board.back > 0 && !gap.complete && !scanning ? (
             <Card tone="cream">
               <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
                 {`${missingText(gap)} not scanned`}
