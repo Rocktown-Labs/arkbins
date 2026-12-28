@@ -12880,7 +12880,7 @@ fieldset.book-acc-body {
   background: #1d1d1d;
 }
 .rentals .booked-app a.store-badge:focus-visible {
-  outline: 3px solid var(--brand-accent);
+  outline: 3px solid var(--brand-accent-strong);
   outline-offset: 2px;
 }
 @media (max-width: 420px) {

@@ -555,7 +555,7 @@ const DropOffScreen = () => {
     if (result.status === 400) {
       setCodeStatus("invalid");
       setCodeMsg(failure(result, "That code doesn't match."));
-      setTimeout(() => setCode(""), CLEAR_MS);
+      setTimeout(() => setCode((now) => (now === digits ? "" : now)), CLEAR_MS);
       return;
     }
     setCodeStatus("idle");

@@ -553,11 +553,29 @@ export const openChargeCheckout = async (options: {
     if (!session.url) {
       return fail(503, "Payments are unavailable right now");
     }
-    await env.DB.prepare(
-      `UPDATE order_charges SET stripe_checkout_session_id=?1,checkout_url=?2 WHERE id=?3 AND status='open'`
+    // Claim the row only if nobody swapped the page since we read it.
+    const claimed = await env.DB.prepare(
+      `UPDATE order_charges SET stripe_checkout_session_id=?1,checkout_url=?2
+ WHERE id=?3 AND status='open' AND stripe_checkout_session_id IS ?4`
     )
-      .bind(session.id, session.url, charge.id)
+      .bind(session.id, session.url, charge.id, charge.sessionId)
       .run();
+    if (!claimed.meta.changes) {
+      // Another open won the race: close ours and send them to the winner.
+      await options.stripe.checkout.sessions
+        .expire(session.id)
+        .catch((error: unknown) => {
+          logStripeError("charge.checkout_close_failed", error, charge.id);
+        });
+      const winner = await env.DB.prepare(
+        "SELECT status,checkout_url AS url FROM order_charges WHERE id=?1"
+      )
+        .bind(charge.id)
+        .first<{ status: string; url: string | null }>();
+      return winner?.status === "open" && winner.url
+        ? { ok: true, checkoutUrl: winner.url }
+        : { ok: true, settled: back };
+    }
     return { ok: true, checkoutUrl: session.url };
   } catch (error) {
     logStripeError("charge.checkout_failed", error, charge.id);

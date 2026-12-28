@@ -14,6 +14,8 @@ import { Alert, Linking, ScrollView, Text, View } from "react-native";
 import { PAGE_PAD, Timeline, WhiteCard } from "@/components/move/parts";
 import {
   Button,
+  Card,
+  Chip,
   ErrorText,
   Field,
   Loading,
@@ -88,6 +90,12 @@ const chargeTone = (status: string) => {
   return "neutral" as const;
 };
 
+type LateReason = "customer" | "arkbins";
+const LATE_LABEL: Record<LateReason, string> = {
+  customer: "Customer wasn't ready",
+  arkbins: "ArkBins was late",
+};
+
 const OpsOrderScreen = () => {
   useStatusBarOnFocus("dark");
   const { id = "" } = useLocalSearchParams<{ id: string }>();
@@ -103,6 +111,8 @@ const OpsOrderScreen = () => {
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
   const [adding, setAdding] = useState(false);
+  const [lateDays, setLateDays] = useState(0);
+  const [late, setLate] = useState<LateReason | null>(null);
 
   const load = useCallback(async () => {
     const [o, c, i] = await Promise.all([
@@ -153,11 +163,18 @@ const OpsOrderScreen = () => {
               expectedStatus: "delivered",
               returnedTotes: returned.totes,
               returnedDollies: returned.dollies,
+              ...(late ? { lateReason: late } : {}),
             }
           : { action: "advance", expectedStatus: "booked" },
       })
     );
     setBusy(false);
+    const body = reply.body as { code?: string; lateDays?: number } | null;
+    if (reply.status === 409 && body?.code === "late_reason_required") {
+      haptic.error();
+      setLateDays(body.lateDays ?? 1);
+      return;
+    }
     if (!(reply.ok && reply.body && "id" in reply.body)) {
       haptic.error();
       setError(failure(reply, "Couldn't update this order."));
@@ -283,10 +300,31 @@ const OpsOrderScreen = () => {
           max={order.dollies}
           onChange={(dollies) => setReturned((r) => ({ ...r, dollies }))}
         />
+        {lateDays > 0 ? (
+          <Card tone="cream">
+            <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
+              {`This pickup is ${lateDays} ${lateDays === 1 ? "day" : "days"} late`}
+            </Text>
+            <Text style={[TYPE.label, { color: C.inkSoft }]}>
+              A late fee applies only when the customer wasn’t ready.
+            </Text>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+              {(Object.keys(LATE_LABEL) as LateReason[]).map((reason) => (
+                <Chip
+                  key={reason}
+                  label={LATE_LABEL[reason]}
+                  selected={late === reason}
+                  onPress={() => setLate(reason)}
+                />
+              ))}
+            </View>
+          </Card>
+        ) : null}
         <Button
           label="Mark picked up"
           tone="pine"
           busy={busy}
+          disabled={lateDays > 0 && !late}
           onPress={() => {
             void advance();
           }}

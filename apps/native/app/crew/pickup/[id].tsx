@@ -200,13 +200,13 @@ const PickupScreen = () => {
   const returnedDollies = dollies ?? order.dollies;
   const saved = scans.pending.size === 0;
   const canFinish =
-    board.back > 0 &&
+    (board.back > 0 || shortOk) &&
     saved &&
     (gap.complete || shortOk) &&
     (lateDays === 0 || late);
   const shownLeft = board.left.slice(0, LEFT_PREVIEW);
   const lock = (() => {
-    if (board.back === 0) {
+    if (board.back === 0 && !shortOk) {
       return "Scan totes to unlock";
     }
     if (!saved) {
@@ -252,8 +252,8 @@ const PickupScreen = () => {
   };
 
   const hint = (() => {
-    if (board.back === 0) {
-      return "Scan every tote before you leave.";
+    if (board.back === 0 && !shortOk) {
+      return "Scan every tote, or confirm they're missing.";
     }
     if (!saved) {
       return "Saving scans…";
@@ -489,7 +489,7 @@ const PickupScreen = () => {
             />
           </Card>
 
-          {board.back > 0 && !gap.complete && !scanning ? (
+          {gap.complete || scanning ? null : (
             <Card tone="cream">
               <Text style={[TYPE.body, { fontFamily: FONTS.bodyBold }]}>
                 {`${missingText(gap)} not scanned`}
@@ -504,7 +504,7 @@ const PickupScreen = () => {
                 onChange={setShortOk}
               />
             </Card>
-          ) : null}
+          )}
 
           {lateDays > 0 ? (
             <Card tone="cream">

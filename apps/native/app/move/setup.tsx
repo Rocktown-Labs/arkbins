@@ -280,7 +280,7 @@ const SetupScreen = () => {
       })
     );
     const received =
-      reply.ok && receive
+      reply.ok && receive && move.order.status === "booked"
         ? await settle(
             api.orders[":id"].receiving.$put({
               param: { id: orderId },

@@ -59,15 +59,23 @@ export const MoveProvider = ({ children }: { children: ReactNode }) => {
   const loadedFor = useRef<string | undefined>(undefined);
 
   const refresh = useCallback(async () => {
+    if (!userId) {
+      return;
+    }
+    // A reply that lands after a sign-out or account switch belongs to the old account.
+    const stale = () => loadedFor.current !== userId;
     const reply = await settle(
       api.orders.$get({ query: { limit: String(PAGE_SIZE) } })
     );
+    if (stale()) {
+      return;
+    }
     if (!(reply.ok && Array.isArray(reply.body))) {
       setError(failure(reply, "Could not load your orders."));
       return;
     }
     // Admins see every order on GET /orders; their own move is the one they booked.
-    const mine = reply.body.filter((o) => !userId || o.userId === userId);
+    const mine = reply.body.filter((o) => o.userId === userId);
     setOrders(reply.body);
     setError("");
     const active = activeOrder(mine);
@@ -78,6 +86,9 @@ export const MoveProvider = ({ children }: { children: ReactNode }) => {
     const moved = await settle(
       api.orders[":id"].move.$get({ param: { id: active.id } })
     );
+    if (stale()) {
+      return;
+    }
     if (moved.ok && moved.body && "bins" in moved.body) {
       setMove(moved.body);
     } else {
@@ -134,7 +145,7 @@ export const MoveProvider = ({ children }: { children: ReactNode }) => {
       order,
       orders: orders ? mine : undefined,
       putBin,
-      ready: !userId || orders !== undefined,
+      ready: !userId || orders !== undefined || Boolean(error),
       refresh,
       seenAt,
       setBins,
