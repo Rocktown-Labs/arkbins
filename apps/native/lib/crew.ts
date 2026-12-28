@@ -131,7 +131,8 @@ export const dropState = (
   liveCount: number,
   verifiedCount: number,
   method: DoorMethod,
-  code = ""
+  // 'code' handoff: true once the server said the code the customer read out matches.
+  codeOk = false
 ) => {
   // For a scan handoff the customer's own tote scan stands in for the crew's.
   const required = method === "scan" ? 0 : Math.min(VERIFY_COUNT, liveCount);
@@ -139,7 +140,7 @@ export const dropState = (
   const photoDone = dispatch.hasProofPhoto;
   const proofDone = {
     contactless: photoDone,
-    code: CODE_PATTERN.test(code),
+    code: codeOk,
     scan: Boolean(dispatch.customerReceivedAt),
   }[method];
   const canComplete = Boolean(dispatch.arrivedAt) && scanDone && proofDone;
@@ -162,7 +163,57 @@ export const dropState = (
       scan: "Knock. The customer scans your phone, then one tote.",
     }[method];
   })();
-  return { required, scanDone, photoDone, proofDone, canComplete, hint };
+  // Shown on the locked finish slide, so the crew always sees what unlocks it.
+  const lock = (() => {
+    if (!scanDone) {
+      return "Scan a tote to unlock";
+    }
+    return {
+      contactless: "Take the photo to unlock",
+      code: "Enter their code to unlock",
+      scan: "Waiting for the customer",
+    }[method];
+  })();
+  return { required, scanDone, photoDone, proofDone, canComplete, hint, lock };
+};
+
+// The handoff at the door as an accordion: the step being worked on is open, a finished one
+// folds to a line, and the next one waits closed until the one before it is done.
+export type PanelState = "done" | "open" | "locked";
+export type PanelKey = "scan" | "photo" | "code" | "pass" | "tote";
+
+const stage = (done: boolean, ready: boolean): PanelState => {
+  if (done) {
+    return "done";
+  }
+  return ready ? "open" : "locked";
+};
+
+export const handoffPanels = (
+  method: DoorMethod,
+  d: Pick<
+    Dispatch,
+    "doorPassScannedAt" | "customerReceivedAt" | "hasProofPhoto"
+  >,
+  scanDone: boolean,
+  codeOk: boolean
+): { key: PanelKey; state: PanelState }[] => {
+  if (method === "scan") {
+    const received = Boolean(d.customerReceivedAt);
+    const passDone = received || Boolean(d.doorPassScannedAt);
+    return [
+      { key: "pass", state: stage(passDone, true) },
+      { key: "tote", state: stage(received, passDone) },
+    ];
+  }
+  const proof = method === "code" ? codeOk : d.hasProofPhoto;
+  return [
+    { key: "scan", state: stage(scanDone, true) },
+    {
+      key: method === "code" ? "code" : "photo",
+      state: stage(scanDone && proof, scanDone),
+    },
+  ];
 };
 
 // What is still out at the customer's on a pickup. Only scanned totes count as returned.
@@ -207,6 +258,60 @@ export const pickupBoard = (
     totes: kinds("tote"),
     donation: kinds("donation"),
   };
+};
+
+// The "View all" sheet: every tote on the order as a tile, totes before red donation bins.
+export type ToteView = "out" | "back" | "all";
+export interface ToteTile {
+  code: string;
+  kind: "tote" | "donation";
+  state: "back" | "saving" | "out";
+}
+
+const tileState = (
+  b: Pick<PickupState["bins"][number], "code" | "pickedUpAt">,
+  pending: ReadonlySet<string>
+): ToteTile["state"] => {
+  if (b.pickedUpAt) {
+    return "back";
+  }
+  return pending.has(b.code) ? "saving" : "out";
+};
+
+export const toteTiles = (
+  bins: Pick<PickupState["bins"][number], "code" | "kind" | "pickedUpAt">[],
+  pending: ReadonlySet<string> = new Set()
+): ToteTile[] =>
+  sortedCopy(
+    bins.map((b) => ({
+      code: b.code,
+      kind: b.kind,
+      state: tileState(b, pending),
+    })),
+    (a, b) =>
+      a.kind === b.kind
+        ? a.code.localeCompare(b.code)
+        : Number(a.kind === "donation") - Number(b.kind === "donation")
+  );
+
+const DASH = /-/gu;
+
+// "42", "bin042" and "BIN-042" all find BIN-042.
+export const filterTiles = (
+  tiles: readonly ToteTile[],
+  view: ToteView,
+  query = ""
+) => {
+  const q = query.trim().toUpperCase().replaceAll(DASH, "");
+  const inView = (t: ToteTile) => {
+    if (view === "all") {
+      return true;
+    }
+    return view === "back" ? t.state !== "out" : t.state === "out";
+  };
+  return tiles.filter(
+    (t) => inView(t) && (!q || t.code.replaceAll(DASH, "").includes(q))
+  );
 };
 
 // A continuous sweep reads the same sticker many times. Only new codes on the order go to the

@@ -7,6 +7,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { useCallback, useState } from "react";
 import { Linking, Text, View } from "react-native";
 
+import { ToteSheet } from "@/components/crew/tote-sheet";
 import { GlassBar } from "@/components/nav/glass";
 import { Scanner } from "@/components/scanner";
 import {
@@ -32,7 +33,13 @@ import { EmptyState, Icon, SectionHead } from "@/components/vibrant/kit";
 import { haptic } from "@/components/vibrant/motion";
 import { SlideToConfirm } from "@/components/vibrant/slide";
 import { api } from "@/lib/api";
-import { missingText, pickupBoard, pickupGap, plural } from "@/lib/crew";
+import {
+  missingText,
+  pickupBoard,
+  pickupGap,
+  plural,
+  toteTiles,
+} from "@/lib/crew";
 import { FONTS } from "@/lib/fonts";
 import { failure, settle } from "@/lib/http";
 import { usePickupScans } from "@/lib/pickup-scans";
@@ -46,8 +53,8 @@ const LATE_LABEL: Record<LateReason, string> = {
   arkbins: "ArkBins was late",
 };
 
-// Enough sticker codes to read off the stack without scrolling past 80 rows.
-const LEFT_PREVIEW = 24;
+// A few sticker codes to read off the stack; "View all" opens the full sheet.
+const LEFT_PREVIEW = 12;
 
 const CodeChip = ({ code }: { code: string }) => (
   <View
@@ -86,7 +93,7 @@ const PickupScreen = () => {
   const [error, setError] = useState("");
   const [draft, setDraft] = useState("");
   const [typing, setTyping] = useState(false);
-  const [showAll, setShowAll] = useState(false);
+  const [sheet, setSheet] = useState(false);
   const [scanning, setScanning] = useState(false);
   const [dollies, setDollies] = useState<number | null>(null);
   const [shortOk, setShortOk] = useState(false);
@@ -197,7 +204,19 @@ const PickupScreen = () => {
     saved &&
     (gap.complete || shortOk) &&
     (lateDays === 0 || late);
-  const shownLeft = showAll ? board.left : board.left.slice(0, LEFT_PREVIEW);
+  const shownLeft = board.left.slice(0, LEFT_PREVIEW);
+  const lock = (() => {
+    if (board.back === 0) {
+      return "Scan totes to unlock";
+    }
+    if (!saved) {
+      return "Saving scans…";
+    }
+    if (!(gap.complete || shortOk)) {
+      return "Scan the rest to unlock";
+    }
+    return "Pick who caused the delay";
+  })();
 
   const finish = async () => {
     setBusy(true);
@@ -429,14 +448,9 @@ const PickupScreen = () => {
                   ))}
                 </View>
                 {board.left.length > LEFT_PREVIEW ? (
-                  <Button
-                    label={
-                      showAll ? "Show fewer" : `Show all ${board.left.length}`
-                    }
-                    tone="secondary"
-                    compact
-                    onPress={() => setShowAll(!showAll)}
-                  />
+                  <Text style={[TYPE.label, { color: C.inkSoft }]}>
+                    {`+ ${board.left.length - LEFT_PREVIEW} more`}
+                  </Text>
                 ) : null}
               </>
             ) : (
@@ -451,6 +465,16 @@ const PickupScreen = () => {
                 </Text>
               </View>
             )}
+            <Button
+              label={`View all ${board.total} totes`}
+              testID="pickup-view-all"
+              tone="secondary"
+              compact
+              icon={
+                <Icon name="square.grid.2x2.fill" size={13} color={C.pine} />
+              }
+              onPress={() => setSheet(true)}
+            />
           </Card>
 
           <SectionHead title="Dollies" />
@@ -512,7 +536,8 @@ const PickupScreen = () => {
         <View style={{ flex: 1, gap: 8 }}>
           <ErrorText>{error}</ErrorText>
           <SlideToConfirm
-            label="Slide to finish pickup"
+            label={canFinish ? "Slide to finish pickup" : lock}
+            icon={canFinish ? undefined : "lock.fill"}
             testID="finish-pickup"
             busy={busy}
             disabled={!canFinish}
@@ -522,6 +547,15 @@ const PickupScreen = () => {
           />
         </View>
       </GlassBar>
+      <ToteSheet
+        open={sheet}
+        tiles={toteTiles(pickup.bins, scans.pending)}
+        onClose={() => setSheet(false)}
+        onScan={() => {
+          setSheet(false);
+          setScanning(true);
+        }}
+      />
     </View>
   );
 };

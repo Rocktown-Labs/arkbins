@@ -91,6 +91,8 @@ export interface Dispatch {
   // 'scan' handoff: the one-time pass the crew's phone shows as a QR at the door. The customer
   // scans it, then a tote, which proves they met the crew. Staff only; customers never read it.
   doorPass: string | null;
+  // 'scan' handoff: when the customer's app read the door pass, so the crew sees step 1 done.
+  doorPassScannedAt: string | null;
 }
 export interface Receiving {
   method: ReceiveMethod | null;
@@ -171,7 +173,8 @@ const dispatchColumns = `r.id AS orderId,d.driver_id AS driverId,d.loaded_at AS 
  d.arrived_at AS arrivedAt,d.dropped_at AS droppedAt,d.handoff,d.verified_codes AS verifiedCodes,d.proof_note AS proofNote,
  d.proof_photo_key IS NOT NULL AS hasProofPhoto,d.updated_at AS updatedAt,r.receive_method AS receiveMethod,
  d.customer_received_at AS customerReceivedAt,d.handoff_proof AS handoffProof,d.arrive_distance_m AS arriveDistanceM,
- CASE WHEN r.receive_method='scan' THEN d.door_pass END AS doorPass`;
+ CASE WHEN r.receive_method='scan' THEN d.door_pass END AS doorPass,
+ CASE WHEN r.receive_method='scan' THEN d.door_pass_scanned_at END AS doorPassScannedAt`;
 const dispatchFrom =
   "FROM rental_orders r LEFT JOIN order_dispatch d ON d.order_id=r.id";
 const unitColumns = `f.code,f.status,f.turns,f.sticker_revision AS stickerRevision,f.receipt_ref AS receiptRef,
@@ -210,6 +213,7 @@ const emptyDispatch = (orderId: string): Dispatch => ({
   arrivedAt: null,
   customerReceivedAt: null,
   doorPass: null,
+  doorPassScannedAt: null,
   handoffProof: null,
   receiveMethod: null,
   driverId: null,
@@ -305,6 +309,10 @@ const dropInput = z.strictObject({
     .string()
     .regex(/^\d{4}$/u)
     .optional(),
+});
+// 'code' handoff: the crew checks the code before the slide unlocks.
+const codeCheckInput = z.strictObject({
+  code: z.string().regex(/^\d{4}$/u),
 });
 const receivingInput = z.strictObject({ method: z.enum(receiveMethods) });
 // 'scan' handoff: the pass from the crew's phone first, then (with it) one tote from the stack.
@@ -937,6 +945,32 @@ export const dispatch = new Hono<OrdersEnv>()
       return c.json({ dispatch: await readDispatch(db, order.id) }, 200);
     }
   )
+  // 'code' handoff: checks the code the customer read out, so the crew app only unlocks the
+  // finish slide on a match. The drop-off itself checks it again.
+  .post(
+    "/admin/orders/:id/dropoff/code",
+    validator("json", parse(codeCheckInput, "Enter the 4-digit code")),
+    async (c) => {
+      const order = await readOrder(c.env.DB, c.req.param("id"));
+      if (!order) {
+        return c.json(notFound, 404);
+      }
+      if (order.receiveMethod !== "code" || !order.receiveCode) {
+        return c.json({ error: "This customer didn't choose a code" }, 409);
+      }
+      if (c.req.valid("json").code !== order.receiveCode) {
+        return c.json(
+          {
+            error:
+              "That code doesn't match. Ask the customer to check their app.",
+            match: false,
+          },
+          400
+        );
+      }
+      return c.json({ match: true }, 200);
+    }
+  )
   // ---- Pickup: scan each tote back onto the truck ----
   .get("/admin/orders/:id/pickup", async (c) => {
     const order = await readOrder(c.env.DB, c.req.param("id"));
@@ -1345,6 +1379,13 @@ export const dispatch = new Hono<OrdersEnv>()
           400
         );
       }
+      await db
+        .prepare(
+          `UPDATE order_dispatch SET door_pass_scanned_at=COALESCE(door_pass_scanned_at,${now}),updated_at=${now}
+           WHERE order_id=? AND dropped_at IS NULL`
+        )
+        .bind(access.order.id)
+        .run();
       const own = access.role === "owner";
       if (!input.code) {
         return c.json(

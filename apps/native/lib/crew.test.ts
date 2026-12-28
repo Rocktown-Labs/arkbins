@@ -7,7 +7,10 @@ import {
   doorPassQr,
   dropSteps,
   missingText,
+  filterTiles,
+  handoffPanels,
   pickupBoard,
+  toteTiles,
   pickupGap,
   sortScan,
   dropState,
@@ -28,6 +31,9 @@ const dispatch: {
   hasProofPhoto: false,
   customerReceivedAt: null,
 };
+
+const states = (p: ReturnType<typeof handoffPanels>) =>
+  p.map((x) => `${x.key}:${x.state}`);
 
 describe("pick and load", () => {
   test("counts totes and the red donation tote separately", () => {
@@ -92,10 +98,54 @@ describe("drop-off", () => {
     ).toBe(true);
   });
 
-  test("a code handoff needs the four digits", () => {
+  test("a code handoff unlocks only once the server says the code matches", () => {
     const arrived = { ...dispatch, enRouteAt: "x", arrivedAt: "y" };
-    expect(dropState(arrived, 3, 1, "code", "12").canComplete).toBe(false);
-    expect(dropState(arrived, 3, 1, "code", "4821").canComplete).toBe(true);
+    const typed = dropState(arrived, 3, 1, "code", false);
+    expect(typed.canComplete).toBe(false);
+    expect(typed.lock).toBe("Enter their code to unlock");
+    expect(dropState(arrived, 3, 1, "code", true).canComplete).toBe(true);
+    expect(dropState(arrived, 3, 0, "code", true).lock).toBe(
+      "Scan a tote to unlock"
+    );
+  });
+
+  test("the handoff folds step by step, and the next step waits closed", () => {
+    const d = {
+      doorPassScannedAt: null,
+      customerReceivedAt: null,
+      hasProofPhoto: false,
+    };
+    expect(states(handoffPanels("code", d, false, false))).toEqual([
+      "scan:open",
+      "code:locked",
+    ]);
+    expect(states(handoffPanels("code", d, true, false))).toEqual([
+      "scan:done",
+      "code:open",
+    ]);
+    expect(states(handoffPanels("code", d, true, true))).toEqual([
+      "scan:done",
+      "code:done",
+    ]);
+    expect(
+      states(
+        handoffPanels("contactless", { ...d, hasProofPhoto: true }, true, false)
+      )
+    ).toEqual(["scan:done", "photo:done"]);
+    expect(states(handoffPanels("scan", d, false, false))).toEqual([
+      "pass:open",
+      "tote:locked",
+    ]);
+    expect(
+      states(
+        handoffPanels("scan", { ...d, doorPassScannedAt: "t" }, false, false)
+      )
+    ).toEqual(["pass:done", "tote:open"]);
+    expect(
+      states(
+        handoffPanels("scan", { ...d, customerReceivedAt: "t" }, false, false)
+      )
+    ).toEqual(["pass:done", "tote:done"]);
   });
 
   test("a scan handoff needs no crew scan and waits for the customer", () => {
@@ -142,6 +192,31 @@ describe("pickup", () => {
     expect(board.left).toHaveLength(39);
     expect(board.left[0]).toBe("BIN-001");
     expect(board.donation).toEqual({ total: 8, back: 5 });
+  });
+
+  test("the tote sheet lists totes before donation bins, and filters", () => {
+    const tiles = toteTiles(
+      [
+        { code: "DON-02", kind: "donation", pickedUpAt: null },
+        { code: "BIN-042", kind: "tote", pickedUpAt: "t" },
+        { code: "BIN-007", kind: "tote", pickedUpAt: null },
+        { code: "BIN-100", kind: "tote", pickedUpAt: null },
+      ],
+      new Set(["BIN-100"])
+    );
+    expect(tiles.map((t) => `${t.code}:${t.state}`)).toEqual([
+      "BIN-007:out",
+      "BIN-042:back",
+      "BIN-100:saving",
+      "DON-02:out",
+    ]);
+    const codes = (view: "out" | "back" | "all", q?: string) =>
+      filterTiles(tiles, view, q).map((t) => t.code);
+    expect(codes("out")).toEqual(["BIN-007", "DON-02"]);
+    expect(codes("back")).toEqual(["BIN-042", "BIN-100"]);
+    expect(codes("all", "42")).toEqual(["BIN-042"]);
+    expect(codes("all", "bin-04")).toEqual(["BIN-042"]);
+    expect(codes("all", "don")).toEqual(["DON-02"]);
   });
 
   test("a sweep sends each new code once and reports strays", () => {

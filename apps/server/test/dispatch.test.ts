@@ -358,6 +358,30 @@ describe("receiving choice and per-tote pickup", () => {
     });
   });
 
+  test("the crew can check the customer's code before sliding", async () => {
+    const order = await book();
+    const check = (code: string, who = admin) =>
+      call(who, "POST", `/api/admin/orders/${order.id}/dropoff/code`, {
+        code,
+      });
+    expect(await statusOf(check("1234"))).toBe(409);
+    const { receiving } = await body<{ receiving: Receiving }>(
+      owner,
+      "PUT",
+      `/api/orders/${order.id}/receiving`,
+      { method: "code" }
+    );
+    expect(await statusOf(check("12a4"))).toBe(400);
+    expect(await statusOf(check(receiving.code ?? "", owner))).toBe(403);
+    const wrong = receiving.code === "0000" ? "1111" : "0000";
+    const miss = await check(wrong);
+    expect(miss.status).toBe(400);
+    expect(miss.body).toMatchObject({ match: false });
+    const hit = await check(receiving.code ?? "");
+    expect(hit.status).toBe(200);
+    expect(hit.body).toEqual({ match: true });
+  });
+
   test("a scan handoff needs the pass on the crew's phone, then a tote", async () => {
     const order = await book();
     await choose(order.id, "scan");
@@ -374,8 +398,19 @@ describe("receiving choice and per-tote pickup", () => {
     expect(await statusOf(drop(order.id, payload))).toBe(409);
     expect(await statusOf(scan({ pass: "WRONG", code: "BIN-001" }))).toBe(400);
     const pass = `ARKBINS-DOOR:${doorPass}`;
+    const crewView = () =>
+      body<{ dispatch: Dispatch }>(
+        admin,
+        "GET",
+        `/api/admin/orders/${order.id}/dispatch`
+      );
+    const before = await crewView();
+    expect(before.dispatch.doorPassScannedAt).toBeNull();
     const checked = await scan({ pass });
     expect(checked.status).toBe(200);
+    // The crew screen folds "they scan your code" once the pass is read.
+    const after = await crewView();
+    expect(after.dispatch.doorPassScannedAt).toBeTruthy();
     expect(
       (checked.body as { receiving: Receiving }).receiving.customerReceivedAt
     ).toBeNull();
