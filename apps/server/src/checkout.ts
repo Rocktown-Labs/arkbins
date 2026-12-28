@@ -682,6 +682,14 @@ const sendPaidOrderConfirmation = async (
     startDate: input.pending.startDate,
     endDate: input.pending.endDate,
     deliveryAddress: input.pending.deliveryAddress,
+    deliveryWindow: input.pending.deliveryWindow,
+    pickupAddress: input.pending.pickupAddress ?? input.pending.deliveryAddress,
+    pieces: {
+      totes: input.pending.totes,
+      dollies: input.pending.dollies,
+      donationTotes: input.pending.donationTotes,
+    },
+    totalCents: input.pending.totalCents ?? input.pending.amountCents,
   });
 };
 
@@ -838,7 +846,7 @@ export const expireCheckoutSession = async (
 
 // Closes the Stripe page so a cancelled order cannot be paid later. Stripe
 // refuses to expire a completed session; that payment is then kept.
-const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
+export const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
   try {
     await stripe.checkout.sessions.expire(sessionId);
     return "closed" as const;

@@ -11,13 +11,21 @@ import {
 import type {
   CustomerProfile,
   Dispatch,
+  PickupState,
+  Receiving,
   FleetSummary,
   FleetUnit,
   OrderProgress,
   StaffMember,
 } from "../src/dispatch";
 import type { Order } from "../src/orders";
-import { admin, customer, future, startWorker } from "./harness";
+import {
+  admin,
+  customer,
+  future,
+  startWorker,
+  HOOK_TIMEOUT_MS,
+} from "./harness";
 
 const owner = customer("u-owner");
 const stranger = customer("u-stranger");
@@ -85,13 +93,13 @@ const loadFully = async (order: Order) => {
 
 beforeAll(async () => {
   worker = await startWorker();
-});
+}, HOOK_TIMEOUT_MS);
 beforeEach(async () => {
   await worker.reset();
-});
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await worker.dispose();
-});
+}, HOOK_TIMEOUT_MS);
 
 describe("admin only", () => {
   test("customers cannot reach roster, dispatch or fleet", async () => {
@@ -199,9 +207,9 @@ describe("pick & load and drop-off", () => {
       )
     ).toBe(409);
     expect(await statusOf(step(order.id, "arrived"))).toBe(200);
-    expect(
-      await statusOf(drop({ handoff: "handed", verifiedCodes: ["BIN-001"] }))
-    ).toBe(400);
+    expect(await statusOf(drop({ handoff: "handed", verifiedCodes: [] }))).toBe(
+      400
+    );
     expect(
       await statusOf(
         drop({ handoff: "handed", verifiedCodes: ["BIN-001", "BIN-099"] })
@@ -268,6 +276,262 @@ describe("pick & load and drop-off", () => {
       }
     );
     expect(res.status).toBe(409);
+  });
+});
+
+const drop = (id: string, payload: object) =>
+  call(admin, "POST", `/api/admin/orders/${id}/dropoff`, payload);
+const choose = (id: string, method: string, who = owner) =>
+  call(who, "PUT", `/api/orders/${id}/receiving`, { method });
+const arrive = async (order: Order) => {
+  await loadFully(order);
+  expect(await statusOf(step(order.id, "en_route"))).toBe(200);
+  expect(await statusOf(step(order.id, "arrived"))).toBe(200);
+};
+
+describe("receiving choice and per-tote pickup", () => {
+  test("only the owner sets it, and the code shows only to them", async () => {
+    const order = await book();
+    expect(await statusOf(choose(order.id, "code", stranger))).toBe(404);
+    expect(await statusOf(choose(order.id, "fax"))).toBe(400);
+    const set = await choose(order.id, "code");
+    expect(set.status).toBe(200);
+    const { receiving } = set.body as { receiving: Receiving };
+    expect(receiving.method).toBe("code");
+    expect(receiving.code).toMatch(/^\d{4}$/u);
+    // Switching away and back keeps the same code.
+    await choose(order.id, "scan");
+    const again = await body<{ receiving: Receiving }>(
+      owner,
+      "PUT",
+      `/api/orders/${order.id}/receiving`,
+      { method: "code" }
+    );
+    expect(again.receiving.code).toBe(receiving.code);
+    const crew = await body<{ dispatch: Dispatch }>(
+      admin,
+      "GET",
+      `/api/admin/orders/${order.id}/dispatch`
+    );
+    expect(crew.dispatch.receiveMethod).toBe("code");
+  });
+
+  test("a code handoff needs the customer's code, and one scan drops the batch", async () => {
+    const order = await book();
+    const { receiving } = await body<{ receiving: Receiving }>(
+      owner,
+      "PUT",
+      `/api/orders/${order.id}/receiving`,
+      { method: "code" }
+    );
+    await arrive(order);
+    // Locked once the crew is at the door.
+    expect(await statusOf(choose(order.id, "contactless"))).toBe(409);
+    const wrong = receiving.code === "0000" ? "1111" : "0000";
+    expect(
+      await statusOf(
+        drop(order.id, {
+          handoff: "contactless",
+          verifiedCodes: ["BIN-001"],
+          code: receiving.code,
+        })
+      )
+    ).toBe(400);
+    expect(
+      await statusOf(
+        drop(order.id, {
+          handoff: "handed",
+          verifiedCodes: ["BIN-001"],
+          code: wrong,
+        })
+      )
+    ).toBe(400);
+    const done = await drop(order.id, {
+      handoff: "handed",
+      verifiedCodes: ["BIN-001"],
+      code: receiving.code,
+    });
+    expect(done.status).toBe(200);
+    expect((done.body as { dispatch: Dispatch }).dispatch).toMatchObject({
+      handoffProof: "code",
+      verifiedCodes: ["BIN-001"],
+    });
+  });
+
+  test("the crew can check the customer's code before sliding", async () => {
+    const order = await book();
+    const check = (code: string, who = admin) =>
+      call(who, "POST", `/api/admin/orders/${order.id}/dropoff/code`, {
+        code,
+      });
+    expect(await statusOf(check("1234"))).toBe(409);
+    const { receiving } = await body<{ receiving: Receiving }>(
+      owner,
+      "PUT",
+      `/api/orders/${order.id}/receiving`,
+      { method: "code" }
+    );
+    expect(await statusOf(check("12a4"))).toBe(400);
+    expect(await statusOf(check(receiving.code ?? "", owner))).toBe(403);
+    const wrong = receiving.code === "0000" ? "1111" : "0000";
+    const miss = await check(wrong);
+    expect(miss.status).toBe(400);
+    expect(miss.body).toMatchObject({ match: false });
+    const hit = await check(receiving.code ?? "");
+    expect(hit.status).toBe(200);
+    expect(hit.body).toEqual({ match: true });
+  });
+
+  test("a scan handoff needs the pass on the crew's phone, then a tote", async () => {
+    const order = await book();
+    await choose(order.id, "scan");
+    const scan = (json: { pass: string; code?: string }) =>
+      call(owner, "POST", `/api/orders/${order.id}/receiving/scan`, json);
+    await loadFully(order);
+    await step(order.id, "en_route");
+    expect(await statusOf(scan({ pass: "X", code: "BIN-001" }))).toBe(409);
+    const arrived = await step(order.id, "arrived");
+    const { doorPass } = (arrived.body as { dispatch: Dispatch }).dispatch;
+    expect(doorPass).toMatch(/^[2-9A-HJKMNP-Z]{12}$/u);
+    // The crew finishes with no door scan of their own: the customer's tote stands in.
+    const payload = { handoff: "handed", verifiedCodes: [] };
+    expect(await statusOf(drop(order.id, payload))).toBe(409);
+    expect(await statusOf(scan({ pass: "WRONG", code: "BIN-001" }))).toBe(400);
+    const pass = `ARKBINS-DOOR:${doorPass}`;
+    const crewView = () =>
+      body<{ dispatch: Dispatch }>(
+        admin,
+        "GET",
+        `/api/admin/orders/${order.id}/dispatch`
+      );
+    const before = await crewView();
+    expect(before.dispatch.doorPassScannedAt).toBeNull();
+    const checked = await scan({ pass });
+    expect(checked.status).toBe(200);
+    // The crew screen folds "they scan your code" once the pass is read.
+    const after = await crewView();
+    expect(after.dispatch.doorPassScannedAt).toBeTruthy();
+    expect(
+      (checked.body as { receiving: Receiving }).receiving.customerReceivedAt
+    ).toBeNull();
+    expect(await statusOf(scan({ pass, code: "BIN-099" }))).toBe(400);
+    const scanned = await scan({ pass, code: "bin2" });
+    expect(scanned.status).toBe(200);
+    expect(
+      (scanned.body as { receiving: Receiving }).receiving.customerReceivedAt
+    ).toBeTruthy();
+    const done = await drop(order.id, payload);
+    expect(done.status).toBe(200);
+    expect((done.body as { dispatch: Dispatch }).dispatch).toMatchObject({
+      handoffProof: "customer_scan",
+      verifiedCodes: ["BIN-002"],
+    });
+  });
+
+  test("only a scan handoff exposes the door pass", async () => {
+    const order = await book();
+    await choose(order.id, "code");
+    await loadFully(order);
+    await step(order.id, "en_route");
+    const arrived = await step(order.id, "arrived");
+    expect(
+      (arrived.body as { dispatch: Dispatch }).dispatch.doorPass
+    ).toBeNull();
+  });
+
+  test("contactless needs the photo, and the customer can see it after", async () => {
+    const order = await book();
+    await choose(order.id, "contactless");
+    await arrive(order);
+    expect(
+      await statusOf(
+        drop(order.id, { handoff: "handed", verifiedCodes: ["BIN-001"] })
+      )
+    ).toBe(400);
+    expect(
+      await statusOf(
+        drop(order.id, { handoff: "contactless", verifiedCodes: ["BIN-001"] })
+      )
+    ).toBe(400);
+    await worker.upload(
+      admin,
+      "POST",
+      `/api/admin/orders/${order.id}/dropoff/photo`,
+      jpeg,
+      { "Content-Type": "image/jpeg" }
+    );
+    const before = await worker.upload(
+      owner,
+      "GET",
+      `/api/orders/${order.id}/dropoff/photo`
+    );
+    expect(before.status).toBe(404);
+    const done = await drop(order.id, {
+      handoff: "contactless",
+      verifiedCodes: ["BIN-001"],
+    });
+    expect((done.body as { dispatch: Dispatch }).dispatch.handoffProof).toBe(
+      "photo"
+    );
+    const view = await worker.upload(
+      owner,
+      "GET",
+      `/api/orders/${order.id}/dropoff/photo`
+    );
+    expect(new Uint8Array(await view.arrayBuffer())).toEqual(jpeg);
+    const other = await worker.upload(
+      stranger,
+      "GET",
+      `/api/orders/${order.id}/dropoff/photo`
+    );
+    expect(other.status).toBe(404);
+  });
+
+  test("arrival accepts a location when the address can't be geocoded", async () => {
+    const order = await book();
+    await loadFully(order);
+    await step(order.id, "en_route");
+    const res = await step(order.id, "arrived", {
+      at: { lat: 35.25, lng: -91.73, accuracy: 12 },
+    });
+    expect(res.status).toBe(200);
+    // No Radar key in tests, so the distance is recorded as unchecked.
+    expect(
+      (res.body as { dispatch: Dispatch }).dispatch.arriveDistanceM
+    ).toBeNull();
+    expect(
+      await statusOf(step(order.id, "arrived", { at: { lat: 91, lng: 0 } }))
+    ).toBe(400);
+  });
+
+  test("pickup counts only scanned totes", async () => {
+    const order = await book();
+    await arrive(order);
+    await drop(order.id, { handoff: "handed", verifiedCodes: ["BIN-001"] });
+    const scan = (list: string[]) =>
+      call(admin, "POST", `/api/admin/orders/${order.id}/pickup/scan`, {
+        codes: list,
+      });
+    const first = await scan(["bin1", "BIN-002", "BIN-099"]);
+    expect(first.status).toBe(200);
+    const result = first.body as { pickup: PickupState; stray: string[] };
+    expect(result.stray).toEqual(["BIN-099"]);
+    expect(result.pickup.scannedTotes).toBe(2);
+    expect(await statusOf(scan(["BIN-001"]))).toBe(200);
+    const advance = (returnedTotes?: number) =>
+      call(admin, "PATCH", `/api/orders/${order.id}`, {
+        action: "advance",
+        expectedStatus: "delivered",
+        returnedDollies: order.dollies,
+        ...(returnedTotes === undefined ? {} : { returnedTotes }),
+      });
+    // Claiming every tote with only two scanned is refused.
+    const short = await advance();
+    expect(short.status).toBe(409);
+    expect((short.body as { code: string }).code).toBe("pickup_scan_short");
+    const done = await advance(2);
+    expect(done.status).toBe(200);
+    expect((done.body as Order).returnedTotes).toBe(2);
   });
 });
 

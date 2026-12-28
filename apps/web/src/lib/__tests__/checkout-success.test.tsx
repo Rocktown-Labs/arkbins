@@ -90,6 +90,12 @@ describe("checkout confirmation page", () => {
     expect(
       screen.getAllByText("renter@example.invalid").length
     ).toBeGreaterThan(0);
+    expect(
+      screen.getByRole("link", { name: "Download on the App Store" })
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("link", { name: "Get it on Google Play" })
+    ).toBeTruthy();
   });
 
   it("keeps checking while Stripe is still confirming", async () => {

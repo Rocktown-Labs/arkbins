@@ -3,18 +3,29 @@
 // skip and never log secrets, tokens, or magic-link URLs.
 
 import {
+  renderDamageChargeEmail,
   renderDeliveryReminderEmail,
   renderMagicLinkEmail,
   renderOrderConfirmationEmail,
   renderPickupNoticeEmail,
-} from "./email-templates";
+  renderRefundReceiptEmail,
+  renderReturnProcessedEmail,
+  renderReviewRequestEmail,
+  renderTotesDeliveredEmail,
+} from "@arkbins/emails";
 import type {
+  DamageChargeEmailInput,
   DeliveryReminderEmailInput,
+  EmailContext,
   MagicLinkEmailInput,
   OrderConfirmationEmailInput,
   PickupNoticeEmailInput,
+  RefundReceiptEmailInput,
   RenderedEmail,
-} from "./email-templates";
+  ReturnProcessedEmailInput,
+  ReviewRequestEmailInput,
+  TotesDeliveredEmailInput,
+} from "@arkbins/emails";
 
 export type EmailProviderName = "resend" | "cloudflare" | "log";
 
@@ -36,6 +47,8 @@ export interface EmailEnv {
   RESEND_FROM_EMAIL?: string;
   CLOUDFLARE_ACCOUNT_ID?: string;
   EMAIL?: EmailBinding;
+  // Web origin used for links and brand images inside emails.
+  ORIGIN?: string;
 }
 
 export interface OutboundEmail {
@@ -242,23 +255,71 @@ export const sendEmail = (
   }));
 };
 
-const sendRendered = (env: EmailEnv, rendered: RenderedEmail) =>
-  sendEmail(env, rendered);
+export const emailContext = (env: EmailEnv): EmailContext => {
+  const origin = trim(env.ORIGIN);
+  return origin ? { origin } : {};
+};
+
+const sendRendered = async (
+  env: EmailEnv,
+  rendered: (ctx: EmailContext) => Promise<RenderedEmail>
+): Promise<EmailResult> => {
+  const provider = resolveEmailProvider(env);
+  let message: RenderedEmail;
+  try {
+    message = await rendered(emailContext(env));
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "email.render_failed",
+        provider,
+        detail: redact(error instanceof Error ? error.message : String(error)),
+      })
+    );
+    return { delivered: false, provider };
+  }
+  return sendEmail(env, message);
+};
 
 export const sendMagicLinkEmail = (env: EmailEnv, input: MagicLinkEmailInput) =>
-  sendRendered(env, renderMagicLinkEmail(input));
+  sendRendered(env, (ctx) => renderMagicLinkEmail(input, ctx));
 
 export const sendOrderConfirmationEmail = (
   env: EmailEnv,
   input: OrderConfirmationEmailInput
-) => sendRendered(env, renderOrderConfirmationEmail(input));
+) => sendRendered(env, (ctx) => renderOrderConfirmationEmail(input, ctx));
 
 export const sendDeliveryReminderEmail = (
   env: EmailEnv,
   input: DeliveryReminderEmailInput
-) => sendRendered(env, renderDeliveryReminderEmail(input));
+) => sendRendered(env, (ctx) => renderDeliveryReminderEmail(input, ctx));
 
 export const sendPickupNoticeEmail = (
   env: EmailEnv,
   input: PickupNoticeEmailInput
-) => sendRendered(env, renderPickupNoticeEmail(input));
+) => sendRendered(env, (ctx) => renderPickupNoticeEmail(input, ctx));
+
+export const sendRefundReceiptEmail = (
+  env: EmailEnv,
+  input: RefundReceiptEmailInput
+) => sendRendered(env, (ctx) => renderRefundReceiptEmail(input, ctx));
+
+export const sendTotesDeliveredEmail = (
+  env: EmailEnv,
+  input: TotesDeliveredEmailInput
+) => sendRendered(env, (ctx) => renderTotesDeliveredEmail(input, ctx));
+
+export const sendReturnProcessedEmail = (
+  env: EmailEnv,
+  input: ReturnProcessedEmailInput
+) => sendRendered(env, (ctx) => renderReturnProcessedEmail(input, ctx));
+
+export const sendReviewRequestEmail = (
+  env: EmailEnv,
+  input: ReviewRequestEmailInput
+) => sendRendered(env, (ctx) => renderReviewRequestEmail(input, ctx));
+
+export const sendDamageChargeEmail = (
+  env: EmailEnv,
+  input: DamageChargeEmailInput
+) => sendRendered(env, (ctx) => renderDamageChargeEmail(input, ctx));

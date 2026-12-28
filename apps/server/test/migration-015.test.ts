@@ -7,7 +7,7 @@ import { readdirSync, readFileSync } from "node:fs";
 
 import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 
-import { statements } from "./harness";
+import { statements, HOOK_TIMEOUT_MS } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
   "../../../packages/infra/migrations/",
@@ -142,11 +142,11 @@ beforeAll(async () => {
   before = await snapshot();
   beforeObjects = await objects();
   await apply(M015);
-});
+}, HOOK_TIMEOUT_MS);
 
 afterAll(async () => {
   await mf?.dispose();
-});
+}, HOOK_TIMEOUT_MS);
 
 describe("migration 015 on a populated D1", () => {
   test("foreign keys stay on, as in production", async () => {

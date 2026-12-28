@@ -1,5 +1,6 @@
-// Crew: booked orders (newest 100, soonest delivery first) with their load and drop-off state, and bin lookup by
-// sticker code or camera scan. Shown only to accounts with an admin grant.
+// Crew: booked orders (newest 100, soonest delivery first) with their load and drop-off state,
+// delivered orders waiting for pickup, and bin lookup by sticker code or camera scan. Shown
+// only to accounts with an admin grant.
 // v2 look (mockup 03): donation-bin hero, glass lookup, filter pills, colour-coded dispatch cards
 // and a floating glass Scan sticker | Next stop bar.
 import type { Dispatch, Order } from "@arkbins/api-client";
@@ -32,7 +33,7 @@ import { useMe } from "@/lib/session";
 import { kitName, shortRef, windowText } from "@/lib/shared";
 import { C } from "@/theme/tokens";
 
-type Stage = "needs" | "loaded" | "delivered";
+type Stage = "needs" | "loaded" | "delivered" | "pickup";
 type Filter = Stage | "all";
 
 const STAGE: Record<
@@ -42,15 +43,25 @@ const STAGE: Record<
   needs: { label: "Needs load", tone: "coral", pill: "coral" },
   loaded: { label: "Loaded", tone: "sage", pill: "sage" },
   delivered: { label: "Delivered", tone: "pine", pill: "pine" },
+  pickup: { label: "Pickup", tone: "coral", pill: "coral" },
 };
-const STAGES: Stage[] = ["needs", "loaded", "delivered"];
+const STAGES: Stage[] = ["needs", "loaded", "pickup", "delivered"];
 
-const stageOf = (d: Dispatch | undefined): Stage => {
-  if (d?.droppedAt) {
-    return "delivered";
+const isToday = (iso: string | null | undefined) =>
+  iso ? new Date(iso).toDateString() === new Date().toDateString() : false;
+
+// A delivered order stays on the board until it's picked up: today's drop-offs sit under
+// Delivered, older ones under Pickup.
+const stageOf = (order: Order, d: Dispatch | undefined): Stage => {
+  if (order.status === "delivered") {
+    return isToday(d?.droppedAt) ? "delivered" : "pickup";
   }
   return d?.loadedAt ? "loaded" : "needs";
 };
+
+// The date that orders a card on the board: delivery for booked, return for pickup.
+const boardDate = (order: Order) =>
+  order.status === "delivered" ? order.endDate : order.startDate;
 
 const dispatchNote = (d: Dispatch | undefined) => {
   if (d?.droppedAt) {
@@ -214,20 +225,13 @@ const CrewScreen = () => {
     const rows =
       (board.body as { dispatch?: Dispatch[] } | null)?.dispatch ?? [];
     const byOrder = Object.fromEntries(rows.map((d) => [d.orderId, d]));
-    // The server marks an order delivered when it is dropped off, so the
-    // Delivered group is the delivered orders dropped off today.
-    const today = new Date().toDateString();
-    const droppedToday =
-      done.ok && Array.isArray(done.body)
-        ? done.body.filter((o) => {
-            const at = byOrder[o.id]?.droppedAt;
-            return at ? new Date(at).toDateString() === today : false;
-          })
-        : [];
+    // The server marks an order delivered when it is dropped off; it stays delivered until
+    // the crew picks the totes back up.
+    const delivered = done.ok && Array.isArray(done.body) ? done.body : [];
     // Hermes has no Array#toSorted, so sort a fresh copy.
-    const sorted = [...list.body, ...droppedToday];
+    const sorted = [...list.body, ...delivered];
     // oxlint-disable-next-line unicorn/no-array-sort -- toSorted is missing on Hermes; `sorted` is a fresh copy.
-    sorted.sort((a, b) => a.startDate.localeCompare(b.startDate));
+    sorted.sort((a, b) => boardDate(a).localeCompare(boardDate(b)));
     setOrders(sorted);
     setDispatch(byOrder);
     setError("");
@@ -259,6 +263,8 @@ const CrewScreen = () => {
     router.push({ pathname: "/crew/load/[id]", params: { id } });
   const openDrop = (id: string) =>
     router.push({ pathname: "/crew/drop/[id]", params: { id } });
+  const openPickup = (id: string) =>
+    router.push({ pathname: "/crew/pickup/[id]", params: { id } });
 
   if (!(me || session.isPending || session.data?.user)) {
     return (
@@ -310,9 +316,60 @@ const CrewScreen = () => {
     );
   }
 
+  const actionsFor = (stage: Stage, id: string) => {
+    if (stage === "delivered") {
+      return;
+    }
+    if (stage === "pickup") {
+      return (
+        <View style={{ flex: 1 }}>
+          <Button
+            compact
+            label="Start pickup"
+            testID={`pickup-${id}`}
+            icon={
+              <Icon name="arrow.uturn.backward" size={14} color={C.white} />
+            }
+            onPress={() => openPickup(id)}
+          />
+        </View>
+      );
+    }
+    return (
+      <>
+        <View style={{ flex: 1 }}>
+          {stage === "needs" ? (
+            <Button
+              compact
+              label="Pick & Load"
+              icon={<Icon name="qrcode.viewfinder" size={14} color={C.white} />}
+              onPress={() => openLoad(id)}
+            />
+          ) : (
+            <Button
+              compact
+              tone="pine"
+              label="Start drop-off"
+              icon={<Icon name="truck.box" size={14} color={C.cream} />}
+              onPress={() => openDrop(id)}
+            />
+          )}
+        </View>
+        <View style={{ flex: 1 }}>
+          <Button
+            compact
+            tone="secondary"
+            label={stage === "needs" ? "Drop-off" : "Details"}
+            onPress={() => (stage === "needs" ? openDrop(id) : openLoad(id))}
+          />
+        </View>
+      </>
+    );
+  };
+
   const staged = (orders ?? []).map((order) => ({
     order,
-    stage: stageOf(dispatch[order.id]),
+    stage: stageOf(order, dispatch[order.id]),
   }));
   const counts = Object.fromEntries(
     STAGES.map((s) => [s, staged.filter((x) => x.stage === s).length])
@@ -430,54 +487,15 @@ const CrewScreen = () => {
               title={kitName(order.kit)}
               status={STAGE[stage].label}
               tone={STAGE[stage].tone}
-              when={`${dayLabel(order.startDate)} · ${windowText(order.deliveryWindow)}`}
+              when={
+                stage === "pickup"
+                  ? `Pickup ${dayLabel(order.endDate)}`
+                  : `${dayLabel(order.startDate)} · ${windowText(order.deliveryWindow)}`
+              }
               where={order.city}
               chips={chipsFor(order)}
               note={dispatchNote(dispatch[order.id])}
-              actions={
-                stage === "delivered" ? undefined : (
-                  <>
-                    <View style={{ flex: 1 }}>
-                      {stage === "needs" ? (
-                        <Button
-                          compact
-                          label="Pick & Load"
-                          icon={
-                            <Icon
-                              name="qrcode.viewfinder"
-                              size={14}
-                              color={C.white}
-                            />
-                          }
-                          onPress={() => openLoad(order.id)}
-                        />
-                      ) : (
-                        <Button
-                          compact
-                          tone="pine"
-                          label="Start drop-off"
-                          icon={
-                            <Icon name="truck.box" size={14} color={C.cream} />
-                          }
-                          onPress={() => openDrop(order.id)}
-                        />
-                      )}
-                    </View>
-                    <View style={{ flex: 1 }}>
-                      <Button
-                        compact
-                        tone="secondary"
-                        label={stage === "needs" ? "Drop-off" : "Details"}
-                        onPress={() =>
-                          stage === "needs"
-                            ? openDrop(order.id)
-                            : openLoad(order.id)
-                        }
-                      />
-                    </View>
-                  </>
-                )
-              }
+              actions={actionsFor(stage, order.id)}
             />
           ))}
         </CreamSheet>

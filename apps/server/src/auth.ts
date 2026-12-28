@@ -1,3 +1,4 @@
+import { MAGIC_LINK_MINUTES } from "@arkbins/emails";
 import { expo } from "@better-auth/expo";
 import { stripe } from "@better-auth/stripe";
 import type { D1Database } from "@cloudflare/workers-types";
@@ -127,7 +128,7 @@ export const createAuth = (env: AuthBindings) => {
       expo(),
       magicLink({
         // The checkout email is often opened a few minutes after paying.
-        expiresIn: 15 * 60,
+        expiresIn: MAGIC_LINK_MINUTES * 60,
         sendMagicLink: async ({ email, url }) => {
           const result = await sendMagicLinkEmail(env, { email, url });
           if (!result.delivered && result.provider === "resend") {

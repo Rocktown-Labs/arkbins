@@ -22,6 +22,14 @@ export interface OrderExtendedEvent {
   orderId: string;
   email: string;
   extraWeeks: number | null;
+  // What the customer paid for the extension (self-serve "add a week").
+  extension?: {
+    weeks: number;
+    weekCents: number;
+    subtotalCents: number;
+    taxCents: number;
+    totalCents: number;
+  };
 }
 
 export interface OrderRefundedEvent {

@@ -11,7 +11,13 @@ import {
 
 import { today } from "../src/order-policy";
 import type { Order } from "../src/orders";
-import { admin, customer, future, startWorker } from "./harness";
+import {
+  admin,
+  customer,
+  future,
+  startWorker,
+  HOOK_TIMEOUT_MS,
+} from "./harness";
 
 const alex = customer("u-alex");
 const sam = customer("u-sam");
@@ -97,13 +103,13 @@ const freeTotes = async (start: string, weeks = 1) => {
 
 beforeAll(async () => {
   worker = await startWorker();
-});
+}, HOOK_TIMEOUT_MS);
 beforeEach(async () => {
   await worker.reset();
-});
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await worker.dispose();
-});
+}, HOOK_TIMEOUT_MS);
 
 describe("planned tote supply", () => {
   test("planned totes cover a shortage, and only up to the plan", async () => {

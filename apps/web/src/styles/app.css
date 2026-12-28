@@ -12556,7 +12556,7 @@ fieldset.book-acc-body {
   display: grid;
   gap: 0.75rem;
 }
-.rentals .booked-intro .test-card-notice {
+.rentals .booked > .test-card-notice {
   margin: 0;
 }
 .rentals .booked-lead {
@@ -12737,9 +12737,254 @@ fieldset.book-acc-body {
 .rentals .booked output {
   display: block;
 }
+.rentals .booked-hero {
+  display: flex;
+  align-items: center;
+  gap: 1.25rem;
+  padding: 1.75rem 1.25rem;
+  border-radius: var(--radius-xl);
+  border-top: 8px solid var(--brand-accent);
+  background: var(--brand-primary);
+  color: var(--brand-primary-ink);
+}
+@media (min-width: 600px) {
+  .rentals .booked-hero {
+    padding: 2.25rem 2rem;
+    gap: 1.75rem;
+  }
+}
+.rentals .booked-hero-mark {
+  flex: none;
+  width: 56px;
+  height: auto;
+}
+@media (min-width: 600px) {
+  .rentals .booked-hero-mark {
+    width: 84px;
+  }
+}
+.rentals .booked-hero h1 {
+  color: var(--brand-primary-ink);
+}
+.rentals .booked-hero .booked-lead {
+  color: var(--brand-primary-ink);
+  opacity: 0.88;
+}
+.rentals .booked-col {
+  display: grid;
+  gap: 1rem;
+}
+@media (min-width: 860px) {
+  .rentals .booked-col {
+    gap: 1.25rem;
+  }
+}
+.rentals .booked-lidded {
+  border-top: 6px solid var(--brand-accent-strong);
+}
+.rentals .booked-card-head h2 {
+  font-family: var(--font-display);
+  letter-spacing: var(--display-tracking);
+  font-size: 1.5rem;
+}
+.rentals .booked-app {
+  display: grid;
+  gap: 1rem;
+  padding: 1.25rem;
+  border-radius: var(--radius-lg);
+  background: var(--surface-soft);
+  border: 1px solid var(--border);
+}
+@media (min-width: 600px) {
+  .rentals .booked-app {
+    padding: 1.5rem;
+  }
+}
+.rentals .booked-app p {
+  margin: 0.35rem 0 0;
+  color: var(--ink-soft);
+}
+.rentals .booked-next ol.booked-timeline {
+  list-style: none;
+  counter-reset: booked-step;
+  padding: 0;
+  gap: 0.75rem;
+}
+@media (min-width: 700px) {
+  .rentals .booked-next ol.booked-timeline {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1000px) {
+  .rentals .booked-next ol.booked-timeline {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+.rentals .booked-timeline li {
+  counter-increment: booked-step;
+  display: grid;
+  align-content: start;
+  gap: 0.4rem;
+  padding: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--surface-tint);
+}
+.rentals .booked-timeline li::before {
+  content: counter(booked-step);
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 999px;
+  background: var(--brand-primary);
+  color: var(--brand-primary-ink);
+  font-weight: 700;
+  font-size: 0.95rem;
+}
+.rentals .booked-when {
+  font-weight: 700;
+  color: var(--ink);
+}
+.rentals .booked-timeline p {
+  color: var(--ink-soft);
+}
+.rentals .booked-app .store-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+}
+.rentals .booked-app a.store-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-height: 48px;
+  padding: 0.4rem 1rem 0.4rem 0.85rem;
+  border-radius: var(--radius-md);
+  background: #000;
+  color: #fff;
+  text-decoration: none;
+  line-height: 1.05;
+}
+.rentals .booked-app a.store-badge span {
+  display: grid;
+}
+.rentals .booked-app a.store-badge small {
+  font-size: 0.7rem;
+  letter-spacing: 0.01em;
+}
+.rentals .booked-app a.store-badge strong {
+  font-size: 1.1rem;
+  font-weight: 700;
+}
+.rentals .booked-app a.store-badge:hover {
+  background: #1d1d1d;
+}
+.rentals .booked-app a.store-badge:focus-visible {
+  outline: 3px solid var(--brand-accent-strong);
+  outline-offset: 2px;
+}
 @media (max-width: 420px) {
   .rentals .booked-facts > div {
     grid-template-columns: minmax(0, 1fr);
     gap: 0.15rem;
   }
+}
+
+/* Extra weeks, damage charges and the review page */
+.order-billing {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+}
+
+.order-add-week {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+}
+
+.order-add-week small {
+  color: var(--ink-muted);
+}
+
+.order-charges {
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.order-charges li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-soft);
+}
+
+.order-charge-form {
+  display: grid;
+  gap: 10px;
+  max-width: 420px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+
+.order-charge-form label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.review-shell {
+  max-width: 520px;
+  padding-block: 48px;
+}
+
+.review-form {
+  display: grid;
+  gap: 16px;
+}
+
+.review-form label {
+  display: grid;
+  gap: 6px;
+}
+
+.review-stars {
+  display: flex;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.review-stars legend {
+  margin-bottom: 6px;
+  font-weight: 600;
+}
+
+.review-star {
+  min-width: 48px;
+  min-height: 48px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--ink-muted);
+  font-size: 28px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.review-star.on {
+  border-color: #e0a800;
+  background: #fff4c2;
+  color: #e0a800;
 }

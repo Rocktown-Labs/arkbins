@@ -10,6 +10,7 @@ import {
   shortRef,
   windowText,
 } from "../lib/order-display";
+import { StoreBadges } from "./store-badges";
 import { TurnstileWidget } from "./turnstile-widget";
 
 const client = createApiClient(baseURL, { init: { credentials: "include" } });
@@ -316,7 +317,7 @@ const SummaryCard = ({
 }) => {
   const samePickup = summary.pickupAddress === summary.deliveryAddress;
   return (
-    <section className="booked-card" aria-label="Order summary">
+    <section className="booked-card booked-lidded" aria-label="Order summary">
       <div className="booked-card-head">
         <h2>{summary.kitName}</h2>
         {orderId && <span className="booked-ref">{shortRef(orderId)}</span>}
@@ -376,24 +377,45 @@ const SummaryCard = ({
 const NextSteps = ({ summary }: { summary: PaidSummary }) => (
   <section className="booked-next">
     <h2>What happens next</h2>
-    <ol>
+    <ol className="booked-timeline">
       <li>
-        <strong>Before delivery.</strong> We email a reminder with your delivery
-        window.
+        <span className="booked-when">Before delivery</span>
+        <p>We email a reminder with your delivery window.</p>
       </li>
       <li>
-        <strong>{formatOrderDate(summary.startDate)}.</strong> We drop off{" "}
-        {pieceSummary(summary)} between {windowText(summary.deliveryWindow)}.
+        <span className="booked-when">
+          {formatOrderDate(summary.startDate)}
+        </span>
+        <p>
+          We drop off {pieceSummary(summary)} between{" "}
+          {windowText(summary.deliveryWindow)}.
+        </p>
       </li>
       <li>
-        <strong>While you pack.</strong> Your dashboard shows your dates, lets
-        you scan each tote’s QR code, and keeps track of what’s inside.
+        <span className="booked-when">While you pack</span>
+        <p>
+          Your dashboard shows your dates, lets you scan each tote’s QR code,
+          and keeps track of what’s inside.
+        </p>
       </li>
       <li>
-        <strong>{formatOrderDate(summary.endDate)}.</strong> Stack the empty
-        totes and we pick them up. We email you before we come.
+        <span className="booked-when">{formatOrderDate(summary.endDate)}</span>
+        <p>
+          Stack the empty totes and we pick them up. We email you before we
+          come.
+        </p>
       </li>
     </ol>
+  </section>
+);
+
+const AppPanel = () => (
+  <section className="booked-app" aria-label="ArkBins app">
+    <div>
+      <h2>Get the ArkBins app</h2>
+      <p>Keep your order, delivery window and bins on your phone.</p>
+    </div>
+    <StoreBadges />
   </section>
 );
 
@@ -455,30 +477,43 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
   const { paid } = state;
   return (
     <div className="booked">
-      <div className="booked-intro">
-        <h1>You’re booked.</h1>
-        <p className="booked-lead">
-          {paid.simulated ? "Test payment received" : "Payment received"}
-          {` (${formatCents(paid.summary.totalCents)})`}.
-          {paid.simulated
-            ? ""
-            : ` Your rental details are on the way to ${paid.email}.`}
-        </p>
-        {paid.simulated && (
-          <p className="test-card-notice" role="note">
-            Test checkout. No money moved, no emails go out, and nothing will be
-            delivered.
+      <div className="booked-hero">
+        <img
+          alt=""
+          className="booked-hero-mark"
+          height={56}
+          src="/assets/arkbins-tote-mark-dark.svg"
+          width={64}
+        />
+        <div className="booked-intro">
+          <h1>You’re booked.</h1>
+          <p className="booked-lead">
+            {paid.simulated ? "Test payment received" : "Payment received"}
+            {` (${formatCents(paid.summary.totalCents)})`}.
+            {paid.simulated
+              ? ""
+              : ` Your rental details are on the way to ${paid.email}.`}
           </p>
-        )}
+        </div>
       </div>
+      {paid.simulated && (
+        <p className="test-card-notice" role="note">
+          Test checkout. No money moved, no emails go out, and nothing will be
+          delivered.
+        </p>
+      )}
       <div className="booked-grid">
-        <AccessPanel paid={paid} />
-        <SummaryCard summary={paid.summary} orderId={paid.orderId} />
+        <div className="booked-col">
+          <AccessPanel paid={paid} />
+          <AppPanel />
+        </div>
+        <SummaryCard orderId={paid.orderId} summary={paid.summary} />
       </div>
       <NextSteps summary={paid.summary} />
       <p className="booked-small booked-help">
         Questions or a wrong address? Email{" "}
-        <a href="mailto:hello@arkbins.com">hello@arkbins.com</a>.
+        <a href="mailto:hello@arkbins.com">hello@arkbins.com</a> or read the{" "}
+        <a href="/#faq">FAQ</a>.
       </p>
     </div>
   );

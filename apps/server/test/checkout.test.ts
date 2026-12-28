@@ -16,11 +16,11 @@ import {
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "../src/checkout";
-import { dispatchScheduledEmails } from "../src/email-dispatch";
 import { app } from "../src/index";
 import { capacitySql } from "../src/order-ops";
+import { syncActiveTimelines } from "../src/rental-timeline";
 import { paymentsMode, stripeConfigured } from "../src/stripe-client";
-import { statements } from "./harness";
+import { statements, HOOK_TIMEOUT_MS } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
   "../../../packages/infra/migrations/",
@@ -102,7 +102,7 @@ beforeAll(async () => {
   await runtime.ready;
   db = await runtime.getD1Database("DB");
   await applyMigrations(db);
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 const request = (
   path: string,
@@ -120,7 +120,7 @@ const request = (
 
 afterAll(async () => {
   await mf?.dispose();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 describe("preview boot without optional secrets", () => {
   test("server root responds and payments stay off until Stripe is configured", async () => {
@@ -1592,7 +1592,7 @@ describe("sandbox checkout on a live site", () => {
       return originalFetch(input, init);
     }) as typeof fetch;
     try {
-      await dispatchScheduledEmails(
+      await syncActiveTimelines(
         { DB: db, RESEND_API_KEY: "re_test_key", EMAIL_PROVIDER: "resend" },
         "sandbox-reminders"
       );
