@@ -52,6 +52,7 @@ jobs:
           bun test test/queue-consumer.test.ts
           bun test test/stripe-webhook.test.ts
           bun test test/origin.test.ts
+          bun test test/outbox.test.ts
           bun run build
       - name: Native app typecheck and tests
         working-directory: apps/native

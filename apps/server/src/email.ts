@@ -26,6 +26,7 @@ import type {
   ReviewRequestEmailInput,
   TotesDeliveredEmailInput,
 } from "@arkbins/emails";
+import type { D1Database } from "@cloudflare/workers-types";
 
 export type EmailProviderName = "resend" | "cloudflare" | "log";
 
@@ -40,6 +41,9 @@ export interface EmailBinding {
 }
 
 export interface EmailEnv {
+  ARKBINS_STAGE?: string;
+  // Test stages keep a copy of each email here (migration 022).
+  DB?: D1Database;
   EMAIL_PROVIDER?: string;
   EMAIL_API_KEY?: string;
   EMAIL_FROM?: string;
@@ -220,7 +224,7 @@ const sendWithCloudflareRest = async (
   return { delivered: true, provider: "cloudflare" };
 };
 
-export const sendEmail = (
+const deliver = (
   env: EmailEnv,
   message: OutboundEmail
 ): Promise<EmailResult> => {
@@ -253,6 +257,48 @@ export const sendEmail = (
     delivered: false,
     provider,
   }));
+};
+
+// Local and pr-* previews copy every email into email_outbox so testers and admins can read
+// them, magic links included. Production is never a test stage, so it never stores mail.
+export const isOutboxStage = (stage?: string) =>
+  /^(?:local|pr-[1-9]\d*)$/u.test(stage ?? "");
+
+const OUTBOX_TEXT_MAX = 20_000;
+
+const keepCopy = async (
+  env: EmailEnv,
+  message: OutboundEmail,
+  result: EmailResult
+) => {
+  if (!(env.DB && isOutboxStage(env.ARKBINS_STAGE))) {
+    return;
+  }
+  try {
+    await env.DB.prepare(
+      "INSERT INTO email_outbox(id,to_address,subject,body_text,provider,delivered) VALUES(?,?,?,?,?,?)"
+    )
+      .bind(
+        crypto.randomUUID(),
+        message.to,
+        message.subject,
+        message.text.slice(0, OUTBOX_TEXT_MAX),
+        result.provider,
+        result.delivered ? 1 : 0
+      )
+      .run();
+  } catch {
+    // The outbox is a test aid; a failed copy must never fail the send.
+  }
+};
+
+export const sendEmail = async (
+  env: EmailEnv,
+  message: OutboundEmail
+): Promise<EmailResult> => {
+  const result = await deliver(env, message);
+  await keepCopy(env, message, result);
+  return result;
 };
 
 export const emailContext = (env: EmailEnv): EmailContext => {

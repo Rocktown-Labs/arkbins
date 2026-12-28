@@ -1,0 +1,4 @@
+pop_*.csv
+gaz_*.txt
+results.json
+__pycache__/
