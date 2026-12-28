@@ -424,14 +424,14 @@ const PickupScreen = () => {
             </Card>
           ) : null}
 
-          <ErrorText>{error}</ErrorText>
           {canFinish ? null : (
             <Text style={[TYPE.label, { textAlign: "center" }]}>{hint}</Text>
           )}
         </CreamSheet>
       </VibrantScroll>
       <GlassBar>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, gap: 8 }}>
+          <ErrorText>{error}</ErrorText>
           <SlideToConfirm
             label="Slide to finish pickup"
             testID="finish-pickup"

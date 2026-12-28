@@ -157,7 +157,7 @@ const Summary = ({
   owner: boolean;
 }) => (
   <Text style={[TYPE.body, { color: C.inkSoft }]}>
-    {option ? `${option.title}. ${option.body}` : null}
+    {option ? option.body : null}
     {!option && owner ? "Pick how the crew hands over your totes." : null}
     {option || owner ? null : "The person who booked hasn’t picked yet."}
   </Text>

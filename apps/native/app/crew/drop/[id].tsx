@@ -525,7 +525,7 @@ const DropOffScreen = () => {
               track={C.creamBorder}
             />
             <Text style={[TYPE.body, { color: C.inkSoft }]}>
-              Scan any totes from the stack.
+              Scan one tote from the stack.
             </Text>
             {dispatch.arrivedAt ? (
               <>
@@ -587,10 +587,7 @@ const DropOffScreen = () => {
             )}
           </Card>
 
-          <SectionHead
-            title="Proof"
-            aside={dispatch.receiveMethod ? "Customer's choice" : undefined}
-          />
+          <SectionHead title="Proof" />
           <Card>
             {dispatch.receiveMethod ? (
               <View
@@ -776,7 +773,6 @@ const DropOffScreen = () => {
               onChangeText={setNote}
             />
           </Card>
-          <ErrorText>{field.error}</ErrorText>
           {state.canComplete ? null : (
             <Text style={[TYPE.label, { textAlign: "center" }]}>
               {state.hint}
@@ -785,7 +781,8 @@ const DropOffScreen = () => {
         </CreamSheet>
       </VibrantScroll>
       <GlassBar>
-        <View style={{ flex: 1 }}>
+        <View style={{ flex: 1, gap: 8 }}>
+          <ErrorText>{field.error}</ErrorText>
           {current === 0 ? (
             <Button
               label="On the way"
