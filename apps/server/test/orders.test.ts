@@ -12,7 +12,13 @@ import { fingerprint } from "../src/order-ops";
 import { orderInput, today } from "../src/order-policy";
 import type { AuditEvent, Issue, Order } from "../src/orders";
 import orderWorker from "./fixtures/worker";
-import { admin, customer, future, startWorker } from "./harness";
+import {
+  admin,
+  customer,
+  future,
+  startWorker,
+  HOOK_TIMEOUT_MS,
+} from "./harness";
 
 const alex = customer("u-alex");
 const sam = customer("u-sam");
@@ -83,13 +89,13 @@ const totesFree = async (start: string, weeks = 1) => {
 
 beforeAll(async () => {
   worker = await startWorker();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 beforeEach(async () => {
   await worker.reset();
-});
+}, HOOK_TIMEOUT_MS);
 afterAll(async () => {
   await worker?.dispose();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 describe("orders", () => {
   test("rejects calls without a user", async () => {

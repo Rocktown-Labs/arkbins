@@ -16,11 +16,11 @@ import {
   fulfillCheckoutSession,
   verifyStripeEvent,
 } from "../src/checkout";
-import { dispatchScheduledEmails } from "../src/email-dispatch";
 import { app } from "../src/index";
 import { capacitySql } from "../src/order-ops";
+import { syncActiveTimelines } from "../src/rental-timeline";
 import { paymentsMode, stripeConfigured } from "../src/stripe-client";
-import { statements } from "./harness";
+import { statements, HOOK_TIMEOUT_MS } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
   "../../../packages/infra/migrations/",
@@ -102,7 +102,7 @@ beforeAll(async () => {
   await runtime.ready;
   db = await runtime.getD1Database("DB");
   await applyMigrations(db);
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 const request = (
   path: string,
@@ -120,7 +120,7 @@ const request = (
 
 afterAll(async () => {
   await mf?.dispose();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 describe("preview boot without optional secrets", () => {
   test("server root responds and payments stay off until Stripe is configured", async () => {
@@ -1462,6 +1462,7 @@ describe("sandbox checkout on a live site", () => {
 
   test("a test checkout is flagged, labelled at Stripe, and emails nobody", async () => {
     const email = "sandbox.renter@example.invalid";
+    const editedEmail = "edited.renter@example.invalid";
     let sent: Stripe.Checkout.SessionCreateParams | undefined;
     const created = await createPendingCheckout({
       db,
@@ -1524,8 +1525,9 @@ describe("sandbox checkout on a live site", () => {
           client_reference_id: created.body.orderId,
           metadata: { orderId: created.body.orderId, simulated: "true" },
           customer: "cus_sandbox",
-          customer_email: email,
-          customer_details: { email, name: "Sandbox Renter" },
+          // The renter changed the email on Stripe's page.
+          customer_email: editedEmail,
+          customer_details: { email: editedEmail, name: "Sandbox Renter" },
         } as unknown as Stripe.Checkout.Session,
       });
     } finally {
@@ -1550,9 +1552,25 @@ describe("sandbox checkout on a live site", () => {
         .bind(pending?.orderId)
         .first("simulated")
     ).toBe(1);
-    expect(await checkoutStatus(db, "cs_test_sandbox")).toMatchObject({
+    const paidStatus = await checkoutStatus(db, "cs_test_sandbox");
+    expect(paidStatus).toMatchObject({
       status: "paid",
       simulated: true,
+      // The page names the account the sign-in link goes to.
+      email: editedEmail,
+      // A test checkout emails nobody, so the page offers a fresh link.
+      signInEmailSent: false,
+    });
+    if (paidStatus.status !== "paid") {
+      throw new Error("Expected a paid status");
+    }
+    expect(paidStatus.summary).toMatchObject({
+      kitName: expect.any(String),
+      rentalLength: expect.stringMatching(/week|days/u),
+      totes: expect.any(Number),
+      deliveryAddress: expect.any(String),
+      pickupAddress: expect.any(String),
+      totalCents: expect.any(Number),
     });
   });
 
@@ -1574,7 +1592,7 @@ describe("sandbox checkout on a live site", () => {
       return originalFetch(input, init);
     }) as typeof fetch;
     try {
-      await dispatchScheduledEmails(
+      await syncActiveTimelines(
         { DB: db, RESEND_API_KEY: "re_test_key", EMAIL_PROVIDER: "resend" },
         "sandbox-reminders"
       );

@@ -682,6 +682,14 @@ const sendPaidOrderConfirmation = async (
     startDate: input.pending.startDate,
     endDate: input.pending.endDate,
     deliveryAddress: input.pending.deliveryAddress,
+    deliveryWindow: input.pending.deliveryWindow,
+    pickupAddress: input.pending.pickupAddress ?? input.pending.deliveryAddress,
+    pieces: {
+      totes: input.pending.totes,
+      dollies: input.pending.dollies,
+      donationTotes: input.pending.donationTotes,
+    },
+    totalCents: input.pending.totalCents ?? input.pending.amountCents,
   });
 };
 
@@ -838,7 +846,7 @@ export const expireCheckoutSession = async (
 
 // Closes the Stripe page so a cancelled order cannot be paid later. Stripe
 // refuses to expire a completed session; that payment is then kept.
-const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
+export const closeStripeSession = async (stripe: Stripe, sessionId: string) => {
   try {
     await stripe.checkout.sessions.expire(sessionId);
     return "closed" as const;
@@ -897,6 +905,39 @@ export const cancelPendingCheckout = async (
   };
 };
 
+const DAY_MS = 86_400_000;
+
+// What the confirmation page shows. Only the Stripe session ID unlocks it,
+// the same as Stripe's own receipt page.
+const paidSummary = (pending: PendingOrder) => {
+  const days = Math.round(
+    (Date.parse(pending.endDate) - Date.parse(pending.startDate)) / DAY_MS
+  );
+  return {
+    kitName: kits[pending.kit].name,
+    rentalLength: rentalLengthLabel(days),
+    totes: pending.totes,
+    dollies: pending.dollies,
+    donationTotes: pending.donationTotes,
+    startDate: pending.startDate,
+    endDate: pending.endDate,
+    deliveryWindow: pending.deliveryWindow,
+    deliveryAddress: pending.deliveryAddress,
+    pickupAddress: pending.pickupAddress ?? pending.deliveryAddress,
+    helpers: pending.helpers
+      ? {
+          crew: pending.helpers.crew,
+          hours: pending.helpers.hours,
+          date: pending.helpers.date,
+          window: pending.helpers.window,
+        }
+      : null,
+    subtotalCents: pending.subtotalCents,
+    taxCents: pending.taxCents ?? 0,
+    totalCents: pending.totalCents ?? pending.amountCents,
+  };
+};
+
 export const checkoutStatus = async (db: D1Database, sessionId: string) => {
   await expireStalePendingOrders(db);
   const pendingRow = await db
@@ -910,11 +951,22 @@ export const checkoutStatus = async (db: D1Database, sessionId: string) => {
   }
   const pending = toPendingOrder(pendingRow);
   if (pending.status === "paid") {
+    // The account is created from the Stripe session email, which the
+    // customer can change on Stripe's page, so read it from the account.
+    const account = pending.userId
+      ? await db
+          .prepare(`SELECT email FROM "user" WHERE id=?1`)
+          .bind(pending.userId)
+          .first<{ email: string }>()
+      : null;
     return {
       status: "paid" as const,
       orderId: pending.rentalOrderId,
-      email: pending.email,
+      email: account?.email ?? pending.email,
       simulated: Boolean(pending.simulated),
+      // The webhook emails a sign-in link once the account exists.
+      signInEmailSent: Boolean(pending.magicLinkSentAt),
+      summary: paidSummary(pending),
     };
   }
   if (pending.status === "pending") {

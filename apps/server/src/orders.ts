@@ -1,5 +1,9 @@
 // Order, inventory and issue API (Hono RPC). Mounted by index.ts under /api after the session middleware.
-import type { D1Database, R2Bucket } from "@cloudflare/workers-types";
+import type {
+  D1Database,
+  DurableObjectNamespace,
+  R2Bucket,
+} from "@cloudflare/workers-types";
 import { Hono } from "hono";
 import type { Context } from "hono";
 import { routePath } from "hono/route";
@@ -66,6 +70,7 @@ import {
   recordInitialLifecycle,
   syncLifecycleFromApiStatus,
 } from "./order-state";
+import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
 
 export { reconcile } from "./order-ops";
@@ -81,6 +86,9 @@ export interface OrdersEnv {
     DB: D1Database;
     ORIGIN: string;
     PHOTOS?: R2Bucket;
+    // Geocodes the delivery address for the crew's arrival geofence; skipped when unset.
+    RADAR_SECRET_KEY?: string;
+    RENTAL_TIMELINE?: DurableObjectNamespace;
   };
   Variables: {
     user: { id: string; email: string; name: string; role: Role };
@@ -302,6 +310,22 @@ const latePickup = (row: Order, b: Advance, pickingUp: boolean) => {
   return { charge: { days, reason: b.lateReason, ...fee } };
 };
 
+// Once the crew starts scanning totes back onto the truck, the scans are the count: a pickup
+// can't claim more totes than were scanned. Fewer is a shortfall and opens an issue.
+const pickupScanShort = async (db: D1Database, row: Order, b: Advance) => {
+  const scans = await db
+    .prepare(
+      `SELECT count(*) AS n,coalesce(sum(code LIKE 'BIN%'),0) AS totes FROM order_bins
+       WHERE order_id=? AND active=1 AND picked_up_at IS NOT NULL`
+    )
+    .bind(row.id)
+    .first<{ n: number; totes: number }>();
+  const claimed = b.returnedTotes ?? row.totes;
+  return scans && scans.n > 0 && claimed > scans.totes
+    ? `Scan every tote you picked up: ${scans.totes} of ${claimed} scanned`
+    : null;
+};
+
 // Fulfillment step. The status change and the shortfall issue commit together; audit rows come from triggers.
 const advanceOrder = async (
   c: OrderCtx,
@@ -327,6 +351,11 @@ const advanceOrder = async (
   const badReturn = returnError(row, b, target === "picked_up");
   if (badReturn) {
     return c.json({ error: badReturn }, 400);
+  }
+  const short =
+    target === "picked_up" ? await pickupScanShort(c.env.DB, row, b) : null;
+  if (short) {
+    return c.json({ error: short, code: "pickup_scan_short" }, 409);
   }
   const late = latePickup(row, b, target === "picked_up");
   if ("error" in late) {
@@ -370,6 +399,8 @@ const advanceOrder = async (
       actor: { type: "admin", id: user.id },
       metadata: { requestId: requestId ?? null, apiStatus: order.status },
     });
+    // Delivered and picked-up orders start their next emails right away.
+    await syncRentalTimeline(c.env, id);
     logEvent("order.status", requestId, {
       orderId: id,
       from: b.expectedStatus,
@@ -446,6 +477,7 @@ const cancelOrder = async (
       },
       metadata: { requestId: requestId ?? null },
     });
+    await syncRentalTimeline(c.env, id);
     logEvent("order.status", requestId, {
       orderId: id,
       from: "booked",

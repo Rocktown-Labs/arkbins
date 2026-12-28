@@ -133,6 +133,13 @@ export const stackHeaderOptions = {
     Platform.OS === "android" ? { backgroundColor: C.creamBg } : undefined,
 };
 
+/** Flat cream pushed screens (bin detail, notifications, ops order): cream bar, pine text. */
+export const creamHeaderOptions = {
+  ...stackHeaderOptions,
+  headerStyle: { backgroundColor: C.creamBg },
+  contentStyle: { backgroundColor: C.creamBg },
+};
+
 /**
  * Screens that open on a pine hero: the header floats transparent over the photo with
  * cream glass controls, and the in-screen hero carries the title (no duplicate title).

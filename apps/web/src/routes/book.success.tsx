@@ -1,6 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { CheckoutSuccess } from "../components/rentals";
+import { CheckoutSuccess } from "../components/checkout-success";
 import { privatePageHead } from "../lib/seo";
 
 const SuccessPage = () => {

@@ -2,7 +2,7 @@
 // health checks and reconciliation. Logs carry ids, counts and states only, never contact details.
 import type { D1Database } from "@cloudflare/workers-types";
 
-import { MAX_RENTAL_DAYS, today } from "./order-policy";
+import { today } from "./order-policy";
 
 export const SHORTFALL_REPORTER = "system";
 // One system issue per order: the key embeds the order id. ":" never matches a client key.
@@ -18,7 +18,7 @@ const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
  SELECT ?1 UNION ALL SELECT date(day,'+1 day') FROM days WHERE day < date(?1,'+'||(?2-1)||' days')
 ), live AS MATERIALIZED (
  SELECT start_date,end_date,status,totes,dollies,donation_totes FROM rental_orders
- WHERE (status='booked' AND start_date>date(?1,'-${MAX_RENTAL_DAYS} days') AND start_date<date(?1,'+'||?2||' days'))
+ WHERE (status='booked' AND end_date>?1 AND start_date<date(?1,'+'||?2||' days'))
  OR (status='delivered' AND start_date<date(?1,'+'||?2||' days'))
  UNION ALL
  SELECT o.start_date,o.end_date,o.status,o.totes-o.returned_totes,o.dollies-o.returned_dollies,0 FROM rental_orders o
