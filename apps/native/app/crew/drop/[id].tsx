@@ -96,7 +96,7 @@ const AHEAD: Record<DoorMethod, { title: string; body: string }> = {
   },
   scan: {
     title: "Customer scans to receive",
-    body: "Knock. They scan the code on your phone, then one tote.",
+    body: "Knock. The customer scans the QR on your phone, then one tote.",
   },
 };
 
@@ -111,10 +111,10 @@ const PANEL: Record<PanelKey, { title: string; waiting: string }> = {
   scan: { title: "Scan one tote", waiting: "" },
   photo: { title: "Photo of the spot", waiting: "Opens after the tote scan" },
   code: { title: "Get their code", waiting: "Opens after the tote scan" },
-  pass: { title: "They scan your code", waiting: "" },
+  pass: { title: "Customer scans your QR", waiting: "" },
   tote: {
-    title: "They scan a tote",
-    waiting: "Opens once they scan your code",
+    title: "Customer scans a tote",
+    waiting: "Opens once the customer scans your QR",
   },
 };
 
@@ -718,7 +718,7 @@ const DropOffScreen = () => {
       </>
     ),
     pass: <PassBody pass={dispatch.doorPass} />,
-    tote: <Waiting text="Now they scan any one tote. Hang tight." />,
+    tote: <Waiting text="Now the customer scans any one tote. Hang tight." />,
   };
 
   const statusLine = (() => {

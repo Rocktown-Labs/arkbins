@@ -109,7 +109,7 @@ export const dropSteps = (method: DoorMethod) => {
     ],
     scan: [
       { key: "scan", label: "Knock" },
-      { key: "proof", label: "They scan" },
+      { key: "proof", label: "Customer scans" },
     ],
   }[method];
   return [
