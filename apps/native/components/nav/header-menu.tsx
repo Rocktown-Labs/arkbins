@@ -6,8 +6,10 @@ import type { SFSymbol } from "expo-symbols";
 
 import { Wordmark } from "@/components/vibrant/hero";
 import { haptic } from "@/components/vibrant/motion";
+import { useMove } from "@/contexts/move-context";
 import { authClient } from "@/lib/auth-client";
 import { useMe } from "@/lib/session";
+import { useStatusBarOnFocus } from "@/lib/status-bar";
 import { C } from "@/theme/tokens";
 
 export interface HeaderAction {
@@ -34,20 +36,26 @@ export const AppHeader = ({
   actions?: HeaderAction[];
   menuTitle?: string;
 }) => {
+  // Every AppHeader screen has a dark hero top, so the clock needs light text.
+  useStatusBarOnFocus("light");
   const router = useRouter();
   const { session, isCrew } = useMe();
   const signedIn = Boolean(session.data?.user);
+  // During a move the Move and Bins tabs replace Book and Orders.
+  const moving = Boolean(useMove().order);
   const global: HeaderAction[] = [
     {
       key: "book",
       label: "Book bins",
       icon: "shippingbox",
+      hidden: moving,
       onPress: () => router.navigate("/"),
     },
     {
       key: "orders",
       label: "My orders",
       icon: "list.bullet.clipboard",
+      hidden: moving || !signedIn,
       onPress: () => router.navigate("/orders"),
     },
     {

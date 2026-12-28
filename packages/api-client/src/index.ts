@@ -23,7 +23,7 @@ export type ApiClient = ReturnType<typeof createApiClient>;
 export type Api = ApiClient["api"];
 
 // Server types the screens share: one definition, re-exported for clients.
-export type { Order } from "server/src/orders";
+export type { Issue, Order } from "server/src/orders";
 export type { HelperInput, OrderHelpers } from "server/src/order-policy";
 export type { HelperDayMode } from "server/src/helper-pricing";
 export {
@@ -35,13 +35,18 @@ export {
   helperMinHours,
   laborCentsFor,
 } from "server/src/helper-pricing";
-export type { Bin } from "server/src/moves";
+export type { Bin, Helper, Move } from "server/src/moves";
 export type {
   Dispatch,
   FleetEvent,
   FleetStatus,
   FleetSummary,
   FleetUnit,
+  HandoffProof,
+  PickupBin,
+  PickupState,
+  ReceiveMethod,
+  Receiving,
   StaffMember,
 } from "server/src/dispatch";
 export { canonicalBinCode } from "server/src/bin-code";

@@ -6,6 +6,12 @@ import type { ReactElement } from "react";
 
 import type { EmailContext } from "./brand";
 import {
+  DamageChargeEmail,
+  damageChargeSubject,
+  damageChargeText,
+} from "./emails/damage-charge";
+import type { DamageChargeEmailInput } from "./emails/damage-charge";
+import {
   DeliveryReminderEmail,
   deliveryReminderSubject,
   deliveryReminderText,
@@ -35,14 +41,39 @@ import {
   refundReceiptText,
 } from "./emails/refund-receipt";
 import type { RefundReceiptEmailInput } from "./emails/refund-receipt";
+import {
+  ReturnProcessedEmail,
+  returnProcessedSubject,
+  returnProcessedText,
+} from "./emails/return-processed";
+import type { ReturnProcessedEmailInput } from "./emails/return-processed";
+import {
+  ReviewRequestEmail,
+  reviewRequestSubject,
+  reviewRequestText,
+} from "./emails/review-request";
+import type { ReviewRequestEmailInput } from "./emails/review-request";
+import {
+  TotesDeliveredEmail,
+  totesDeliveredSubject,
+  totesDeliveredText,
+} from "./emails/totes-delivered";
+import type { TotesDeliveredEmailInput } from "./emails/totes-delivered";
 
 export type { EmailContext } from "./brand";
 export { MAGIC_LINK_MINUTES } from "./brand";
+export type { DamageChargeEmailInput } from "./emails/damage-charge";
 export type { DeliveryReminderEmailInput } from "./emails/delivery-reminder";
 export type { MagicLinkEmailInput } from "./emails/magic-link";
-export type { OrderConfirmationEmailInput } from "./emails/order-confirmation";
+export type {
+  Extension,
+  OrderConfirmationEmailInput,
+} from "./emails/order-confirmation";
 export type { PickupNoticeEmailInput } from "./emails/pickup-notice";
 export type { RefundReceiptEmailInput } from "./emails/refund-receipt";
+export type { ReturnProcessedEmailInput } from "./emails/return-processed";
+export type { ReviewRequestEmailInput } from "./emails/review-request";
+export type { TotesDeliveredEmailInput } from "./emails/totes-delivered";
 
 export interface RenderedEmail {
   to: string;
@@ -116,4 +147,48 @@ export const renderRefundReceiptEmail = (
     refundReceiptSubject(),
     refundReceiptText(input, ctx),
     <RefundReceiptEmail input={input} ctx={ctx} />
+  );
+
+export const renderTotesDeliveredEmail = (
+  input: TotesDeliveredEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    totesDeliveredSubject(),
+    totesDeliveredText(input, ctx),
+    <TotesDeliveredEmail input={input} ctx={ctx} />
+  );
+
+export const renderReturnProcessedEmail = (
+  input: ReturnProcessedEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    returnProcessedSubject(),
+    returnProcessedText(input, ctx),
+    <ReturnProcessedEmail input={input} ctx={ctx} />
+  );
+
+export const renderReviewRequestEmail = (
+  input: ReviewRequestEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    reviewRequestSubject(),
+    reviewRequestText(input, ctx),
+    <ReviewRequestEmail input={input} ctx={ctx} />
+  );
+
+export const renderDamageChargeEmail = (
+  input: DamageChargeEmailInput,
+  ctx?: EmailContext
+) =>
+  rendered(
+    input.email,
+    damageChargeSubject(input),
+    damageChargeText(input, ctx),
+    <DamageChargeEmail input={input} ctx={ctx} />
   );

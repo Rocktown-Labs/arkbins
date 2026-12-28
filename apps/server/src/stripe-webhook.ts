@@ -9,15 +9,21 @@ import type { D1Database } from "@cloudflare/workers-types";
 import type { Stripe } from "stripe";
 
 import type { AuthInstance } from "./auth";
+import { applyExtension, isAddOnPayment, markChargePaid } from "./billing";
 import { expireCheckoutSession, fulfillCheckoutSession } from "./checkout";
+import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
+import { EXTRA_WEEK_CENTS, kits } from "./order-policy";
 import { transitionOrder } from "./order-state";
 import type { EventsQueue, OrderQueueEvent } from "./queue-events";
+import { syncRentalTimeline } from "./rental-timeline";
+import type { TimelineEnv } from "./rental-timeline";
 
 export interface StripeWebhookEnv extends EmailEnv {
   DB: D1Database;
   ORIGIN: string;
   ARKBINS_EVENTS_QUEUE?: EventsQueue;
+  RENTAL_TIMELINE?: TimelineEnv["RENTAL_TIMELINE"];
 }
 
 const enqueue = async (
@@ -45,6 +51,90 @@ const metadataOf = (object: Record<string, unknown>) =>
 const isExtensionSession = (session: Stripe.Checkout.Session) =>
   session.metadata?.kind === "extension" ||
   session.metadata?.action === "extend";
+
+const isChargeSession = (session: Stripe.Checkout.Session) =>
+  session.metadata?.kind === "charge";
+
+const rentalForEmail = (db: D1Database, orderId: string) =>
+  db
+    .prepare(
+      `SELECT o.email,u.name,o.kit,o.start_date AS startDate,o.end_date AS endDate,
+ o.delivery_address AS deliveryAddress,o.pickup_address AS pickupAddress
+ FROM rental_orders o LEFT JOIN "user" u ON u.id=o.user_id WHERE o.id=?1`
+    )
+    .bind(orderId)
+    .first<{
+      email: string;
+      name: string | null;
+      kit: keyof typeof kits;
+      startDate: string;
+      endDate: string;
+      deliveryAddress: string;
+      pickupAddress: string | null;
+    }>();
+
+// Self-serve extension (billing.ts): move the pickup date and add the paid
+// amounts once, then send the extended email with the fee lines.
+const handlePaidExtension = async (options: {
+  env: StripeWebhookEnv;
+  eventId: string;
+  session: Stripe.Checkout.Session;
+}) => {
+  const { applied, extension } = await applyExtension(
+    options.env.DB,
+    options.session
+  );
+  if (!(applied && extension)) {
+    return;
+  }
+  const amounts = {
+    weeks: extension.weeks,
+    weekCents: EXTRA_WEEK_CENTS,
+    subtotalCents: extension.subtotalCents,
+    taxCents: extension.taxCents,
+    totalCents: extension.totalCents,
+  };
+  const queued = await enqueue(options.env.ARKBINS_EVENTS_QUEUE, {
+    type: "order.extended",
+    eventId: options.eventId,
+    pendingOrderId: null,
+    orderId: extension.orderId,
+    email: extension.email,
+    extraWeeks: extension.weeks,
+    extension: amounts,
+  });
+  if (queued) {
+    return;
+  }
+  await syncRentalTimeline(options.env, extension.orderId);
+  const rental = await rentalForEmail(options.env.DB, extension.orderId);
+  if (rental && !extension.simulated) {
+    await sendOrderConfirmationEmail(options.env, {
+      email: rental.email,
+      customerName:
+        rental.name?.trim() || rental.email.split("@")[0] || "ArkBins Customer",
+      orderId: extension.orderId,
+      kitName: kits[rental.kit].name,
+      startDate: rental.startDate,
+      endDate: rental.endDate,
+      deliveryAddress: rental.deliveryAddress,
+      ...(rental.pickupAddress ? { pickupAddress: rental.pickupAddress } : {}),
+      variant: "extended",
+      extension: amounts,
+    });
+  }
+};
+
+const handlePaidCharge = async (options: {
+  env: StripeWebhookEnv;
+  session: Stripe.Checkout.Session;
+}) => {
+  const orderId = await markChargePaid(options.env.DB, options.session);
+  if (orderId) {
+    // A settled charge lets the review ask go out.
+    await syncRentalTimeline(options.env, orderId);
+  }
+};
 
 const handleExtensionSession = async (options: {
   env: StripeWebhookEnv;
@@ -82,6 +172,7 @@ const handleExtensionSession = async (options: {
     extraWeeks,
   });
   if (!queued) {
+    await syncRentalTimeline(options.env, rentalOrderId);
     console.info(
       JSON.stringify({
         event: "order.extended",
@@ -98,6 +189,23 @@ const handleCheckoutCompleted = async (options: {
   eventId: string;
   session: Stripe.Checkout.Session;
 }) => {
+  if (isChargeSession(options.session)) {
+    // Delayed methods complete unpaid; async_payment_succeeded settles them.
+    if (options.session.payment_status === "paid") {
+      await handlePaidCharge(options);
+    }
+    return;
+  }
+  if (
+    isExtensionSession(options.session) &&
+    options.session.metadata?.rentalOrderId &&
+    options.session.metadata?.extraWeeks
+  ) {
+    if (options.session.payment_status === "paid") {
+      await handlePaidExtension(options);
+    }
+    return;
+  }
   if (isExtensionSession(options.session)) {
     await handleExtensionSession(options);
     return;
@@ -113,6 +221,9 @@ const handleCheckoutCompleted = async (options: {
   });
   if (!fulfilled.handled) {
     return;
+  }
+  if (!deferSideEffects && fulfilled.orderId) {
+    await syncRentalTimeline(options.env, fulfilled.orderId);
   }
   if (!(deferSideEffects && !fulfilled.replayed)) {
     return;
@@ -175,6 +286,18 @@ const handleRefund = async (options: {
   eventId: string;
   object: Record<string, unknown>;
 }) => {
+  const metadata = metadataOf(options.object);
+  const addOn =
+    metadata.kind === "extension" ||
+    metadata.kind === "charge" ||
+    (await isAddOnPayment(
+      options.env.DB,
+      stringField(options.object.payment_intent)
+    ));
+  // Refunding an extra week or a damage charge must not cancel the rental.
+  if (addOn) {
+    return;
+  }
   const target = await refundTarget(options.env.DB, options.object);
   if (!target) {
     return;
@@ -228,6 +351,7 @@ const handleRefund = async (options: {
     email,
   });
   if (!queued) {
+    await syncRentalTimeline(options.env, orderId);
     console.info(
       JSON.stringify({ event: "order.refunded", orderId, deferred: false })
     );

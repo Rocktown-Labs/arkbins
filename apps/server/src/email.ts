@@ -3,13 +3,18 @@
 // skip and never log secrets, tokens, or magic-link URLs.
 
 import {
+  renderDamageChargeEmail,
   renderDeliveryReminderEmail,
   renderMagicLinkEmail,
   renderOrderConfirmationEmail,
   renderPickupNoticeEmail,
   renderRefundReceiptEmail,
+  renderReturnProcessedEmail,
+  renderReviewRequestEmail,
+  renderTotesDeliveredEmail,
 } from "@arkbins/emails";
 import type {
+  DamageChargeEmailInput,
   DeliveryReminderEmailInput,
   EmailContext,
   MagicLinkEmailInput,
@@ -17,6 +22,9 @@ import type {
   PickupNoticeEmailInput,
   RefundReceiptEmailInput,
   RenderedEmail,
+  ReturnProcessedEmailInput,
+  ReviewRequestEmailInput,
+  TotesDeliveredEmailInput,
 } from "@arkbins/emails";
 
 export type EmailProviderName = "resend" | "cloudflare" | "log";
@@ -265,7 +273,7 @@ const sendRendered = async (
       JSON.stringify({
         event: "email.render_failed",
         provider,
-        detail: error instanceof Error ? error.message : String(error),
+        detail: redact(error instanceof Error ? error.message : String(error)),
       })
     );
     return { delivered: false, provider };
@@ -295,3 +303,23 @@ export const sendRefundReceiptEmail = (
   env: EmailEnv,
   input: RefundReceiptEmailInput
 ) => sendRendered(env, (ctx) => renderRefundReceiptEmail(input, ctx));
+
+export const sendTotesDeliveredEmail = (
+  env: EmailEnv,
+  input: TotesDeliveredEmailInput
+) => sendRendered(env, (ctx) => renderTotesDeliveredEmail(input, ctx));
+
+export const sendReturnProcessedEmail = (
+  env: EmailEnv,
+  input: ReturnProcessedEmailInput
+) => sendRendered(env, (ctx) => renderReturnProcessedEmail(input, ctx));
+
+export const sendReviewRequestEmail = (
+  env: EmailEnv,
+  input: ReviewRequestEmailInput
+) => sendRendered(env, (ctx) => renderReviewRequestEmail(input, ctx));
+
+export const sendDamageChargeEmail = (
+  env: EmailEnv,
+  input: DamageChargeEmailInput
+) => sendRendered(env, (ctx) => renderDamageChargeEmail(input, ctx));

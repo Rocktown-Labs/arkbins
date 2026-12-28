@@ -10,7 +10,7 @@ import {
   TURNSTILE_SITEVERIFY_URL,
   verifyTurnstile,
 } from "../src/turnstile";
-import { statements } from "./harness";
+import { statements, HOOK_TIMEOUT_MS } from "./harness";
 
 const MIGRATIONS_DIR = new URL(
   "../../../packages/infra/migrations/",
@@ -80,7 +80,7 @@ beforeAll(async () => {
   await runtime.ready;
   db = await runtime.getD1Database("DB");
   await applyMigrations(db);
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 const request = (
   path: string,
@@ -113,7 +113,7 @@ const request = (
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await mf?.dispose();
-}, 30_000);
+}, HOOK_TIMEOUT_MS);
 
 describe("Turnstile server verification", () => {
   test("reads the token from the header or JSON body", () => {

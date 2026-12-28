@@ -116,6 +116,27 @@ const integrationBindings = (production: boolean, paymentsMode: PaymentsMode) =>
     return { payments, turnstileSiteKey };
   });
 
+// The Google OAuth client only lists preview redirect URIs, so production
+// uses email-link sign-in. Fail instead of silently dropping credentials that
+// were supplied for production.
+const googleBindings = (
+  production: boolean,
+  clientId: Option.Option<Redacted.Redacted<string>>,
+  clientSecret: Option.Option<Redacted.Redacted<string>>
+): Record<string, Redacted.Redacted<string>> => {
+  if (production && (Option.isSome(clientId) || Option.isSome(clientSecret))) {
+    throw new Error(
+      "Google sign-in is preview-only; unset GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for production"
+    );
+  }
+  return Option.isSome(clientId) && Option.isSome(clientSecret)
+    ? {
+        GOOGLE_CLIENT_ID: clientId.value,
+        GOOGLE_CLIENT_SECRET: clientSecret.value,
+      }
+    : {};
+};
+
 export const arkbinsStack = (production = false) =>
   Alchemy.Stack(
     production ? "arkbins-production" : "arkbins-demo",
@@ -159,28 +180,14 @@ export const arkbinsStack = (production = false) =>
       const googleClientSecret = yield* Config.option(
         Config.Redacted("GOOGLE_CLIENT_SECRET")
       );
-      const google: Record<string, Redacted.Redacted<string>> = Option.isSome(
-        googleClientId
-      ) && Option.isSome(googleClientSecret)
-        ? {
-            GOOGLE_CLIENT_ID: googleClientId.value,
-            GOOGLE_CLIENT_SECRET: googleClientSecret.value,
-          }
-        : {};
+      const google = googleBindings(
+        production,
+        googleClientId,
+        googleClientSecret
+      );
       // Checkout, address search, and move routing return 503 without Radar.
       if (production && !bindingValue(radarKey)) {
         throw new Error("Production requires valid bindings: RADAR_SECRET_KEY");
-      }
-      // The Google OAuth client only lists preview redirect URIs, so
-      // production uses email-link sign-in. Fail instead of silently
-      // dropping credentials that were supplied for production.
-      if (
-        production &&
-        (Option.isSome(googleClientId) || Option.isSome(googleClientSecret))
-      ) {
-        throw new Error(
-          "Google sign-in is preview-only; unset GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET for production"
-        );
       }
       const { payments, turnstileSiteKey } = yield* integrationBindings(
         production,
@@ -233,6 +240,8 @@ export const arkbinsStack = (production = false) =>
         env: {
           DB: db,
           PHOTOS: photos,
+          // One Durable Object per rental order schedules its emails.
+          RENTAL_TIMELINE: Cloudflare.DurableObject("RentalTimeline"),
           EMAIL: emailBinding,
           ...(eventsQueue ? { ARKBINS_EVENTS_QUEUE: eventsQueue } : {}),
           BETTER_AUTH_SECRET: authSecret,

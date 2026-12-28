@@ -17,6 +17,7 @@ import {
   writeOriginAllowed,
 } from "./auth";
 import type { AuthBindings } from "./auth";
+import { billing, billingPublic, isPublicBillingPath } from "./billing";
 import {
   cancelPendingCheckout,
   checkoutInput,
@@ -24,7 +25,6 @@ import {
   createPendingCheckout,
   verifyStripeEvent,
 } from "./checkout";
-import { dispatchScheduledEmails } from "./email-dispatch";
 import {
   errorKind,
   isTransient,
@@ -56,6 +56,8 @@ import {
   allowRadar,
   routeQuote,
 } from "./radar-route";
+import { isDailySweepHour, syncActiveTimelines } from "./rental-timeline";
+import type { TimelineEnv } from "./rental-timeline";
 import {
   createStripeClient,
   paymentsMode,
@@ -69,6 +71,7 @@ import {
 } from "./turnstile";
 
 interface Bindings extends AuthBindings {
+  RENTAL_TIMELINE?: TimelineEnv["RENTAL_TIMELINE"];
   RADAR_SECRET_KEY?: string;
   DB: D1Database;
   ARKBINS_EVENTS_QUEUE?: EventsQueue;
@@ -430,7 +433,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     return c.json({ status: "cancelled", orderId: body.data.orderId }, 200);
   })
   .use("/api/*", async (c, proceed) => {
-    if (PUBLIC_API.has(c.req.path)) {
+    if (PUBLIC_API.has(c.req.path) || isPublicBillingPath(c.req.path)) {
       await proceed();
       return;
     }
@@ -456,7 +459,9 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     await proceed();
   })
   .get("/api/me", (c) => c.json(c.var.user))
+  .route("/api", billingPublic)
   .route("/api", orders)
+  .route("/api", billing)
   .route("/api", photos)
   // Hono's onError takes a callback by design; keep it as the single error hook.
   // oxlint-disable-next-line promise/prefer-await-to-callbacks
@@ -478,11 +483,12 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
 export type AppType = typeof app;
 export { app };
 export { createAuth } from "./auth";
+export { RentalTimeline } from "./rental-timeline";
 
 export default {
   fetch: app.fetch,
   scheduled: (
-    _event: ScheduledController,
+    event: ScheduledController,
     env: Bindings,
     ctx: ExecutionContext
   ) => {
@@ -490,7 +496,11 @@ export default {
     ctx.waitUntil(
       Promise.all([
         reconcile(env.DB, "cron", requestId),
-        dispatchScheduledEmails(env, requestId),
+        // Email timing lives in per-order RentalTimeline alarms; this daily
+        // sweep only re-arms them as a safety net.
+        isDailySweepHour(event.scheduledTime)
+          ? syncActiveTimelines(env, requestId)
+          : Promise.resolve(0),
         prunePhotoRows(env.DB),
       ])
     );
