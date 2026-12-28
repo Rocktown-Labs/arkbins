@@ -59,11 +59,12 @@ export const extendInput = z.object({
 
 export const chargeInput = z.object({
   kind: z.enum(["damage", "missing"]),
+  // The app sends null when no bin is named, so null, empty and missing all mean no bin.
   binCode: z
     .string()
     .trim()
     .max(40)
-    .optional()
+    .nullish()
     .transform((value) => value || null),
   description: z.string().trim().min(1).max(500),
   amountCents: z.number().int().min(100).max(100_000),

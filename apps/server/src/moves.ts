@@ -23,6 +23,8 @@ const ACTIVE = ["booked", "delivered"] as const;
 export { canonicalBinCode } from "./bin-code";
 export const binStatuses = ["empty", "packing", "packed", "unpacked"] as const;
 export const MAX_HELPERS = 20;
+export const itemSources = ["typed", "spoken", "photo"] as const;
+export const itemCare = ["fragile", "sharp"] as const;
 const INVITE_DAYS = 7;
 
 const binCode = z
@@ -43,6 +45,10 @@ const item = z.strictObject({
   name: shortText(100),
   quantity: z.int().min(1).max(999),
   unpacked: z.boolean().optional(),
+  // How the item was added, the bin photo it was spotted in, and a handling note.
+  source: z.enum(itemSources).optional(),
+  photoId: shortText(100).optional(),
+  care: z.enum(itemCare).optional(),
 });
 const binPatch = z
   .strictObject({
@@ -83,6 +89,9 @@ export interface BinItem {
   name: string;
   quantity: number;
   unpacked?: boolean;
+  source?: (typeof itemSources)[number];
+  photoId?: string;
+  care?: (typeof itemCare)[number];
 }
 export interface Bin {
   code: string;

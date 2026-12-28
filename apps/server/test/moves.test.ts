@@ -216,7 +216,28 @@ describe("bins on a move", () => {
       status: "packing",
     });
     expect(bulk.body).toMatchObject({ updated: 2 });
+    const noted = await call(owner, "PATCH", `/api/orders/${id}/bins/BIN-002`, {
+      items: [
+        { care: "fragile", id: "i2", name: "Wine glasses", quantity: 4 },
+        {
+          id: "i3",
+          name: "Knives",
+          photoId: "p1",
+          quantity: 1,
+          source: "photo",
+        },
+        { id: "i4", name: "Towels", quantity: 3, source: "spoken" },
+      ],
+    });
+    expect(noted.status).toBe(200);
+    expect((noted.body as Bin).items).toMatchObject([
+      { care: "fragile", name: "Wine glasses" },
+      { name: "Knives", photoId: "p1", source: "photo" },
+      { name: "Towels", source: "spoken" },
+    ]);
     const invalid = [
+      { items: [{ care: "heavy", id: "x", name: "Rock", quantity: 1 }] },
+      { items: [{ id: "x", name: "Rock", quantity: 1, source: "ai" }] },
       { status: "lost" },
       {},
       { items: [{ id: "x", name: "", quantity: 1 }] },

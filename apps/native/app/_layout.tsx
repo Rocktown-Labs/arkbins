@@ -8,9 +8,15 @@ import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 
-import { heroHeaderOptions, stackHeaderOptions } from "@/components/nav/glass";
+import {
+  creamHeaderOptions,
+  heroHeaderOptions,
+  stackHeaderOptions,
+} from "@/components/nav/glass";
 import { AppThemeProvider } from "@/contexts/app-theme-context";
+import { MoveProvider } from "@/contexts/move-context";
 import { FONT_FILES, FONT_LOAD_TIMEOUT_MS } from "@/lib/fonts";
+import { C } from "@/theme/tokens";
 
 export const unstable_settings = {
   anchor: "(tabs)",
@@ -65,36 +71,65 @@ export default function Layout() {
           <HeroUINativeProvider>
             {/* oxlint-disable-next-line react/style-prop-object -- expo-status-bar takes a string style. */}
             <StatusBar style="light" />
-            <Stack screenOptions={stackHeaderOptions}>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-              <Stack.Screen
-                name="checkout"
-                options={{
-                  title: "Payment",
-                  presentation: "formSheet",
-                  sheetGrabberVisible: true,
-                  sheetAllowedDetents: [0.55, 1],
-                  sheetCornerRadius: 44,
-                  contentStyle: { backgroundColor: "transparent" },
-                }}
-              />
-              <Stack.Screen
-                name="crew/load/[id]"
-                options={{ ...heroHeaderOptions, title: "Pick & Load" }}
-              />
-              <Stack.Screen
-                name="crew/drop/[id]"
-                options={{ ...heroHeaderOptions, title: "Drop-off" }}
-              />
-              <Stack.Screen
-                name="crew/bin/[code]"
-                options={{ ...heroHeaderOptions, title: "Bin record" }}
-              />
-              <Stack.Screen
-                name="auth/callback"
-                options={{ title: "Signing in", headerShown: false }}
-              />
-            </Stack>
+            <MoveProvider>
+              <Stack screenOptions={stackHeaderOptions}>
+                <Stack.Screen
+                  name="(tabs)"
+                  options={{ headerShown: false, title: "Back" }}
+                />
+                <Stack.Screen
+                  name="checkout"
+                  options={{
+                    title: "Payment",
+                    presentation: "formSheet",
+                    sheetGrabberVisible: true,
+                    sheetAllowedDetents: [0.55, 1],
+                    sheetCornerRadius: 44,
+                    contentStyle: { backgroundColor: "transparent" },
+                  }}
+                />
+                <Stack.Screen
+                  name="crew/load/[id]"
+                  options={{ ...heroHeaderOptions, title: "Pick & Load" }}
+                />
+                <Stack.Screen
+                  name="crew/drop/[id]"
+                  options={{ ...heroHeaderOptions, title: "Drop-off" }}
+                />
+                <Stack.Screen
+                  name="crew/bin/[code]"
+                  options={{ ...heroHeaderOptions, title: "Bin record" }}
+                />
+                <Stack.Screen
+                  name="move/setup"
+                  options={{ presentation: "modal", headerShown: false }}
+                />
+                <Stack.Screen
+                  name="move/search"
+                  options={{
+                    presentation: "modal",
+                    headerShown: false,
+                    contentStyle: { backgroundColor: C.creamBg },
+                  }}
+                />
+                <Stack.Screen
+                  name="move/bin/[code]"
+                  options={{ ...creamHeaderOptions, title: "" }}
+                />
+                <Stack.Screen
+                  name="notifications"
+                  options={{ ...creamHeaderOptions, title: "Notifications" }}
+                />
+                <Stack.Screen
+                  name="ops/order/[id]"
+                  options={{ ...creamHeaderOptions, title: "Order" }}
+                />
+                <Stack.Screen
+                  name="auth/callback"
+                  options={{ title: "Signing in", headerShown: false }}
+                />
+              </Stack>
+            </MoveProvider>
           </HeroUINativeProvider>
         </AppThemeProvider>
       </KeyboardProvider>
