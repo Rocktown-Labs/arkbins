@@ -2,7 +2,7 @@
 // details, extras, sign & pay), the same prices, the same route and tax check, and the same
 // checkout body. Payment happens on Stripe's hosted page (test mode outside production).
 // v2 look: photo hero + cream sheet, package cards, receipt ticket and a floating glass bar.
-import { useRouter } from "expo-router";
+import { Redirect, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Text, View } from "react-native";
 import type { ScrollView } from "react-native";
@@ -66,7 +66,7 @@ import type { RouteCheck, ShownStep } from "@/lib/booking";
 import { FONTS } from "@/lib/fonts";
 import { followBooking, helperWhen } from "@/lib/helpers";
 import { failure, send } from "@/lib/http";
-import { useServerInfo } from "@/lib/session";
+import { useMe, useServerInfo } from "@/lib/session";
 import {
   ADDON_PRICING,
   MOVE_PACKAGES,
@@ -1015,4 +1015,10 @@ const BookScreen = () => {
   );
 };
 
-export default BookScreen;
+// Staff get the crew app: the customer tabs are hidden, so the start route sends them to Crew.
+const BookTab = () => {
+  const { isCrew } = useMe();
+  return isCrew ? <Redirect href="/crew" /> : <BookScreen />;
+};
+
+export default BookTab;

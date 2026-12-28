@@ -67,7 +67,7 @@ export const damageChargeText = (
       "",
       intro(input),
       "",
-      ...rows(input).map((row) => `${row.label}: ${row.value}`),
+      ...rows(input).map((row) => `${row.label}: ${String(row.value)}`),
       "",
       `Pay securely: ${input.payUrl}`,
       "Tax is added at checkout.",

@@ -1,5 +1,12 @@
-import { TabStack } from "@/components/nav/tab-stack";
+import { Stack } from "expo-router/stack";
 
-const Layout = () => <TabStack screen="orders" title="My orders" />;
+import { stackHeaderOptions } from "@/components/nav/glass";
+
+// Flat cream screens draw their own header row (title, bell, actions).
+const Layout = () => (
+  <Stack screenOptions={stackHeaderOptions}>
+    <Stack.Screen name="orders" options={{ headerShown: false }} />
+  </Stack>
+);
 
 export default Layout;

@@ -104,6 +104,12 @@ const buildingAddress = (value: string) => {
   return `${parts[0]}, ${parts[stateZipIndex - 1]}, ${parts[stateZipIndex]}`;
 };
 
+/** The delivery building's coordinates, or null when Radar can't place it exactly. */
+export const locateBuilding = async (key: string, value: string) => {
+  const found = await locate(key, buildingAddress(value));
+  return found ? { lat: found.latitude, lng: found.longitude } : null;
+};
+
 let hqLookup: {
   key: string;
   promise: ReturnType<typeof locate>;

@@ -89,7 +89,7 @@ export const returnProcessedText = (
       "",
       `We checked in the return for order ${shortRef(input.orderId)}. Thanks for moving with ArkBins.`,
       "",
-      ...rows(input).map((row) => `${row.label}: ${row.value}`),
+      ...rows(input).map((row) => `${row.label}: ${String(row.value)}`),
       "",
       missingLine(input),
       "",

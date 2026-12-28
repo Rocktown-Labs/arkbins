@@ -6,6 +6,7 @@ import { convertV4MiniflareOptions, Miniflare } from "miniflare";
 import { Stripe } from "stripe";
 
 import {
+  chargeInput,
   createCharge,
   openChargeCheckout,
   startExtension,
@@ -390,6 +391,20 @@ describe("add a week", () => {
       lifecycleStatus: "confirmed",
     });
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("charge input", () => {
+  test("null, empty and missing bin codes all mean no bin", () => {
+    const base = { kind: "missing", description: "Lost", amountCents: 2500 };
+    for (const binCode of [null, "", "  ", undefined]) {
+      const parsed = chargeInput.safeParse({ ...base, binCode });
+      expect(parsed.success).toBe(true);
+      expect(parsed.data?.binCode).toBeNull();
+    }
+    expect(chargeInput.parse({ ...base, binCode: " BIN-019 " }).binCode).toBe(
+      "BIN-019"
+    );
   });
 });
 
