@@ -1,0 +1,639 @@
+[
+  {
+    "name": "A. 1% of AR movers | any day",
+    "residentialPerYear": 1520,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ]
+  },
+  {
+    "name": "A. 1% of AR movers | zone days",
+    "residentialPerYear": 1520,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080]
+    }
+  },
+  {
+    "name": "A. 1% of AR movers | zone days + NW hub",
+    "residentialPerYear": 1520,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"]
+    }
+  },
+  {
+    "name": "B. 5% of AR movers | any day",
+    "residentialPerYear": 7600,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ]
+  },
+  {
+    "name": "B. 5% of AR movers | zone days",
+    "residentialPerYear": 7600,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080]
+    }
+  },
+  {
+    "name": "B. 5% of AR movers | zone days + NW hub",
+    "residentialPerYear": 7600,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"]
+    }
+  },
+  {
+    "name": "C. 1% of AR households | any day",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ]
+  },
+  {
+    "name": "C. 1% of AR households | zone days",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080]
+    }
+  },
+  {
+    "name": "C. 1% of AR households | zone days + NW hub",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"]
+    }
+  },
+  {
+    "name": "D. C + college move-out week | any day",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "events": [
+      {
+        "name": "College move-out",
+        "town": "Conway",
+        "kit": "Mini Move",
+        "length": 7,
+        "from": 100,
+        "days": 5,
+        "ordersPerDay": 40,
+        "windows": [1, 2, 3, 4]
+      }
+    ]
+  },
+  {
+    "name": "D. C + college move-out week | zone days",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "events": [
+      {
+        "name": "College move-out",
+        "town": "Conway",
+        "kit": "Mini Move",
+        "length": 7,
+        "from": 100,
+        "days": 5,
+        "ordersPerDay": 40,
+        "windows": [1, 2, 3, 4]
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080]
+    }
+  },
+  {
+    "name": "D. C + college move-out week | zone days + NW hub",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "events": [
+      {
+        "name": "College move-out",
+        "town": "Conway",
+        "kit": "Mini Move",
+        "length": 7,
+        "from": 100,
+        "days": 5,
+        "ordersPerDay": 40,
+        "windows": [1, 2, 3, 4]
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"]
+    }
+  },
+  {
+    "name": "A. 1% of AR movers | hub + 4h windows",
+    "residentialPerYear": 1520,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"],
+      "wideWindows": true
+    }
+  },
+  {
+    "name": "B. 5% of AR movers | hub + 4h windows",
+    "residentialPerYear": 7600,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"],
+      "wideWindows": true
+    }
+  },
+  {
+    "name": "C. 1% of AR households | hub + 4h windows",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"],
+      "wideWindows": true
+    }
+  },
+  {
+    "name": "D. C + college move-out week | hub + 4h windows",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "events": [
+      {
+        "name": "College move-out",
+        "town": "Conway",
+        "kit": "Mini Move",
+        "length": 7,
+        "from": 100,
+        "days": 5,
+        "ordersPerDay": 40,
+        "windows": [1, 2, 3, 4]
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"],
+      "wideWindows": true
+    }
+  },
+  {
+    "name": "E. C, core only (90 min of Searcy)",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {},
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "wideWindows": true
+    },
+    "maxMinutes": 90
+  },
+  {
+    "name": "F. C with only 10 vans per hub",
+    "residentialPerYear": 12060,
+    "outOfStatePerWeek": {
+      "Memphis TN": 2,
+      "Texarkana TX": 1,
+      "Dallas TX": 1
+    },
+    "buildings": [
+      {
+        "name": "30-unit complex",
+        "town": "Conway",
+        "units": 30,
+        "from": 30
+      },
+      {
+        "name": "50-unit complex",
+        "town": "Little Rock",
+        "units": 50,
+        "from": 60
+      },
+      {
+        "name": "120-unit complex",
+        "town": "Jonesboro",
+        "units": 120,
+        "from": 90
+      }
+    ],
+    "policy": {
+      "zoneDays": true,
+      "farWindow": [480, 1080],
+      "hubs": ["Springdale"],
+      "wideWindows": true
+    },
+    "fleet": 10
+  }
+]

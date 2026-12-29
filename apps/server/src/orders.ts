@@ -70,6 +70,7 @@ import {
   recordInitialLifecycle,
   syncLifecycleFromApiStatus,
 } from "./order-state";
+import { outbox } from "./outbox";
 import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
 
@@ -1221,4 +1222,5 @@ export const orders = new Hono<OrdersEnv>()
     );
   })
   .route("/", moves)
+  .route("/", outbox)
   .route("/", dispatch);
