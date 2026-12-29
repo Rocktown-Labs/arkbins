@@ -31,6 +31,7 @@ import { serverURL } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { FONTS } from "@/lib/fonts";
 import { failure, send } from "@/lib/http";
+import { forgetPhone } from "@/lib/push";
 import { useMe, useServerInfo } from "@/lib/session";
 import { C } from "@/theme/tokens";
 
@@ -95,6 +96,7 @@ const AccountScreen = () => {
     setSent("");
     setPassword("");
     setError("");
+    await forgetPhone();
     const result = await authClient.signOut().catch(() => null);
     if (!result || result.error) {
       haptic.error();

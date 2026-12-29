@@ -10,6 +10,7 @@ import { crewWindows } from "../../src/crew-windows";
 import { orders } from "../../src/orders";
 import type { OrdersEnv } from "../../src/orders";
 import { photos } from "../../src/photos";
+import { pushTokens } from "../../src/push";
 
 type Mode = "before" | "after" | "mixed";
 // Same text D1 returns when a connection drops; "after" means the write committed but the reply was lost.
@@ -73,7 +74,8 @@ const app = new Hono<OrdersEnv>()
   // without a user.
   .route("/api", crewWindows)
   .route("/api", orders)
-  .route("/api", photos);
+  .route("/api", photos)
+  .route("/api", pushTokens);
 
 export default {
   async fetch(request: Request, env: OrdersEnv["Bindings"]) {

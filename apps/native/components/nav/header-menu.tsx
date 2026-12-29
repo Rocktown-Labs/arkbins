@@ -8,6 +8,7 @@ import { Wordmark } from "@/components/vibrant/hero";
 import { haptic } from "@/components/vibrant/motion";
 import { useMove } from "@/contexts/move-context";
 import { authClient } from "@/lib/auth-client";
+import { forgetPhone } from "@/lib/push";
 import { useMe } from "@/lib/session";
 import { useStatusBarOnFocus } from "@/lib/status-bar";
 import { C } from "@/theme/tokens";
@@ -131,8 +132,8 @@ export const AppHeader = ({
               destructive
               onPress={() => {
                 // The Crew tab hides once signed out, so land on Book.
-                void authClient
-                  .signOut()
+                void forgetPhone()
+                  .then(() => authClient.signOut())
                   .catch(() => null)
                   .finally(() => router.replace("/"));
               }}

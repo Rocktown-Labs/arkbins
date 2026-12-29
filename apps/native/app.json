@@ -56,7 +56,13 @@
           "microphonePermission": false
         }
       ],
-      "expo-image"
+      "expo-image",
+      [
+        "expo-notifications",
+        {
+          "color": "#103F36"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": true,
