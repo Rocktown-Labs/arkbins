@@ -11,6 +11,8 @@ import { validator } from "hono/validator";
 import { z } from "zod";
 
 import { dispatch } from "./dispatch";
+import { sendOrderConfirmationEmail } from "./email";
+import type { EmailEnv } from "./email";
 import { moves } from "./moves";
 import {
   capacitySql,
@@ -81,7 +83,7 @@ const allowsDirectBooking = (stage?: string) =>
 
 export interface OrdersEnv {
   // PHOTOS (R2) holds bin photos; optional so a server without it still runs (photos answer 503).
-  Bindings: {
+  Bindings: EmailEnv & {
     ARKBINS_STAGE?: string;
     DB: D1Database;
     ORIGIN: string;
@@ -97,6 +99,41 @@ export interface OrdersEnv {
 }
 
 type Quote = ReturnType<typeof quote>;
+// A booking made without checkout gets the same confirmation email a paid checkout sends.
+const sendDirectConfirmation = async (
+  env: EmailEnv,
+  order: Order,
+  customerName: string
+) => {
+  try {
+    await sendOrderConfirmationEmail(env, {
+      email: order.email,
+      customerName: customerName || order.email.split("@")[0] || "there",
+      orderId: order.id,
+      kitName: kits[order.kit].name,
+      startDate: order.startDate,
+      endDate: order.endDate,
+      deliveryAddress: order.deliveryAddress,
+      deliveryWindow: order.deliveryWindow,
+      pickupAddress: order.pickupAddress ?? order.deliveryAddress,
+      pieces: {
+        totes: order.totes,
+        dollies: order.dollies,
+        donationTotes: order.donationTotes,
+      },
+      ...(order.totalCents === null ? {} : { totalCents: order.totalCents }),
+    });
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        event: "order.confirmation_failed",
+        orderId: order.id,
+        detail: error instanceof Error ? error.name : "unknown",
+      })
+    );
+  }
+};
+
 export type Order = Omit<Quote, "city"> & {
   id: string;
   userId: string;
@@ -781,6 +818,16 @@ export const orders = new Hono<OrdersEnv>()
             actor: { type: "customer", id: user.id },
             metadata: { requestId: requestId ?? null },
           });
+          // The email and the reminder schedule run after the reply where the runtime allows it.
+          const followUp = Promise.all([
+            sendDirectConfirmation(c.env, result.row, user.name),
+            syncRentalTimeline(c.env, result.row.id),
+          ]);
+          try {
+            c.executionCtx.waitUntil(followUp);
+          } catch {
+            await followUp;
+          }
           logEvent("order.created", requestId, {
             orderId: result.row.id,
             kit: b.kit,
