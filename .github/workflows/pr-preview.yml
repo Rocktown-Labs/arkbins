@@ -45,6 +45,7 @@ jobs:
           bun test test/photos.test.ts
           bun test test/dispatch.test.ts
           bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts test/booking-time.test.ts
+          bun test test/booking-followups.test.ts test/rental-timeline.test.ts test/billing.test.ts
           bun test test/pricing.test.ts test/radar-route.test.ts
           bun test test/migration-009.test.ts
           bun test test/migration-015.test.ts
