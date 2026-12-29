@@ -75,6 +75,8 @@ const GlassAvatar = ({ label }: { label: string }) => (
   </View>
 );
 
+const isStaffRole = (role?: string) => role === "admin" || role === "crew";
+
 const AccountScreen = () => {
   const router = useRouter();
   const motion = useMotion();
@@ -89,7 +91,7 @@ const AccountScreen = () => {
   const [busy, setBusy] = useState(false);
 
   const user = session.data?.user;
-  const isCrew = me?.role === "admin";
+  const isCrew = isStaffRole(me?.role);
 
   const signOut = async () => {
     haptic.light();

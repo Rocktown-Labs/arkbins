@@ -11,7 +11,7 @@ export interface Me {
   id: string;
   email: string;
   name: string;
-  role: "customer" | "admin";
+  role: "customer" | "admin" | "crew";
 }
 
 const RETRIES = 3;
