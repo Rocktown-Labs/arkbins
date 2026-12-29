@@ -46,6 +46,14 @@ const returnNote = (orderId: string) => {
   return "";
 };
 
+const returnedFromPay = (orderId: string) => {
+  if (typeof window === "undefined") {
+    return false;
+  }
+  const query = new URLSearchParams(window.location.search);
+  return query.get("order") === orderId && query.get("charge") === "paid";
+};
+
 const chargeLabel = (charge: Charge) => {
   const what = charge.kind === "missing" ? "Missing tote" : "Damaged tote";
   return charge.binCode ? `${what} ${charge.binCode}` : what;
@@ -70,15 +78,29 @@ const useCharges = (orderId: string, enabled: boolean) => {
       return;
     }
     let live = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Stripe sends the customer back before its webhook may land, so re-read
+    // a few times while a charge still shows as open.
+    let tries = returnedFromPay(orderId) ? 5 : 0;
     const read = async () => {
       const list = await fetchCharges(orderId);
-      if (live && list) {
+      if (!live) {
+        return;
+      }
+      if (list) {
         setCharges(list);
+      }
+      if (tries > 0 && list?.some((c) => c.status === "open")) {
+        tries -= 1;
+        timer = setTimeout(() => {
+          void read();
+        }, 2000);
       }
     };
     void read();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [orderId, enabled]);
   const reload = useCallback(async () => {
@@ -288,6 +310,7 @@ export const OrderBilling = ({
   const [error, setError] = useState("");
   const active = order.status === "booked" || order.status === "delivered";
   const waive = async (id: string) => {
+    setError("");
     let response: Response;
     try {
       response = await api.admin.charges[":id"].$patch({

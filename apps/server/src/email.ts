@@ -319,7 +319,7 @@ const sendRendered = async (
       JSON.stringify({
         event: "email.render_failed",
         provider,
-        detail: error instanceof Error ? error.message : String(error),
+        detail: redact(error instanceof Error ? error.message : String(error)),
       })
     );
     return { delivered: false, provider };
