@@ -42,11 +42,11 @@ export const outbox = new Hono<OrdersEnv>().get("/admin/outbox", async (c) => {
   return c.json({ emails }, 200);
 });
 
-// Role-play testers sign in with addresses on the reserved roleplay.example domain. They cannot
-// receive mail, so on test stages their own emails (sign-in links included) are readable here
-// without signing in. Any other address, and every non-test stage, answers 404.
-export const TESTER_DOMAIN = "@roleplay.example";
-const TESTER_ADDRESS = /^[a-z0-9][a-z0-9.-]{0,40}@roleplay\.example$/u;
+// Role-play testers use test accounts on the reserved example.invalid domain (password sign-in on
+// test stages, see auth.ts). They cannot receive mail, so on test stages their own emails are
+// readable here without signing in. Any other address, and every non-test stage, answers 404.
+export const TESTER_DOMAIN = "@example.invalid";
+const TESTER_ADDRESS = /^[a-z0-9][a-z0-9.-]{0,40}@example\.invalid$/u;
 const TESTER_LIMIT = 10;
 
 export const isTesterAddress = (email: string) =>
