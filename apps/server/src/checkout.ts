@@ -6,9 +6,9 @@ import { z } from "zod";
 import { DISTANCE_FEE_DOLLARS } from "../../../packages/config/booking-coverage";
 import type { AuthInstance } from "./auth";
 import { crewFitsSql, windowFull, windowFullError } from "./crew-windows";
-import { sendOrderConfirmationEmail } from "./email";
+import { sendOrderConfirmationEmail, skipsEmail } from "./email";
 import type { EmailEnv } from "./email";
-import { capacitySql, isUniqueViolation } from "./order-ops";
+import { capacitySql, isUniqueViolation, shortageBody } from "./order-ops";
 import type { Capacity } from "./order-ops";
 import type { OrderHelpers, PricedWeeks, windows } from "./order-policy";
 import {
@@ -121,19 +121,6 @@ const expiresAtFromNow = () =>
 const capacity = (db: D1Database, start: string, days: number) =>
   db.prepare(capacitySql).bind(start, days).first<Capacity>();
 
-const shortage = (
-  free: Capacity | null,
-  need: { totes: number; dollies: number }
-) => {
-  if ((free?.freeTotes ?? 0) < need.totes) {
-    return "Insufficient totes";
-  }
-  if ((free?.freeDollies ?? 0) < need.dollies) {
-    return "Insufficient dollies";
-  }
-  return "Insufficient donation totes";
-};
-
 // Once a Stripe session exists, only a confirmed terminal event can release its hold.
 const expireStalePendingOrders = (db: D1Database) =>
   db
@@ -192,11 +179,7 @@ const bookingConflict = async (
     return {
       ok: false as const,
       status: 409 as const,
-      body: {
-        error: shortage(free, quoted),
-        availableTotes: Math.max(free?.freeTotes ?? 0, 0),
-        availableDollies: Math.max(free?.freeDollies ?? 0, 0),
-      },
+      body: shortageBody(free, quoted),
     };
   }
   if (await windowFull(db, input, quoted.totes)) {
@@ -661,10 +644,11 @@ const maybeSendMagicLink = async (
   auth: AuthInstance,
   origin: string,
   pending: PendingOrder,
-  email: string
+  email: string,
+  emailEnv: EmailEnv | undefined
 ) => {
-  // A test checkout emails nobody: the tester signs in from the site instead.
-  if (pending.magicLinkSentAt || pending.simulated) {
+  // A test checkout emails nobody outside a test copy: the tester signs in from the site instead.
+  if (pending.magicLinkSentAt || skipsEmail(emailEnv, pending.simulated)) {
     return;
   }
   await sendCheckoutMagicLink(auth, origin, email);
@@ -680,7 +664,7 @@ const sendPaidOrderConfirmation = async (
     pending: PendingOrder;
   }
 ) => {
-  if (!env || input.pending.simulated) {
+  if (!env || skipsEmail(env, input.pending.simulated)) {
     return;
   }
   await sendOrderConfirmationEmail(env, {
@@ -767,7 +751,8 @@ export const fulfillCheckoutSession = async (options: {
       options.auth,
       options.origin,
       pending,
-      email
+      email,
+      options.emailEnv
     );
     return {
       handled: true as const,
@@ -816,7 +801,8 @@ export const fulfillCheckoutSession = async (options: {
       options.auth,
       options.origin,
       pending,
-      email
+      email,
+      options.emailEnv
     );
     await sendPaidOrderConfirmation(options.emailEnv, {
       email,

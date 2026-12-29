@@ -264,6 +264,15 @@ const deliver = (
 export const isOutboxStage = (stage?: string) =>
   /^(?:local|pr-[1-9]\d*)$/u.test(stage ?? "");
 
+/**
+ * A simulated (sandbox) order emails nobody on a real stage. On a test copy every email lands
+ * in the outbox and the test inbox, so the role-play can read what a customer would get.
+ */
+export const skipsEmail = (
+  env: { ARKBINS_STAGE?: string } | undefined,
+  simulated: boolean | number | null | undefined
+) => Boolean(simulated) && !isOutboxStage(env?.ARKBINS_STAGE);
+
 const OUTBOX_TEXT_MAX = 20_000;
 
 const keepCopy = async (

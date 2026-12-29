@@ -14,12 +14,13 @@ const HEALTH_HORIZON_DAYS = 90;
 // Booked orders hold equipment from start_date until end_date. Delivered orders hold it until
 // pickup, even when overdue. Picked-up orders with missing items hold the missing count until
 // their shortfall issue is resolved, so lost totes are never rebooked.
-const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
+// `exclude` is an extra condition on rental_orders rows, so a reschedule can leave out its own order.
+const usage = (tail: string, exclude = "") => `WITH RECURSIVE days(day) AS (
  SELECT ?1 UNION ALL SELECT date(day,'+1 day') FROM days WHERE day < date(?1,'+'||(?2-1)||' days')
 ), live AS MATERIALIZED (
  SELECT start_date,end_date,status,totes,dollies,donation_totes FROM rental_orders
- WHERE (status='booked' AND end_date>?1 AND start_date<date(?1,'+'||?2||' days'))
- OR (status='delivered' AND start_date<date(?1,'+'||?2||' days'))
+ WHERE ((status='booked' AND end_date>?1 AND start_date<date(?1,'+'||?2||' days'))
+ OR (status='delivered' AND start_date<date(?1,'+'||?2||' days')))${exclude}
  UNION ALL
  SELECT o.start_date,o.end_date,o.status,o.totes-o.returned_totes,o.dollies-o.returned_dollies,0 FROM rental_orders o
  WHERE o.status='picked_up' AND (o.returned_totes<o.totes OR o.returned_dollies<o.dollies)
@@ -42,9 +43,12 @@ const usage = (tail: string) => `WITH RECURSIVE days(day) AS (
 // One row: free units on the busiest day of the range. freeDonationTotes is NULL while untracked.
 // Totes can also come from planned purchases (tote_plan.outstanding), so the tote ceiling is
 // physical + planned. Dollies and donation totes have no planned supply.
-export const capacitySql =
-  usage(`SELECT stock.tote+stock.planned-COALESCE(MAX(t),0) AS freeTotes,stock.dolly-COALESCE(MAX(d),0) AS freeDollies,
- stock.donation-COALESCE(MAX(n),0) AS freeDonationTotes FROM stock LEFT JOIN used`);
+const capacityTail = `SELECT stock.tote+stock.planned-COALESCE(MAX(t),0) AS freeTotes,stock.dolly-COALESCE(MAX(d),0) AS freeDollies,
+ stock.donation-COALESCE(MAX(n),0) AS freeDonationTotes FROM stock LEFT JOIN used`;
+export const capacitySql = usage(capacityTail);
+/** capacitySql without one order's own hold. `orderId` is a SQL expression, such as "?7". */
+export const capacityExceptSql = (orderId: string) =>
+  usage(capacityTail, ` AND id<>${orderId}`);
 const overbookedSql =
   usage(`SELECT COUNT(*) AS days,MIN(day) AS firstDay FROM used,stock
  WHERE t>stock.tote+stock.planned OR d>stock.dolly OR (stock.donation IS NOT NULL AND n>stock.donation)`);
@@ -97,6 +101,49 @@ export const toteFlow = async (
     shortfall,
     coveredByPlanned,
     uncovered: shortfall - coveredByPlanned,
+  };
+};
+
+const PICK_ANOTHER =
+  "Pick another start date; the calendar greys out the days that are full.";
+const shortOf = (
+  unit: { one: string; many: string },
+  free: number,
+  need: number
+) =>
+  free > 0
+    ? `Only ${free} ${free === 1 ? unit.one : unit.many} ${free === 1 ? "is" : "are"} free for those dates and this kit needs ${need}. ${PICK_ANOTHER}`
+    : `Every ${unit.one} is booked for those dates. ${PICK_ANOTHER}`;
+
+/**
+ * The 409 body for a booking the equipment can't cover. It names the first resource that ran
+ * out, in the order the booking statement checks them, and says what to do next.
+ */
+export const shortageBody = (
+  free: Capacity | null,
+  need: { totes: number; dollies: number }
+) => {
+  const totes = Math.max(free?.freeTotes ?? 0, 0);
+  const dollies = Math.max(free?.freeDollies ?? 0, 0);
+  const counts = { availableTotes: totes, availableDollies: dollies };
+  if (totes < need.totes) {
+    return {
+      error: shortOf({ one: "tote", many: "totes" }, totes, need.totes),
+      code: "insufficient_totes",
+      ...counts,
+    };
+  }
+  if (dollies < need.dollies) {
+    return {
+      error: shortOf({ one: "dolly", many: "dollies" }, dollies, need.dollies),
+      code: "insufficient_dollies",
+      ...counts,
+    };
+  }
+  return {
+    error: `Donation totes are booked out for those dates. ${PICK_ANOTHER}`,
+    code: "insufficient_donation_totes",
+    ...counts,
   };
 };
 

@@ -772,7 +772,8 @@ export const createInitialBookingValues = (
     deliveryCity: "",
     deliveryZip: "",
     deliveryAddressVerified: false,
-    samePickupAddress: false,
+    // Most moves end where the bins were dropped off; a different pickup is opt-in.
+    samePickupAddress: true,
     pickupStreet: "",
     pickupUnit: "",
     pickupCity: "",

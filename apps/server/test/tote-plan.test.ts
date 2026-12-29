@@ -118,7 +118,7 @@ describe("planned tote supply", () => {
     expect(await bookStatus(sam, { kit: "2br" })).toBe(201);
     const short = await book(customer("u-3"), { kit: "1br" });
     expect(short.status).toBe(409);
-    expect(short.body).toMatchObject({ error: "Insufficient totes" });
+    expect(short.body).toMatchObject({ code: "insufficient_totes" });
 
     const plan = await setPlan(10);
     expect(plan.status).toBe(200);
@@ -240,7 +240,7 @@ describe("planned tote supply", () => {
     expect(await bookStatus(sam, { kit: "1br" })).toBe(201);
     const third = await book(customer("u-3"), { kit: "1br" });
     expect(third.status).toBe(409);
-    expect(third.body).toMatchObject({ error: "Insufficient dollies" });
+    expect(third.body).toMatchObject({ code: "insufficient_dollies" });
   });
 
   test("plan and receipts are admin-only and validated", async () => {

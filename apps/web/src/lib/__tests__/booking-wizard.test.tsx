@@ -117,10 +117,15 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     });
     render(<BookingWizard initialPackage="small-home" initialStep={3} />);
 
-    expect(screen.getByLabelText(/Pickup address/u)).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Pick up empty bins/u })
-    );
+    // Same-address pickup is the default, so only the drop-off field shows.
+    expect(
+      (
+        screen.getByRole("checkbox", {
+          name: /Pick up empty bins/u,
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true);
+    expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
     const street = screen.getByLabelText(/Drop-off address/u);
     expect(
       screen.getByText("Select an address from the suggestions.")
@@ -175,10 +180,15 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     });
     render(<BookingWizard initialPackage="small-home" initialStep={3} />);
 
-    expect(screen.getByLabelText(/Pickup address/u)).toBeTruthy();
-    fireEvent.click(
-      screen.getByRole("checkbox", { name: /Pick up empty bins/u })
-    );
+    // Same-address pickup is the default, so only the drop-off field shows.
+    expect(
+      (
+        screen.getByRole("checkbox", {
+          name: /Pick up empty bins/u,
+        }) as HTMLInputElement
+      ).checked
+    ).toBe(true);
+    expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
     const street = screen.getByLabelText(/Drop-off address/u);
     fireEvent.change(street, { target: { value: "1200 Main" } });
     await advance(320);
@@ -264,9 +274,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     ).toBeTruthy();
     expect(within(aside).getByText("Packing & Loading Help")).toBeTruthy();
     expect(
-      within(aside).getByText(
-        /2 helpers × 3 hrs @ \$55\/hr · Labor only, no truck/u
-      )
+      within(aside).getByText(/2 helpers × 3 hrs @ \$55\/hr · drop-off day/u)
     ).toBeTruthy();
     expect(within(aside).getByText("$330.00")).toBeTruthy();
     expect(within(aside).getAllByText("$679.00").length).toBeGreaterThanOrEqual(
@@ -472,16 +480,14 @@ describe("BookingWizard Step 4: Review move pass and edit pills", () => {
     unmount();
 
     render(<BookingWizard initialPackage="small-home" initialStep={5} />);
-    fireEvent.click(screen.getByRole("button", { name: "Edit schedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit dates" }));
     expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
   });
 
   it("sends the Delivery & contact Edit pill to Details", () => {
     stubFetch({});
     render(<BookingWizard initialPackage="small-home" initialStep={5} />);
-    fireEvent.click(
-      screen.getByRole("button", { name: "Edit delivery and contact" })
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Edit addresses" }));
     expect(screen.getByText("2. Where should we deliver?")).toBeTruthy();
   });
 });

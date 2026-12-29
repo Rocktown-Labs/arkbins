@@ -59,7 +59,7 @@ import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookPlanner } from "./book-planner";
-import { BookingReviewStep } from "./booking-review-step";
+import { BookingReviewStep, helperWhenText } from "./booking-review-step";
 import { TestCardNotice } from "./test-card-notice";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -98,6 +98,13 @@ const STEP_META: {
     title: "Review & sign agreement",
   },
 ];
+
+const SCHEDULE_FIELDS = new Set<keyof BookingFormValues>([
+  "deliveryDate",
+  "deliveryWindow",
+  "pkg",
+  "rentalDays",
+]);
 
 const FIELD_ID_MAP: Partial<Record<keyof BookingFormValues, string>> = {
   fullName: "full-name",
@@ -476,6 +483,10 @@ export const BookingWizard = ({
     if (field === "deliveryDate" || field === "deliveryWindow") {
       setTimingNotice("");
     }
+    // A checkout refusal (for example, a full day) is about the old choice.
+    if (SCHEDULE_FIELDS.has(field)) {
+      setFailure("");
+    }
     const availableHelperWindows =
       field === "helperOtherDate" &&
       typeof value === "string" &&
@@ -777,6 +788,13 @@ export const BookingWizard = ({
           ? data.error
           : "Checkout unavailable. Please try again."
       );
+      // Out of stock for those dates: send the customer back to the calendar.
+      if (
+        typeof data.code === "string" &&
+        data.code.startsWith("insufficient_")
+      ) {
+        setStep(1);
+      }
     } catch {
       setFailure(
         "Unable to reach checkout. Check your connection and try again."
@@ -1062,6 +1080,23 @@ export const BookingWizard = ({
                   }
                 />
 
+                <label
+                  className="checkbox-row"
+                  style={{ marginTop: 16, marginBottom: 14 }}
+                >
+                  <input
+                    type="checkbox"
+                    checked={values.samePickupAddress}
+                    onChange={(e) =>
+                      updateField("samePickupAddress", e.target.checked)
+                    }
+                  />
+                  <span>
+                    <strong>
+                      Pick up empty bins from the drop-off address
+                    </strong>
+                  </span>
+                </label>
                 {!values.samePickupAddress && (
                   <div className="sub-address-block">
                     <AddressAutocompleteInput
@@ -1098,23 +1133,6 @@ export const BookingWizard = ({
                     />
                   </div>
                 )}
-                <label
-                  className="checkbox-row"
-                  style={{ marginTop: 16, marginBottom: 14 }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={values.samePickupAddress}
-                    onChange={(e) =>
-                      updateField("samePickupAddress", e.target.checked)
-                    }
-                  />
-                  <span>
-                    <strong>
-                      Pick up empty bins from the drop-off address
-                    </strong>
-                  </span>
-                </label>
 
                 <p
                   id="routeStatus"
@@ -1173,6 +1191,11 @@ export const BookingWizard = ({
                     </span>
                     <div className="xh-price">
                       <span>{helperPriceLabel}</span>
+                      {values.helperOn && (
+                        <span className="xh-when">
+                          {helperWhenText(values)}
+                        </span>
+                      )}
                     </div>
                     {values.helperOn && (
                       <button
@@ -1608,8 +1631,8 @@ export const BookingWizard = ({
                     Packing &amp; Loading Help
                   </span>
                   <span className="summary-item-sub">
-                    {helperLine(values.helperCrew, values.helperHours)} · Labor
-                    only, no truck
+                    {helperLine(values.helperCrew, values.helperHours)} ·{" "}
+                    {helperWhenText(values)}
                   </span>
                 </div>
                 <strong>{formatCurrency(labor)}</strong>
@@ -1699,8 +1722,8 @@ export const BookingWizard = ({
                         Packing &amp; Loading Help
                       </span>
                       <span className="summary-item-sub">
-                        {helperLine(values.helperCrew, values.helperHours)} ·
-                        Labor only, no truck
+                        {helperLine(values.helperCrew, values.helperHours)} ·{" "}
+                        {helperWhenText(values)}
                       </span>
                     </div>
                     <strong>{formatCurrency(labor)}</strong>

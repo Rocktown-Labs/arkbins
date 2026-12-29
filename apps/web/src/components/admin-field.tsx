@@ -347,7 +347,7 @@ export const PickLoadPage = ({ orderId }: { orderId: string }) => {
           </div>
           <QrCameraScanner
             title={`Camera · Pick & Load (${shortRef(order.id)})`}
-            subtitle="Each scan is added to this order and checked against the fleet."
+            subtitle="Each scan adds that tote to this order’s list."
             onScan={(raw) => scan(raw)}
           />
           <div className="manual-scan-divider">

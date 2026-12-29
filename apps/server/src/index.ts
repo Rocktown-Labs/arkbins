@@ -45,8 +45,9 @@ import {
   taxRateFor,
   windows,
 } from "./order-policy";
+import type { Role } from "./order-policy";
 import { orders } from "./orders";
-import { isTesterStaff, testerInbox } from "./outbox";
+import { testerInbox, testerRole } from "./outbox";
 import { prunePhotoRows } from "./photo-store";
 import { photos } from "./photos";
 import { pushTokens } from "./push";
@@ -83,7 +84,7 @@ interface User {
   id: string;
   email: string;
   name: string;
-  role: "customer" | "admin";
+  role: Role;
 }
 const auth = (e: Bindings) => createAuth(e);
 interface Variables {
@@ -128,6 +129,7 @@ const PUBLIC_API = new Set([
   "/api/catalog",
   "/api/availability",
   "/api/availability/windows",
+  "/api/availability/days",
   "/api/quote",
   "/api/checkout",
   "/api/checkout/status",
@@ -455,13 +457,18 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       return c.json({ error: "Sign in required" }, 401);
     }
     const { id, email, name } = session.user;
-    const grant = await withRetry(() =>
-      c.env.DB.prepare("SELECT 1 FROM admin_grants WHERE user_id=?")
+    // An admin grant wins over a crew grant (migration 025); tester logins play their role.
+    const granted = await withRetry(() =>
+      c.env.DB.prepare(
+        `SELECT CASE WHEN EXISTS(SELECT 1 FROM admin_grants WHERE user_id=?1) THEN 'admin'
+ WHEN EXISTS(SELECT 1 FROM crew_grants WHERE user_id=?1) THEN 'crew' END AS role`
+      )
         .bind(id)
-        .first()
+        .first<Role | null>("role")
     );
-    const staff = grant || isTesterStaff(c.env.ARKBINS_STAGE, email);
-    c.set("user", { id, email, name, role: staff ? "admin" : "customer" });
+    const role: Role =
+      granted ?? testerRole(c.env.ARKBINS_STAGE, email) ?? "customer";
+    c.set("user", { id, email, name, role });
     await proceed();
   })
   .get("/api/me", (c) => c.json(c.var.user))

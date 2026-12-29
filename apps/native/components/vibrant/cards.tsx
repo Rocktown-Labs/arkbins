@@ -455,12 +455,12 @@ export const BookingCard = ({
         </View>
         <EditChip
           label="Edit dates"
-          accessibilityLabel="Edit schedule"
+          accessibilityLabel="Edit dates"
           onPress={onEditDates}
         />
         <EditChip
           label="Edit addresses"
-          accessibilityLabel="Edit delivery and contact"
+          accessibilityLabel="Edit addresses"
           onPress={onEditAddresses}
         />
       </View>
