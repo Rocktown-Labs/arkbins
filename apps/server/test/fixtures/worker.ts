@@ -6,6 +6,7 @@ import type {
 } from "@cloudflare/workers-types";
 import { Hono } from "hono";
 
+import { crewWindows } from "../../src/crew-windows";
 import { orders } from "../../src/orders";
 import type { OrdersEnv } from "../../src/orders";
 import { photos } from "../../src/photos";
@@ -68,6 +69,9 @@ const app = new Hono<OrdersEnv>()
     c.header("X-Request-Id", requestId);
     await proceed();
   })
+  // Before orders: its availability route is public, and orders answers 401 to every path
+  // without a user.
+  .route("/api", crewWindows)
   .route("/api", orders)
   .route("/api", photos);
 

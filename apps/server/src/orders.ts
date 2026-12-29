@@ -10,6 +10,7 @@ import { routePath } from "hono/route";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
+import { crewFitsSql, windowFull, windowFullError } from "./crew-windows";
 import { dispatch } from "./dispatch";
 import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
@@ -61,6 +62,7 @@ import {
   windows,
 } from "./order-policy";
 import type {
+  DeliveryWindow,
   issueCategories,
   LateReason,
   OrderHelpers,
@@ -254,6 +256,34 @@ const duplicateWhere = (start: string, userId: string, address: string) =>
 
 const capacity = (db: D1Database, start: string, days: number) =>
   db.prepare(capacitySql).bind(start, days).first<Capacity>();
+
+// Why a valid booking was not inserted: too little equipment over its dates, or no crew time
+// left in its window. Equipment is checked first because its message names what is free.
+const capacityRejection = async (
+  db: D1Database,
+  b: { startDate: string; days: number; deliveryWindow: DeliveryWindow },
+  q: { totes: number; dollies: number }
+) => {
+  const free = await withRetry(() => capacity(db, b.startDate, b.days));
+  const equipmentFits =
+    (free?.freeTotes ?? 0) >= q.totes && (free?.freeDollies ?? 0) >= q.dollies;
+  if (equipmentFits && (await withRetry(() => windowFull(db, b, q.totes)))) {
+    return {
+      reason: "window_full",
+      free,
+      body: windowFullError(b.deliveryWindow),
+    } as const;
+  }
+  return {
+    reason: "capacity",
+    free,
+    body: {
+      error: shortage(free, q),
+      availableTotes: Math.max(free?.freeTotes ?? 0, 0),
+      availableDollies: Math.max(free?.freeDollies ?? 0, 0),
+    },
+  } as const;
+};
 
 type Keyed<T> = T & { requestHash: string | null };
 const strip = <T>({ requestHash: _, ...row }: Keyed<T>) => row as T;
@@ -772,6 +802,7 @@ export const orders = new Hono<OrdersEnv>()
  SELECT ?1,date(?1,'+'||?2||' days'),?3,?4,?5,?6,?7,?8,?9,?10,?11,?12,?13,?14,?15,?16,?17,?18,?19,?20,?21,?22,?23,?4,?24
  FROM (${capacitySql}) cap WHERE ?8<=cap.freeTotes AND ?9<=cap.freeDollies
  AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=1)
+ AND ${crewFitsSql("?1", "date(?1,'+'||?2||' days')", "?11", "?8")}
  AND NOT EXISTS (SELECT 1 FROM rental_orders d WHERE ${duplicateWhere("?1", "?4", "?12")}) RETURNING ${columns}`
               )
                 .bind(
@@ -881,26 +912,18 @@ export const orders = new Hono<OrdersEnv>()
               409
             );
           }
-          const free = await withRetry(() =>
-            capacity(c.env.DB, b.startDate, b.days)
-          );
+          const rejected = await capacityRejection(c.env.DB, b, q);
           logEvent("order.rejected", requestId, {
-            reason: "capacity",
+            reason: rejected.reason,
             kit: b.kit,
             weeks: b.weeks,
             days: b.days,
-            freeTotes: free?.freeTotes,
-            freeDollies: free?.freeDollies,
+            window: b.deliveryWindow,
+            freeTotes: rejected.free?.freeTotes,
+            freeDollies: rejected.free?.freeDollies,
             ...timing,
           });
-          return c.json(
-            {
-              error: shortage(free, q),
-              availableTotes: Math.max(free?.freeTotes ?? 0, 0),
-              availableDollies: Math.max(free?.freeDollies ?? 0, 0),
-            },
-            409
-          );
+          return c.json(rejected.body, 409);
         }
       }
     }
