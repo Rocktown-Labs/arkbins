@@ -84,6 +84,7 @@ export interface OrdersEnv {
   Bindings: {
     ARKBINS_STAGE?: string;
     DB: D1Database;
+    EXPO_ACCESS_TOKEN?: string;
     ORIGIN: string;
     PHOTOS?: R2Bucket;
     // Geocodes the delivery address for the crew's arrival geofence; skipped when unset.

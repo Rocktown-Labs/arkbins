@@ -16,6 +16,7 @@ import {
 import { AppThemeProvider } from "@/contexts/app-theme-context";
 import { MoveProvider } from "@/contexts/move-context";
 import { FONT_FILES, FONT_LOAD_TIMEOUT_MS } from "@/lib/fonts";
+import { usePushNotifications } from "@/lib/push";
 import { C } from "@/theme/tokens";
 
 export const unstable_settings = {
@@ -61,6 +62,7 @@ const useAppReady = () => {
 
 export default function Layout() {
   const ready = useAppReady();
+  usePushNotifications();
   if (!ready) {
     return null;
   }

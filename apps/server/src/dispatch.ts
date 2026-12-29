@@ -11,6 +11,7 @@
 //   arrival can be geofenced, and pickups are scanned back tote by tote.
 import type { D1Database } from "@cloudflare/workers-types";
 import { Hono } from "hono";
+import type { Context } from "hono";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
@@ -25,6 +26,7 @@ import {
   readCapped,
   sniffImage,
 } from "./photo-store";
+import { sendPush } from "./push";
 import { locateBuilding } from "./radar-route";
 import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
@@ -583,6 +585,41 @@ const code = (kind: "tote" | "donation", n: number) =>
 
 const notFound = { error: "Order not found" } as const;
 
+// One push when the crew first heads out and one when it first reaches the door.
+const tellCustomer = async (
+  c: Context<OrdersEnv>,
+  orderId: string,
+  before: { enRouteAt: string | null; arrivedAt: string | null },
+  after: { enRouteAt: string | null; arrivedAt: string | null }
+) => {
+  let message: { title: string; body: string } | null = null;
+  if (!before.arrivedAt && after.arrivedAt) {
+    message = {
+      title: "Your crew is here",
+      body: "Your ArkBins crew is at your door.",
+    };
+  } else if (!before.enRouteAt && after.enRouteAt) {
+    message = {
+      title: "Your crew is on the way",
+      body: "Your ArkBins crew is heading to you now.",
+    };
+  }
+  if (!message) {
+    return;
+  }
+  const userId = await c.env.DB.prepare(
+    "SELECT user_id FROM rental_orders WHERE id=?1"
+  )
+    .bind(orderId)
+    .first<string>("user_id");
+  const sent = sendPush(c.env, userId, { ...message, data: { orderId } });
+  try {
+    c.executionCtx.waitUntil(sent);
+  } catch {
+    await sent;
+  }
+};
+
 export const dispatch = new Hono<OrdersEnv>()
   // ---- Driver roster ----
   .get("/admin/staff", async (c) => {
@@ -775,7 +812,9 @@ export const dispatch = new Hono<OrdersEnv>()
           .bind(order.id, randomPass())
           .run();
       }
-      return c.json({ dispatch: await readDispatch(db, order.id) }, 200);
+      const after = await readDispatch(db, order.id);
+      await tellCustomer(c, order.id, current, after);
+      return c.json({ dispatch: after }, 200);
     }
   )
   .post("/admin/orders/:id/dropoff/photo", async (c) => {

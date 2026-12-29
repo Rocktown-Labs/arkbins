@@ -47,6 +47,7 @@ import {
 import { orders } from "./orders";
 import { prunePhotoRows } from "./photo-store";
 import { photos } from "./photos";
+import { pushTokens } from "./push";
 import { handleEventsBatch } from "./queue-consumer";
 import type { EventsQueue } from "./queue-events";
 import {
@@ -461,6 +462,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   .get("/api/me", (c) => c.json(c.var.user))
   .route("/api", billingPublic)
   .route("/api", orders)
+  .route("/api", pushTokens)
   .route("/api", billing)
   .route("/api", photos)
   // Hono's onError takes a callback by design; keep it as the single error hook.

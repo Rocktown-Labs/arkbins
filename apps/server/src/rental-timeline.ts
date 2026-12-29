@@ -21,9 +21,12 @@ import {
 } from "./email";
 import type { EmailEnv, EmailResult } from "./email";
 import { today } from "./order-policy";
+import { dayText, sendPush, windowText } from "./push";
+import type { PushMessage } from "./push";
 import { linkToken } from "./signed-link";
 
 export interface TimelineEnv extends EmailEnv {
+  EXPO_ACCESS_TOKEN?: string;
   DB: D1Database;
   RENTAL_TIMELINE?: DurableObjectNamespace;
   // Signs the review link. Without it the review email falls back to a
@@ -40,6 +43,7 @@ export type TimelineAction =
 
 export interface TimelineOrder {
   id: string;
+  userId: string | null;
   email: string;
   name: string | null;
   status: "booked" | "delivered" | "picked_up" | "cancelled";
@@ -214,7 +218,7 @@ const reviewDueAt = (order: TimelineOrder, pickedUpAt: number) => {
 const loadOrder = (db: D1Database, orderId: string) =>
   db
     .prepare(
-      `SELECT o.id,o.email,u.name,o.status,o.simulated,o.start_date AS startDate,o.end_date AS endDate,
+      `SELECT o.id,o.user_id AS userId,o.email,u.name,o.status,o.simulated,o.start_date AS startDate,o.end_date AS endDate,
  o.delivery_window AS deliveryWindow,o.delivery_address AS deliveryAddress,o.pickup_address AS pickupAddress,
  o.totes,o.dollies,o.donation_totes AS donationTotes,o.returned_totes AS returnedTotes,
  o.returned_dollies AS returnedDollies,o.late_days AS lateDays,o.late_fee_cents AS lateFeeCents,
@@ -280,6 +284,48 @@ const sendReview = async (
       ? { reviewToken: await linkToken(secret, "review", base.orderId) }
       : {}),
   });
+};
+
+// The phone push that goes with a timeline email. The review ask stays email only.
+export const pushFor = (
+  order: TimelineOrder,
+  action: TimelineAction,
+  now: number
+): PushMessage | null => {
+  const data = { orderId: order.id };
+  if (action === "email.delivery_reminder") {
+    return {
+      title: "Your totes arrive tomorrow",
+      body: `Your ArkBins crew comes between ${windowText(order.deliveryWindow)}.`,
+      data,
+    };
+  }
+  if (action === "email.totes_delivered") {
+    return {
+      title: "Your totes are here",
+      body: `Pickup is ${dayText(order.endDate)}.`,
+      data,
+    };
+  }
+  if (action === "email.pickup_notice") {
+    const late = daysBetween(order.endDate, today(new Date(now)));
+    return {
+      title: late > 0 ? "Your rental has ended" : "Pickup is today",
+      body:
+        late > 0
+          ? `Your rental ended ${late} day${late === 1 ? "" : "s"} ago. Have your totes packed for pickup.`
+          : "Have your totes packed and ready for the crew.",
+      data,
+    };
+  }
+  if (action === "email.return_processed") {
+    return {
+      title: "Return checked in",
+      body: "We checked in your totes. Thanks for moving with ArkBins.",
+      data,
+    };
+  }
+  return null;
 };
 
 const sendFor = (
@@ -380,6 +426,11 @@ export const runTimeline = async (
     if (result.delivered || result.provider === "log") {
       // oxlint-disable-next-line no-await-in-loop
       await markSent(env.DB, order.id, planned.action, requestId);
+      const push = pushFor(order, planned.action, now);
+      if (push) {
+        // oxlint-disable-next-line no-await-in-loop
+        await sendPush(env, order.userId, push);
+      }
     } else {
       const gaveUp = failures + 1 >= MAX_SEND_FAILURES;
       console.error(
