@@ -5,6 +5,7 @@ import { z } from "zod";
 
 import { DISTANCE_FEE_DOLLARS } from "../../../packages/config/booking-coverage";
 import type { AuthInstance } from "./auth";
+import { crewFitsSql, windowFull, windowFullError } from "./crew-windows";
 import { sendOrderConfirmationEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation } from "./order-ops";
@@ -196,6 +197,13 @@ const bookingConflict = async (
         availableTotes: Math.max(free?.freeTotes ?? 0, 0),
         availableDollies: Math.max(free?.freeDollies ?? 0, 0),
       },
+    };
+  }
+  if (await windowFull(db, input, quoted.totes)) {
+    return {
+      ok: false as const,
+      status: 409 as const,
+      body: windowFullError(input.deliveryWindow),
     };
   }
   return null;
@@ -435,6 +443,7 @@ export const createPendingCheckout = async (options: CheckoutOptions) => {
  FROM (${capacitySql}) cap
  WHERE ?7<=cap.freeTotes AND ?8<=cap.freeDollies
  AND (cap.freeDonationTotes IS NULL OR ?9<=cap.freeDonationTotes)
+ AND ${crewFitsSql("?1", "date(?1,'+'||?2||' days')", "?11", "?7")}
  AND NOT EXISTS (${pendingDuplicate("?3", "?12")})
  AND NOT EXISTS (${bookedDuplicate("?3", "?12")})
  ON CONFLICT(idempotency_key) DO NOTHING`

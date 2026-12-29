@@ -25,6 +25,7 @@ import {
   createPendingCheckout,
   verifyStripeEvent,
 } from "./checkout";
+import { crewWindows } from "./crew-windows";
 import {
   errorKind,
   isTransient,
@@ -123,6 +124,7 @@ const levelFor = (status: number) => {
 const PUBLIC_API = new Set([
   "/api/catalog",
   "/api/availability",
+  "/api/availability/windows",
   "/api/quote",
   "/api/checkout",
   "/api/checkout/status",
@@ -460,6 +462,9 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
   })
   .get("/api/me", (c) => c.json(c.var.user))
   .route("/api", billingPublic)
+  // Before orders: its availability route is public, and orders answers 401 to every path
+  // without a user.
+  .route("/api", crewWindows)
   .route("/api", orders)
   .route("/api", billing)
   .route("/api", photos)

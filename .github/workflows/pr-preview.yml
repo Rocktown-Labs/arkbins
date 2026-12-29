@@ -38,6 +38,7 @@ jobs:
           bun run check-types
           # Keep independent workerd control pipes in separate Bun processes.
           bun test test/orders.test.ts
+          bun test test/crew-windows.test.ts
           bun test test/checkout.test.ts
           bun test test/turnstile.test.ts
           bun test test/tote-plan.test.ts
