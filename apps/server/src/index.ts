@@ -45,6 +45,7 @@ import {
   windows,
 } from "./order-policy";
 import { orders } from "./orders";
+import { isTesterStaff, testerInbox } from "./outbox";
 import { prunePhotoRows } from "./photo-store";
 import { photos } from "./photos";
 import { handleEventsBatch } from "./queue-consumer";
@@ -121,6 +122,7 @@ const levelFor = (status: number) => {
   return status >= 400 ? "warn" : "info";
 };
 const PUBLIC_API = new Set([
+  "/api/test-inbox",
   "/api/catalog",
   "/api/availability",
   "/api/quote",
@@ -455,10 +457,12 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
         .bind(id)
         .first()
     );
-    c.set("user", { id, email, name, role: grant ? "admin" : "customer" });
+    const staff = grant || isTesterStaff(c.env.ARKBINS_STAGE, email);
+    c.set("user", { id, email, name, role: staff ? "admin" : "customer" });
     await proceed();
   })
   .get("/api/me", (c) => c.json(c.var.user))
+  .route("/", testerInbox)
   .route("/api", billingPublic)
   .route("/api", orders)
   .route("/api", billing)
