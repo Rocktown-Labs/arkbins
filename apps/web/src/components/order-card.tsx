@@ -764,18 +764,8 @@ const BookAnother = ({ order }: { order: Order }) => (
   </Link>
 );
 
-const ReceiptLine = ({
-  label,
-  cents,
-  strong = false,
-}: {
-  label: string;
-  cents: number;
-  strong?: boolean;
-}) => (
-  <div
-    className={strong ? "oc-receipt-line oc-receipt-total" : "oc-receipt-line"}
-  >
+const ReceiptLine = ({ label, cents }: { label: string; cents: number }) => (
+  <div className="oc-receipt-line">
     <dt>{label}</dt>
     <dd>{money(cents)}</dd>
   </div>
@@ -811,9 +801,10 @@ const Receipt = ({
       )}
       <ReceiptLine cents={o.subtotalCents} label="Subtotal" />
       {o.taxCents !== null && <ReceiptLine cents={o.taxCents} label="Tax" />}
-      {o.totalCents !== null && (
-        <ReceiptLine cents={o.totalCents} label="Total" strong />
-      )}
+      <div className="oc-receipt-line oc-receipt-total">
+        <dt>Total</dt>
+        <dd>{priceText(o)}</dd>
+      </div>
     </dl>
     <p className="oc-muted">{paymentText(o)}</p>
     <div className="oc-actions oc-receipt-actions">

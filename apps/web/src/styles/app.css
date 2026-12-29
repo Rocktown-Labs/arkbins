@@ -13484,3 +13484,15 @@ fieldset.ledger-filters {
     display: none;
   }
 }
+
+/* Inside a card the grid gap spaces billing; an empty block takes no room. */
+.oc-card .order-billing {
+  margin: 0;
+}
+.oc-card .order-billing:empty {
+  display: none;
+}
+.oc-card .order-billing > .btn {
+  justify-self: start;
+  width: auto;
+}

@@ -1692,8 +1692,7 @@ export const FleetPanel = ({ filter }: { filter: FleetFilter }) => {
                       {unitWhere(unit)}
                       {unit.orderId && (
                         <span className="table-sub">
-                          {" "}
-                          · {shortRef(unit.orderId)}
+                          Order {shortRef(unit.orderId)}
                         </span>
                       )}
                     </td>
