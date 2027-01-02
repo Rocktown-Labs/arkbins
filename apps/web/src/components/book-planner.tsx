@@ -4,9 +4,11 @@
 // package and dates together before Details.
 import { useState } from "react";
 
+import { openWindows, useAvailability } from "../lib/availability";
 import {
   DELIVERY_WINDOWS,
   formatReadableDate,
+  getMinDeliveryDate,
 } from "../lib/booking-validation";
 import type { BookingFormValues, FieldErrors } from "../lib/booking-validation";
 import {
@@ -20,6 +22,7 @@ import {
   getPackagePrice,
 } from "../lib/bundles";
 import type { RentalDays } from "../lib/bundles";
+import { kitFromPackage } from "../lib/guest-booking";
 import { shortWindowLabel } from "../lib/packing-help";
 import { formatCurrency } from "../lib/tax";
 import { RentalCalendar } from "./rental-calendar";
@@ -181,6 +184,15 @@ export const BookPlanner = ({
   );
   const pkg = MOVE_PACKAGES[values.pkg];
   const lengths = plannerLengths(values.rentalDays);
+  const availability = useAvailability(
+    kitFromPackage(values.pkg),
+    values.rentalDays,
+    getMinDeliveryDate(now)
+  );
+  const dayFull = touched.has(3) && availability.full.has(values.deliveryDate);
+  const roomy = new Set(
+    openWindows(availability, values.deliveryDate, deliveryWindowOptions)
+  );
 
   return (
     <div className="book-acc">
@@ -196,6 +208,12 @@ export const BookPlanner = ({
         </p>
       ))}
       {timingNotice && <output className="field-hint">{timingNotice}</output>}
+      {dayFull && (
+        <p className="field-error">
+          {formatReadableDate(values.deliveryDate)} is fully booked for this
+          kit. Pick another delivery day.
+        </p>
+      )}
 
       <section className={`book-acc-sec${open === 1 ? " is-open" : ""}`}>
         <AccordionHead
@@ -296,6 +314,7 @@ export const BookPlanner = ({
               rentalDays={values.rentalDays}
               hasSelection={touched.has(3)}
               now={now}
+              fullDays={availability.full}
               onSelectDeliveryDate={(iso) => {
                 onField("deliveryDate", iso);
                 done(3, 4);
@@ -335,8 +354,13 @@ export const BookPlanner = ({
                   }}
                 >
                   {deliveryWindowOptions.map((w) => (
-                    <option key={w} value={w}>
+                    <option
+                      disabled={!(dayFull || roomy.has(w))}
+                      key={w}
+                      value={w}
+                    >
                       {shortWindow(w)}
+                      {dayFull || roomy.has(w) ? "" : " (full)"}
                     </option>
                   ))}
                 </select>

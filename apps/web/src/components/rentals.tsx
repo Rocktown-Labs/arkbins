@@ -23,7 +23,13 @@ import {
 } from "../lib/move-api";
 import { createFreshOrderWorkspace } from "../lib/move-store";
 import type { OrderMoveWorkspace } from "../lib/move-store";
-import { customerStatus, isActiveOrder, kitName } from "../lib/order-display";
+import {
+  customerStatus,
+  formatOrderDate,
+  isActiveOrder,
+  kitName,
+  shortRef,
+} from "../lib/order-display";
 import { STICKER_SHEET_DEFAULTS } from "../lib/stickers";
 import { useNow } from "../lib/use-now";
 import {
@@ -44,7 +50,12 @@ import { CustomerShell } from "./customer-shell";
 import type { CustomerTab } from "./customer-shell";
 import { BinLookup, HelpingList, JoinInvite, MoveBoard } from "./move-board";
 import { MoveSetupWizard } from "./move-setup-wizard";
-import { OrderBilling } from "./order-billing";
+import {
+  ISSUE_CATEGORIES,
+  ISSUE_LABEL,
+  OrderCard,
+  chicagoToday,
+} from "./order-card";
 import { AdminToteLedger } from "./tote-ledger";
 import { TurnstileWidget } from "./turnstile-widget";
 
@@ -695,14 +706,6 @@ export const Booking = () => {
 const ORDER_PAGE = 50;
 const CARD_ISSUE_LIMIT = 100;
 const QUEUE_PAGE = 50;
-const ISSUE_CATEGORIES = [
-  "delivery",
-  "pickup",
-  "missing_tote",
-  "damaged_tote",
-  "billing",
-  "other",
-] as const;
 const ORDER_FILTERS = [
   ["", "All statuses"],
   ["booked", "Booked"],
@@ -711,28 +714,6 @@ const ORDER_FILTERS = [
   ["cancelled", "Cancelled"],
 ] as const;
 
-const humanize = (value: string) => value.replaceAll("_", " ");
-const chicagoToday = () =>
-  new Intl.DateTimeFormat("en-CA", { timeZone: "America/Chicago" }).format(
-    new Date()
-  );
-// Mark delivered stays locked until the order's start date (Chicago time).
-const deliveryOpensOn = (order: Order) =>
-  order.status === "booked" && order.startDate > chicagoToday()
-    ? order.startDate
-    : null;
-// Delivered but not picked up after the return date (Chicago time).
-const isOverdue = (order: Order) =>
-  order.status === "delivered" && order.endDate < chicagoToday();
-const nextStep = (order: Order) => {
-  if (order.status === "booked") {
-    return { expectedStatus: "booked", label: "Mark delivered" } as const;
-  }
-  if (order.status === "delivered") {
-    return { expectedStatus: "delivered", label: "Mark picked up" } as const;
-  }
-  return null;
-};
 const orderQuery = (status: string, search: string) => ({
   limit: String(ORDER_PAGE),
   ...(status ? { status: status as Order["status"] } : {}),
@@ -765,69 +746,11 @@ const failureMessage = async (response: Response) => {
   return typeof text === "string" ? text : message(409);
 };
 
-const lateDaysFor = (order: Order) =>
-  Math.round(
-    (Date.parse(chicagoToday()) - Date.parse(order.endDate)) / 86_400_000
-  );
-// Late pickup: the admin says who caused it. Only 'customer' adds the extra-week price
-// per started week late; the server computes and records the fee.
-const LatePickup = ({
-  order,
-  busy,
-  change,
-}: {
-  order: Order;
-  busy: boolean;
-  change: (send: () => Promise<Response>) => Promise<void>;
-}) => {
-  // Charging is a second click: a misclick on the fee button bills the customer.
-  const [confirming, setConfirming] = useState(false);
-  const send = (lateReason: NonNullable<Order["lateReason"]>) =>
-    change(() =>
-      api.orders[":id"].$patch({
-        param: { id: order.id },
-        json: { action: "advance", expectedStatus: "delivered", lateReason },
-      })
-    );
-  // The day count is a hint from this page's clock; the server sets the recorded fee.
-  return (
-    <fieldset>
-      <legend>
-        Mark picked up · about {lateDaysFor(order)} day(s) late. Who caused the
-        delay?
-      </legend>
-      {confirming ? (
-        <>
-          <button
-            disabled={busy}
-            type="button"
-            onClick={() => send("customer")}
-          >
-            Confirm late fee (one extra week per started week late)
-          </button>
-          <button
-            disabled={busy}
-            type="button"
-            onClick={() => setConfirming(false)}
-          >
-            Back
-          </button>
-        </>
-      ) : (
-        <button
-          disabled={busy}
-          type="button"
-          onClick={() => setConfirming(true)}
-        >
-          Customer wasn&rsquo;t ready · charge a late fee
-        </button>
-      )}
-      <button disabled={busy} type="button" onClick={() => send("arkbins")}>
-        We were late · no fee
-      </button>
-    </fieldset>
-  );
-};
+const ISSUE_STATUS_FILTERS = [
+  ["open", "Open"],
+  ["resolved", "Resolved"],
+  ["", "All"],
+] as const;
 
 const IssueQueue = () => {
   const [status, setStatus] = useState("open");
@@ -890,335 +813,103 @@ const IssueQueue = () => {
     }
     setBusy(false);
   };
+  const pick = (apply: () => void) => {
+    setReady(false);
+    apply();
+  };
   return (
-    <>
-      <div>
-        <label>
-          Status
-          <select
-            name="status"
-            value={status}
-            onChange={(e) => {
-              setReady(false);
-              setStatus(e.target.value);
-            }}
+    <div className="iq">
+      <div className="iq-filters">
+        <fieldset className="iq-chips">
+          <legend className="visually-hidden">Status</legend>
+          {ISSUE_STATUS_FILTERS.map(([value, label]) => (
+            <button
+              aria-pressed={status === value}
+              className={`member-chip sm${status === value ? " active" : ""}`}
+              key={label}
+              type="button"
+              onClick={() => pick(() => setStatus(value))}
+            >
+              {label}
+            </button>
+          ))}
+        </fieldset>
+        <fieldset className="iq-chips">
+          <legend className="visually-hidden">Type</legend>
+          <button
+            aria-pressed={category === ""}
+            className={`member-chip sm${category === "" ? " active" : ""}`}
+            type="button"
+            onClick={() => pick(() => setCategory(""))}
           >
-            <option value="open">Open</option>
-            <option value="resolved">Resolved</option>
-            <option value="">All</option>
-          </select>
-        </label>{" "}
-        <label>
-          Type
-          <select
-            name="category"
-            value={category}
-            onChange={(e) => {
-              setReady(false);
-              setCategory(e.target.value);
-            }}
-          >
-            <option value="">All types</option>
-            {ISSUE_CATEGORIES.map((k) => (
-              <option key={k} value={k}>
-                {humanize(k)}
-              </option>
-            ))}
-          </select>
-        </label>
+            All types
+          </button>
+          {ISSUE_CATEGORIES.map((k) => (
+            <button
+              aria-pressed={category === k}
+              className={`member-chip sm${category === k ? " active" : ""}`}
+              key={k}
+              type="button"
+              onClick={() => pick(() => setCategory(k))}
+            >
+              {ISSUE_LABEL[k]}
+            </button>
+          ))}
+        </fieldset>
       </div>
       {error && <p role="alert">{error}</p>}
-      {!ready && !error && "Loading issues…"}
-      {ready && !rows.length && <p>No issues match these filters.</p>}
-      {ready &&
-        rows.map((i) => (
-          <article key={i.id}>
-            <p>
-              <strong>{humanize(i.category)}</strong> · {i.status}
-              {i.binCode ? ` · ${i.binCode}` : ""} · opened{" "}
-              {i.createdAt.slice(0, 10)}
-            </p>
-            <p>{i.description}</p>
-            {i.resolution && <p>Resolution: {i.resolution}</p>}
-            <p>
-              Order {i.orderId} · {i.orderEmail} · starts {i.orderStartDate} ·{" "}
-              {humanize(i.orderStatus)}
-            </p>
-            <a href={`/admin?q=${encodeURIComponent(i.orderId)}`}>Open order</a>
-          </article>
-        ))}
+      {!ready && !error && <p className="table-sub">Loading issues…</p>}
+      {ready && !rows.length && (
+        <p className="table-sub">No issues match these filters.</p>
+      )}
+      {ready && rows.length > 0 && (
+        <ul className="iq-list">
+          {rows.map((i) => (
+            <li className="iq-row" key={i.id}>
+              <div className="iq-row-head">
+                <strong>{ISSUE_LABEL[i.category]}</strong>
+                <span
+                  className={`status-chip ${i.status === "open" ? "status-warranty" : "status-returned"}`}
+                >
+                  {i.status === "open" ? "Open" : "Resolved"}
+                </span>
+                {i.binCode && <span className="mono-val">{i.binCode}</span>}
+                <span className="iq-date">
+                  Opened {formatOrderDate(i.createdAt.slice(0, 10))}
+                </span>
+              </div>
+              <p className="iq-desc">{i.description}</p>
+              {i.resolution && (
+                <p className="iq-resolution">Resolution: {i.resolution}</p>
+              )}
+              <div className="iq-row-foot">
+                <span className="iq-order">
+                  <span className="mono-val">{shortRef(i.orderId)}</span> ·{" "}
+                  {i.orderEmail} · delivery {formatOrderDate(i.orderStartDate)}
+                </span>
+                <Link
+                  className="btn btn-outline-clean btn-sm"
+                  search={{ q: i.orderId, tab: "orders" }}
+                  to="/admin"
+                >
+                  Open order
+                </Link>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
       {ready && hasMore && (
-        <button disabled={busy} type="button" onClick={loadMore}>
+        <button
+          className="btn btn-outline-clean btn-sm"
+          disabled={busy}
+          type="button"
+          onClick={loadMore}
+        >
           Load more issues
         </button>
       )}
-    </>
-  );
-};
-
-const OrderIssues = ({
-  orderId,
-  mine,
-  admin,
-  busy,
-  change,
-}: {
-  orderId: string;
-  mine: Issue[];
-  admin: boolean;
-  busy: boolean;
-  change: (send: () => Promise<Response>) => Promise<void>;
-}) => {
-  const openCount = mine.filter((i) => i.status === "open").length;
-  return (
-    <details>
-      <summary>
-        {mine.length
-          ? `Issues: ${openCount} open of ${mine.length}`
-          : "Issues: none"}
-      </summary>
-      {mine.map((i) => (
-        <div key={i.id}>
-          <h3>
-            {humanize(i.category)} · {i.status}
-          </h3>
-          <p>
-            {i.binCode} {i.description}
-          </p>
-          <p>{i.resolution}</p>
-          {admin && i.status === "open" && (
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                const resolution = String(
-                  new FormData(e.currentTarget).get("resolution")
-                );
-                change(() =>
-                  api.issues[":id"].$patch({
-                    param: { id: i.id },
-                    json: { action: "resolve", resolution },
-                  })
-                );
-              }}
-            >
-              <label>
-                Resolution
-                <input required minLength={3} name="resolution" />
-              </label>
-              <button disabled={busy} type="submit">
-                Resolve issue
-              </button>
-            </form>
-          )}
-          {admin && i.status === "resolved" && (
-            <button
-              disabled={busy}
-              type="button"
-              onClick={() =>
-                change(() =>
-                  api.issues[":id"].$patch({
-                    param: { id: i.id },
-                    json: { action: "reopen" },
-                  })
-                )
-              }
-            >
-              Reopen issue
-            </button>
-          )}
-        </div>
-      ))}
-      <details>
-        <summary>Report an issue</summary>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            const data = new FormData(e.currentTarget);
-            change(() =>
-              api.orders[":id"].issues.$post({
-                param: { id: orderId },
-                json: {
-                  category: data.get("category") as Issue["category"],
-                  description: String(data.get("description")),
-                  binCode: String(data.get("binCode")) || undefined,
-                },
-              })
-            );
-          }}
-        >
-          <label>
-            Category
-            <select name="category">
-              {ISSUE_CATEGORIES.map((k) => (
-                <option key={k} value={k}>
-                  {humanize(k)}
-                </option>
-              ))}
-            </select>
-          </label>
-          <label>
-            Sticker (optional)
-            <input
-              name="binCode"
-              pattern="BIN-[0-9]{3}|DON-[0-9]{2}"
-              placeholder="BIN-042"
-            />
-          </label>
-          <label>
-            What happened?
-            <input required minLength={3} maxLength={1000} name="description" />
-          </label>
-          <button disabled={busy} type="submit">
-            Submit issue
-          </button>
-        </form>
-      </details>
-    </details>
-  );
-};
-
-const OverdueNote = ({
-  admin,
-  endDate,
-}: {
-  admin: boolean;
-  endDate: string;
-}) => (
-  <p role="note">
-    {admin
-      ? `Overdue: return date ${endDate} has passed and the totes are not picked up yet.`
-      : `Your return date, ${endDate}, has passed and pickup is still open. We’ll reach out to schedule it. A late fee applies only if the totes aren’t ready when we arrive.`}
-  </p>
-);
-
-const paymentLabel = (payment: Order["payment"]) => {
-  if (payment === "test") {
-    return "Test order · no payment taken";
-  }
-  return payment === "paid" ? "Paid" : "Unpaid";
-};
-
-const OrderPrice = ({ order: o }: { order: Order }) => (
-  <p>
-    <strong>
-      {o.totalCents === null
-        ? `${money(o.subtotalCents)} + tax at confirmation`
-        : money(o.totalCents)}
-    </strong>{" "}
-    · {paymentLabel(o.payment)}
-  </p>
-);
-
-const OrderCard = ({
-  order: o,
-  admin,
-  busy,
-  cancel,
-  setCancel,
-  change,
-  issues,
-}: {
-  order: Order;
-  admin: boolean;
-  busy: boolean;
-  cancel: string;
-  setCancel: (id: string) => void;
-  change: (send: () => Promise<Response>) => Promise<void>;
-  issues: Issue[];
-}) => {
-  const step = admin ? nextStep(o) : null;
-  const opensOn = deliveryOpensOn(o);
-  const overdue = isOverdue(o);
-  const mine = issues.filter((i) => i.orderId === o.id);
-  return (
-    <article id={`order-${o.id}`}>
-      <h2>
-        {o.totes} totes · {humanize(o.status)}
-        {overdue && <span> · Overdue</span>}
-        {o.payment === "test" && (
-          <span className="test-order-badge">Test order</span>
-        )}
-      </h2>
-      {overdue && <OverdueNote admin={admin} endDate={o.endDate} />}
-      <p>
-        <small>Order {o.id}</small>
-      </p>
-      <p>
-        {o.startDate} ({o.deliveryWindow}) → {o.endDate} · {o.city}
-      </p>
-      <p>
-        {o.deliveryAddress} · {o.contactPhone} · Pickup at{" "}
-        {o.pickupAddress || o.deliveryAddress}
-      </p>
-      {admin && (
-        <p>
-          {o.email}
-          {o.notes ? ` · ${o.notes}` : ""}
-        </p>
-      )}
-      <OrderPrice order={o} />
-      {o.lateDays !== null && (
-        <p role="note">
-          Picked up {o.lateDays} day(s) late ·{" "}
-          {o.lateReason === "customer" &&
-            `customer wasn't ready · late fee ${money(o.lateFeeCents)} before tax (included above)`}
-          {o.lateReason === "arkbins" && "ArkBins was late · no fee"}
-        </p>
-      )}
-      {step && overdue && <LatePickup busy={busy} change={change} order={o} />}
-      {step && !overdue && (
-        <button
-          disabled={busy || opensOn !== null}
-          type="button"
-          onClick={() =>
-            change(() =>
-              api.orders[":id"].$patch({
-                param: { id: o.id },
-                json: {
-                  action: "advance",
-                  expectedStatus: step.expectedStatus,
-                },
-              })
-            )
-          }
-        >
-          {step.label}
-        </button>
-      )}
-      {step && opensOn && (
-        <p role="note">
-          {step.label} is locked until the start date, {opensOn} (Chicago time).
-        </p>
-      )}
-      {o.status === "booked" && (
-        <button
-          disabled={busy}
-          type="button"
-          onClick={() => {
-            if (cancel === o.id) {
-              change(() =>
-                api.orders[":id"].$patch({
-                  param: { id: o.id },
-                  json: { action: "cancel" },
-                })
-              );
-            } else {
-              setCancel(o.id);
-            }
-          }}
-        >
-          {cancel === o.id ? "Confirm cancellation" : "Cancel booking"}
-        </button>
-      )}
-      <OrderBilling admin={admin} order={o} />
-      <OrderIssues
-        admin={admin}
-        busy={busy}
-        change={change}
-        mine={mine}
-        orderId={o.id}
-      />
-    </article>
+    </div>
   );
 };
 
@@ -1229,7 +920,7 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
   const [saving, setSaving] = useState(false);
   const url = `${baseURL}/api/orders/${encodeURIComponent(order.id)}/setup`;
   const display = {
-    reference: order.id,
+    reference: shortRef(order.id),
     binsRequested: order.totes,
     packageName: order.kit,
     includeDonationBin: order.donationTotes > 0,
@@ -1332,7 +1023,11 @@ const MovePanel = ({ order, name }: { order: Order; name: string }) => {
           <h3>My move</h3>
           <p>{workspace.rooms.join(" · ")}</p>
           <p>{workspace.members.map((m) => m.name).join(", ")}</p>
-          <button type="button" onClick={() => setEditing(true)}>
+          <button
+            className="btn btn-outline-clean btn-sm"
+            type="button"
+            onClick={() => setEditing(true)}
+          >
             Edit rooms and helpers
           </button>
           <MoveBoard orderId={order.id} />
@@ -1366,7 +1061,9 @@ const OrderFilterBar = ({
         name="q"
         value={feed.draft}
         maxLength={100}
-        placeholder={admin ? "Customer email or order ID" : "Order ID"}
+        placeholder={
+          admin ? "Email, order ID or address" : "Order ID or address"
+        }
         onChange={(e) => feed.setDraft(e.target.value)}
       />
       <button type="submit" className="btn btn-primary btn-sm">
@@ -1410,7 +1107,6 @@ const useOrderFeed = (initialSearch: string) => {
   const [search, setSearch] = useState(initialSearch);
   const [draft, setDraft] = useState(initialSearch);
   const [hasMore, setHasMore] = useState(false);
-  const [cancel, setCancel] = useState("");
   const [version, setVersion] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1453,25 +1149,28 @@ const useOrderFeed = (initialSearch: string) => {
       active = false;
     };
   }, [version, status, search]);
+  // Resolves true when the server accepted the change, so a card can close its form.
   const change = async (send: () => Promise<Response>) => {
     if (busy) {
-      return;
+      return false;
     }
     setBusy(true);
     setError("");
+    let ok = false;
     try {
       const response = await send();
-      if (!response.ok) {
+      if (response.ok) {
+        ok = true;
+        setReady(false);
+        setVersion((v) => v + 1);
+      } else {
         setError(await failureMessage(response));
-        setBusy(false);
-        return;
       }
-      setReady(false);
-      setVersion((v) => v + 1);
     } catch {
       setError(message(500));
     }
     setBusy(false);
+    return ok;
   };
   const loadMore = async () => {
     const last = orders.at(-1);
@@ -1505,8 +1204,6 @@ const useOrderFeed = (initialSearch: string) => {
     draft,
     setDraft,
     hasMore,
-    cancel,
-    setCancel,
     error,
     setError,
     busy,
@@ -1535,25 +1232,29 @@ const OrderPager = ({ feed }: { feed: OrderFeed }) =>
   ) : null;
 
 // Admin orders tab: live order cards with dispatch actions.
-const OrderList = ({ feed }: { feed: OrderFeed }) => (
-  <div className="panel-live admin-orders-list">
+const OrderList = ({
+  feed,
+  crew = false,
+}: {
+  feed: OrderFeed;
+  crew?: boolean;
+}) => (
+  <div className="admin-orders-list">
     {!feed.ready && !feed.error && <p className="table-sub">Loading orders…</p>}
     {feed.ready && !feed.orders.length && (
       <p className="table-sub">{emptyText(feed)}</p>
     )}
     {feed.ready &&
       feed.orders.map((o) => (
-        <div className="admin-panel order-dispatch-card" key={o.id}>
-          <OrderCard
-            admin
-            busy={feed.busy}
-            cancel={feed.cancel}
-            change={feed.change}
-            issues={feed.issues}
-            order={o}
-            setCancel={feed.setCancel}
-          />
-        </div>
+        <OrderCard
+          admin
+          busy={feed.busy}
+          change={feed.change}
+          crew={crew}
+          issues={feed.issues}
+          key={o.id}
+          order={o}
+        />
       ))}
     <OrderPager feed={feed} />
   </div>
@@ -1766,22 +1467,77 @@ const useCrew = () => {
   };
 };
 
+// Test copies (pr-* and local) only: the server answers 404 everywhere else.
+const isTestCopy = () =>
+  typeof location !== "undefined" &&
+  (location.hostname.startsWith("pr-") || location.hostname === "localhost");
+
+const CLOCK_STEPS = [1, 7] as const;
+
+// Moves every test order's dates back, as if that many days passed, so delivery
+// day, pickup and late fees can be tried without waiting. Real orders never move.
+const TestClock = ({ change }: { change: OrderFeed["change"] }) => {
+  const [moved, setMoved] = useState(0);
+  const skip = async (days: number) => {
+    const ok = await change(() =>
+      fetch(`${baseURL}/api/admin/test-clock`, {
+        body: JSON.stringify({ days }),
+        credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        method: "POST",
+      })
+    );
+    if (ok) {
+      setMoved((total) => total + days);
+    }
+  };
+  return (
+    <section aria-label="Test clock" className="oc-clock">
+      <span className="oc-clock-label">Test clock</span>
+      {CLOCK_STEPS.map((days) => (
+        <button
+          className="btn btn-outline-clean btn-sm"
+          key={days}
+          onClick={() => skip(days)}
+          type="button"
+        >
+          +{days} {days === 1 ? "day" : "days"}
+        </button>
+      ))}
+      <span className="oc-muted">
+        {moved
+          ? `Test orders moved ${moved} ${moved === 1 ? "day" : "days"} ahead.`
+          : "Only test orders move."}
+      </span>
+    </section>
+  );
+};
+
 // Keyed by the URL search so a dispatch link (?q=) starts a fresh filtered feed.
-const AdminOrders = ({ initialSearch }: { initialSearch: string }) => {
+const AdminOrders = ({
+  initialSearch,
+  crew = false,
+}: {
+  initialSearch: string;
+  crew?: boolean;
+}) => {
   const feed = useOrderFeed(initialSearch);
   return (
     <div className="admin-stack">
       <div className="admin-page-head">
-        <h1>Orders &amp; Dispatch</h1>
-        <div className="admin-head-actions">
-          <Link to="/book" className="btn btn-primary btn-sm">
-            + New Booking
-          </Link>
-        </div>
+        <h1>{crew ? "Today's orders" : "Orders & Dispatch"}</h1>
+        {!crew && (
+          <div className="admin-head-actions">
+            <Link to="/book" className="btn btn-primary btn-sm">
+              + New Booking
+            </Link>
+          </div>
+        )}
       </div>
       <PanelError text={feed.error} />
+      {!crew && isTestCopy() && <TestClock change={feed.change} />}
       <OrderFilterBar admin feed={feed} />
-      <OrderList feed={feed} />
+      <OrderList crew={crew} feed={feed} />
     </div>
   );
 };
@@ -1866,7 +1622,7 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
         <AdminOrders key={initialSearch} initialSearch={initialSearch} />
       )}
       {!page && tab === "issues" && (
-        <div className="admin-stack panel-live">
+        <div className="admin-stack">
           <div className="admin-page-head">
             <h1>Issue queue</h1>
           </div>
@@ -1895,6 +1651,47 @@ const AdminWorkspace = ({ profile }: { profile: Profile }) => {
           />
           <div className="admin-panel">
             <AdminToteLedger admin />
+          </div>
+        </div>
+      )}
+    </AdminShell>
+  );
+};
+
+// Crew logins: orders, the issue queue and the pick and drop pages, nothing that needs
+// the admin role (health, inventory, staff, crew plan).
+const CrewWorkspace = ({ profile }: { profile: Profile }) => {
+  const path = location.pathname;
+  const search = useRouterState({ select: (s) => s.location.search });
+  const page = adminPageFrom(path);
+  const tab = adminTabFrom(path, search.tab) === "issues" ? "issues" : "orders";
+  const initialSearch =
+    orderIdFromPath(path) ||
+    (typeof search.q === "string" ? search.q.trim() : "");
+  const [error, setError] = useState("");
+  return (
+    <AdminShell
+      crew
+      activeTab={tab}
+      breadcrumb={page ? `${PAGE_CRUMB[page.kind]} / ${page.id}` : undefined}
+      name={profile.name}
+      email={profile.email}
+      onSignOut={() => signOut(setError)}
+    >
+      <PanelError text={error} />
+      {page?.kind === "scan" && <PickLoadPage orderId={page.id} />}
+      {page?.kind === "drop" && <DropOffPage orderId={page.id} />}
+      {page?.kind === "bin" && <FleetUnitPage binId={page.id} />}
+      {!page && tab === "orders" && (
+        <AdminOrders crew key={initialSearch} initialSearch={initialSearch} />
+      )}
+      {!page && tab === "issues" && (
+        <div className="admin-stack">
+          <div className="admin-page-head">
+            <h1>Issue queue</h1>
+          </div>
+          <div className="admin-panel">
+            <IssueQueue />
           </div>
         </div>
       )}
@@ -1975,21 +1772,23 @@ const RentalDetail = ({
         </p>
       )}
       {order && (
-        <div className="panel-live admin-orders-list">
-          <div className="admin-panel order-dispatch-card">
-            <OrderCard
-              admin={false}
-              busy={feed.busy}
-              cancel={feed.cancel}
-              change={feed.change}
-              issues={feed.issues}
-              order={order}
-              setCancel={feed.setCancel}
-            />
-            {profile.id === order.userId && isActiveOrder(order.status) && (
-              <MovePanel order={order} name={profile.name} />
-            )}
-          </div>
+        <div className="admin-orders-list">
+          <OrderCard
+            admin={false}
+            busy={feed.busy}
+            change={feed.change}
+            issues={feed.issues}
+            order={order}
+          />
+          {profile.id === order.userId && isActiveOrder(order.status) && (
+            <section className="oc-card">
+              <MovePanel
+                key={`${profile.id}:${order.id}`}
+                name={profile.name}
+                order={order}
+              />
+            </section>
+          )}
         </div>
       )}
     </div>
@@ -2025,7 +1824,11 @@ const ScanTotes = ({
               Point your phone camera at any tote sticker, or open your move
               board to track rooms and contents.
             </p>
-            <MovePanel order={order} name={profile.name} />
+            <MovePanel
+              key={`${profile.id}:${order.id}`}
+              name={profile.name}
+              order={order}
+            />
           </>
         )}
       </div>
@@ -2153,7 +1956,11 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
       activeTab={tab}
       name={profile.name}
       email={profile.email}
-      rentalsCount={feed.ready ? feed.orders.length : undefined}
+      rentalsCount={
+        feed.ready
+          ? feed.orders.filter((o) => o.status !== "cancelled").length
+          : undefined
+      }
       hasActiveRental={active.length > 0}
       onSignOut={onSignOut}
     >
@@ -2194,7 +2001,7 @@ const CustomerWorkspace = ({ profile }: { profile: Profile }) => {
 };
 
 const Workspace = ({ profile }: { profile: Profile }) => {
-  const admin = profile.role === "admin";
+  const admin = profile.role === "admin" || profile.role === "crew";
   const path = location.pathname;
   const wrongPanel = admin
     ? path === "/dashboard" || path.startsWith("/dashboard/")
@@ -2208,10 +2015,13 @@ const Workspace = ({ profile }: { profile: Profile }) => {
   if (wrongPanel) {
     return null;
   }
-  return admin ? (
-    <AdminWorkspace profile={profile} />
+  if (profile.role === "admin") {
+    return <AdminWorkspace key={profile.id} profile={profile} />;
+  }
+  return profile.role === "crew" ? (
+    <CrewWorkspace key={profile.id} profile={profile} />
   ) : (
-    <CustomerWorkspace profile={profile} />
+    <CustomerWorkspace key={profile.id} profile={profile} />
   );
 };
 export const Rentals = () => {
@@ -2269,7 +2079,9 @@ export const Rentals = () => {
         <a href="/" className="brand-word">
           ARKBINS
         </a>
-        {profile?.role === "admin" && <a href="/admin">Admin</a>}
+        {(profile?.role === "admin" || profile?.role === "crew") && (
+          <a href="/admin">Operations</a>
+        )}
         {profile && (
           <button type="button" onClick={() => signOut(setError)}>
             Sign out

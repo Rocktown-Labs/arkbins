@@ -193,6 +193,76 @@ describe("queue consumer", () => {
     expect(after).toBe(before);
   });
 
+  test("simulated sandbox orders send confirmation and extension emails on test-copy stages", async () => {
+    const orderId = `ord-${crypto.randomUUID()}`;
+    const email = `sim-preview-${orderId}@example.invalid`;
+    const pendingId = `pending-${orderId}`;
+    const previewEnv = { ...env(), ARKBINS_STAGE: "pr-50" };
+    await insertPaidOrder(orderId, email);
+    await db
+      .prepare("UPDATE rental_orders SET simulated=1 WHERE id=?1")
+      .bind(orderId)
+      .run();
+    await db
+      .prepare(
+        `INSERT INTO pending_orders(id,email,kit,weeks,totes,dollies,donation_totes,city,start_date,end_date,
+ delivery_window,delivery_address,contact_phone,subtotal_cents,amount_cents,status,simulated)
+ VALUES (?1,?2,'2br',2,20,2,1,'Searcy','2026-12-22','2027-01-05','10-12',
+ '100 Queue Lane, Searcy','501-555-0100',19900,19900,'paid',1)`
+      )
+      .bind(pendingId, email)
+      .run();
+    const beforeLinks =
+      (await db
+        .prepare("SELECT COUNT(*) AS n FROM verification")
+        .first<number>("n")) ?? 0;
+    await processOrderQueueEvent(previewEnv, {
+      type: "order.confirmed",
+      eventId: `evt_sim_preview_${orderId}`,
+      pendingOrderId: pendingId,
+      orderId,
+      userId: `user-${orderId}`,
+      email,
+      customerName: "Queue User",
+    });
+    const afterLinks =
+      (await db
+        .prepare("SELECT COUNT(*) AS n FROM verification")
+        .first<number>("n")) ?? 0;
+    expect(afterLinks).toBeGreaterThan(beforeLinks);
+    const afterConfirm = await db
+      .prepare(
+        "SELECT subject FROM email_outbox WHERE lower(to_address)=?1 ORDER BY created_at ASC"
+      )
+      .bind(email.toLowerCase())
+      .all<{ subject: string }>();
+    const confirmSubjects = afterConfirm.results.map((row) => row.subject);
+    expect(confirmSubjects.some((s) => /confirmed/iu.test(s))).toBe(true);
+
+    await processOrderQueueEvent(previewEnv, {
+      type: "order.extended",
+      eventId: `evt_sim_ext_preview_${orderId}`,
+      pendingOrderId: null,
+      orderId,
+      email,
+      extraWeeks: 1,
+      extension: {
+        weeks: 1,
+        weekCents: 4999,
+        subtotalCents: 4999,
+        taxCents: 0,
+        totalCents: 4999,
+      },
+    });
+    const afterExtend = await db
+      .prepare(
+        "SELECT subject FROM email_outbox WHERE lower(to_address)=?1 ORDER BY created_at ASC"
+      )
+      .bind(email.toLowerCase())
+      .all<{ subject: string }>();
+    expect(afterExtend.results.length).toBe(afterConfirm.results.length + 1);
+  });
+
   test("replays are idempotent and still ack", async () => {
     const orderId = `ord-${crypto.randomUUID()}`;
     const email = `replay-${orderId}@example.test`;

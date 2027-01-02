@@ -12,10 +12,11 @@ import { z } from "zod";
 
 import { crewFitsSql, windowFull, windowFullError } from "./crew-windows";
 import { dispatch } from "./dispatch";
-import { sendOrderConfirmationEmail } from "./email";
+import { sendEmail, sendOrderConfirmationEmail, skipsEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { moves } from "./moves";
 import {
+  capacityExceptSql,
   capacitySql,
   fingerprint,
   health,
@@ -25,6 +26,7 @@ import {
   isUniqueViolation,
   logEvent,
   reconcile,
+  shortageBody,
   shortfallIssueSql,
   toteFlow,
   withRetry,
@@ -53,6 +55,7 @@ import {
   orderInput,
   orderListQuery,
   parseStoredHelpers,
+  RESCHEDULE_NOTICE_DAYS,
   quote,
   quoteInput,
   resolveHelpers,
@@ -75,6 +78,7 @@ import {
   syncLifecycleFromApiStatus,
 } from "./order-state";
 import { outbox } from "./outbox";
+import { dayText, sendPush, windowText } from "./push";
 import { syncRentalTimeline } from "./rental-timeline";
 import { parse } from "./validation";
 
@@ -101,6 +105,18 @@ export interface OrdersEnv {
     requestId: string;
   };
 }
+
+// What a crew login may reach under /admin: today's route, Pick & Load, Drop-off and tote
+// lookups. Everything else there (money, stock, staff, settings) stays with admins.
+const CREW_ADMIN_PATHS = [
+  /^\/api\/admin\/dispatch$/u,
+  /^\/api\/admin\/orders\/[^/]+\/(?:dispatch|pickup|pickup\/scan|dropoff|dropoff\/photo|dropoff\/code)$/u,
+  /^\/api\/admin\/fleet\/[^/]+$/u,
+];
+const CREW_READ_ONLY = /^\/api\/admin\/(?:dispatch|fleet\/[^/]+)$/u;
+const crewMayUse = (method: string, path: string) =>
+  CREW_ADMIN_PATHS.some((pattern) => pattern.test(path)) &&
+  (method === "GET" || !CREW_READ_ONLY.test(path));
 
 type Quote = ReturnType<typeof quote>;
 // A booking made without checkout gets the same confirmation email a paid checkout sends.
@@ -235,20 +251,6 @@ const readKey = (header: string | undefined) => {
   return parsed.success ? parsed.data : null;
 };
 
-// Names the first resource that ran out, in the order the booking statement checks them.
-const shortage = (
-  free: Capacity | null,
-  need: { totes: number; dollies: number }
-) => {
-  if ((free?.freeTotes ?? 0) < need.totes) {
-    return "Insufficient totes";
-  }
-  if ((free?.freeDollies ?? 0) < need.dollies) {
-    return "Insufficient dollies";
-  }
-  return "Insufficient donation totes";
-};
-
 // One active booking per customer, start date and delivery address. A reload or a second tab
 // sends a new Idempotency-Key, so the key alone can't catch it. Arguments are SQL placeholders.
 const duplicateWhere = (start: string, userId: string, address: string) =>
@@ -278,11 +280,7 @@ const capacityRejection = async (
   return {
     reason: "capacity",
     free,
-    body: {
-      error: shortage(free, q),
-      availableTotes: Math.max(free?.freeTotes ?? 0, 0),
-      availableDollies: Math.max(free?.freeDollies ?? 0, 0),
-    },
+    body: shortageBody(free, q),
   } as const;
 };
 
@@ -325,6 +323,10 @@ const keyed = async <T>(options: {
 type OrderCtx = Context<OrdersEnv>;
 type Advance = Extract<z.infer<typeof orderAction>, { action: "advance" }>;
 type Cancel = Extract<z.infer<typeof orderAction>, { action: "cancel" }>;
+type Reschedule = Extract<
+  z.infer<typeof orderAction>,
+  { action: "reschedule" }
+>;
 type ReadOrder = () => Promise<Order | null>;
 
 const returnError = (row: Order, b: Advance, pickingUp: boolean) => {
@@ -541,7 +543,7 @@ const cancelOrder = async (
       orderId: id,
       apiStatus: "cancelled",
       actor: {
-        type: user.role === "admin" ? "admin" : "customer",
+        type: user.role === "customer" ? "customer" : "admin",
         id: user.id,
       },
       metadata: { requestId: requestId ?? null },
@@ -551,7 +553,7 @@ const cancelOrder = async (
       orderId: id,
       from: "booked",
       to: "cancelled",
-      byAdmin: user.role === "admin",
+      byAdmin: user.role !== "customer",
     });
     return c.json(cancelled, 200);
   }
@@ -564,6 +566,192 @@ const cancelOrder = async (
     { error: "Order changed, refresh", status: current?.status ?? null },
     409
   );
+};
+
+const plusDays = (date: string, n: number) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+// Why a reschedule can't be saved, before any write. null means try the update.
+const rescheduleRefusal = (
+  row: Order,
+  b: Reschedule,
+  user: OrdersEnv["Variables"]["user"]
+) => {
+  const staff = can(user.role, { order: ["cancelAny"] });
+  if (!(staff || row.userId === user.id)) {
+    return { status: 403, body: { error: "Forbidden" } } as const;
+  }
+  if (row.status !== "booked") {
+    return {
+      status: 409,
+      body: {
+        error: "Only a booking that hasn't been delivered can be moved.",
+        status: row.status,
+      },
+    } as const;
+  }
+  if (!staff && row.startDate < plusDays(today(), RESCHEDULE_NOTICE_DAYS)) {
+    return {
+      status: 409,
+      body: {
+        error: `Delivery is less than ${RESCHEDULE_NOTICE_DAYS} days away, so the crew is already loading. Call or email ArkBins to move it.`,
+        code: "reschedule_too_late",
+      },
+    } as const;
+  }
+  const helpers = resolveHelpers(row.helpers, b);
+  const timeError =
+    bookingTimeError(b.startDate, b.deliveryWindow) ??
+    helperScheduleError(helpers, b.startDate);
+  return timeError
+    ? ({ status: 400, body: { error: timeError } } as const)
+    : null;
+};
+
+const rescheduleRejection = async (
+  db: D1Database,
+  row: Order,
+  b: Reschedule
+) => {
+  const free = await withRetry(() =>
+    db
+      .prepare(capacityExceptSql("?3"))
+      .bind(b.startDate, row.days, row.id)
+      .first<Capacity>()
+  );
+  const fits =
+    (free?.freeTotes ?? 0) >= row.totes &&
+    (free?.freeDollies ?? 0) >= row.dollies;
+  return fits ? windowFullError(b.deliveryWindow) : shortageBody(free, row);
+};
+
+// Plain-text notice: the new delivery day and window, and the pickup that moved with it.
+const sendRescheduleNotice = async (env: OrdersEnv["Bindings"], o: Order) => {
+  const delivery = `${dayText(o.startDate)} between ${windowText(o.deliveryWindow)}`;
+  const pickup = `${dayText(o.endDate)} between ${windowText(o.deliveryWindow)}`;
+  try {
+    if (!skipsEmail(env, o.payment === "test")) {
+      await sendEmail(env, {
+        to: o.email,
+        subject: `Your ArkBins delivery moved to ${dayText(o.startDate)}`,
+        text: `Your ${kits[o.kit].name} is now delivered ${delivery}.\n\nPickup moved with it: ${pickup}. The price and rental length stay the same.\n\nReply to this email if anything looks wrong.\n\nArkBins`,
+      });
+    }
+    await sendPush(env, o.userId, {
+      title: "Delivery moved",
+      body: `Totes arrive ${delivery}. Pickup ${dayText(o.endDate)}.`,
+      data: { orderId: o.id },
+    });
+  } catch {
+    console.error(
+      JSON.stringify({ event: "order.reschedule_notice_failed", orderId: o.id })
+    );
+  }
+};
+
+// Moves delivery to a new day or window. The rental length, price and helpers' "same day"
+// choice carry over, and the equipment and crew checks leave this order's own hold out.
+const rescheduleOrder = async (
+  c: OrderCtx,
+  row: Order,
+  b: Reschedule,
+  read: ReadOrder
+) => {
+  const { user } = c.var;
+  const requestId = c.get("requestId");
+  if (
+    row.startDate === b.startDate &&
+    row.deliveryWindow === b.deliveryWindow
+  ) {
+    c.header(REPLAYED, "true");
+    return c.json(row, 200);
+  }
+  const refusal = rescheduleRefusal(row, b, user);
+  if (refusal) {
+    return c.json(refusal.body, refusal.status);
+  }
+  const helpers = resolveHelpers(row.helpers, b);
+  const end = "date(?1,'+'||?2||' days')";
+  const updatedRow = await withRetry(() =>
+    c.env.DB.prepare(
+      `UPDATE rental_orders SET start_date=?1,end_date=${end},delivery_window=?4,helpers=?5,
+ updated_at=${now},updated_by=?6,request_id=?7
+ WHERE id=?3 AND status='booked' AND start_date=?8 AND delivery_window=?9
+ AND EXISTS (SELECT 1 FROM (${capacityExceptSql("?3")}) cap WHERE ?10<=cap.freeTotes AND ?11<=cap.freeDollies
+ AND (cap.freeDonationTotes IS NULL OR cap.freeDonationTotes>=?12))
+ AND ${crewFitsSql("?1", end, "?4", "?10", "?3")} RETURNING ${columns}`
+    )
+      .bind(
+        b.startDate,
+        row.days,
+        row.id,
+        b.deliveryWindow,
+        helpers ? JSON.stringify(helpers) : null,
+        user.id,
+        requestId ?? null,
+        row.startDate,
+        row.deliveryWindow,
+        row.totes,
+        row.dollies,
+        row.donationTotes
+      )
+      .first<OrderRow>()
+  );
+  if (updatedRow) {
+    const moved = toOrder(updatedRow);
+    // The delivery reminder and pickup notices follow the new dates.
+    await syncRentalTimeline(c.env, row.id);
+    const notice = sendRescheduleNotice(c.env, moved);
+    try {
+      c.executionCtx.waitUntil(notice);
+    } catch {
+      await notice;
+    }
+    logEvent("order.rescheduled", requestId, {
+      orderId: row.id,
+      from: row.startDate,
+      to: moved.startDate,
+      window: moved.deliveryWindow,
+      byStaff: user.role !== "customer",
+    });
+    return c.json(moved, 200);
+  }
+  const current = await withRetry(read);
+  if (
+    !current ||
+    current.status !== "booked" ||
+    current.startDate !== row.startDate ||
+    current.deliveryWindow !== row.deliveryWindow
+  ) {
+    return c.json(
+      { error: "Order changed, refresh", status: current?.status ?? null },
+      409
+    );
+  }
+  return c.json(await rescheduleRejection(c.env.DB, row, b), 409);
+};
+
+// A damaged-tote report takes that tote out of rotation: it goes on warranty hold, so it isn't
+// packed for the next move until ops inspects it and sets it back to available.
+const holdDamagedUnit = async (c: OrderCtx, code: string, issueId: string) => {
+  const requestId = c.get("requestId") ?? null;
+  const [held] = await withRetry(() =>
+    c.env.DB.batch([
+      c.env.DB.prepare(
+        `UPDATE fleet_units SET status='warranty',updated_by=?2,request_id=?3,updated_at=${now}
+ WHERE code=?1 AND status IN ('available','sanitizing')`
+      ).bind(code, c.var.user.id, requestId),
+      c.env.DB.prepare(
+        `INSERT INTO fleet_unit_events(code,type,detail,actor_id,request_id)
+ SELECT code,'note',json_object('issueId',?2,'note','Reported damaged; on hold until inspected'),?3,?4
+ FROM fleet_units WHERE code=?1`
+      ).bind(code, issueId, c.var.user.id, requestId),
+    ])
+  );
+  return (held?.meta.changes ?? 0) > 0;
 };
 
 export const orders = new Hono<OrdersEnv>()
@@ -603,7 +791,9 @@ export const orders = new Hono<OrdersEnv>()
     await proceed();
   })
   .use("/admin/*", async (c, proceed) => {
-    if (c.var.user.role !== "admin") {
+    const { role } = c.var.user;
+    const crewPath = role === "crew" && crewMayUse(c.req.method, c.req.path);
+    if (role !== "admin" && !crewPath) {
       return c.json({ error: "Admins only" }, 403);
     }
     await proceed();
@@ -698,7 +888,7 @@ export const orders = new Hono<OrdersEnv>()
       const rows = await withRetry(() =>
         c.env.DB.prepare(
           `SELECT ${columns} FROM rental_orders WHERE (?1 OR user_id=?2) AND (?3 IS NULL OR status=?3)
- AND (?4 IS NULL OR created_at<?4) AND (?5 IS NULL OR instr(lower(email),?5)>0 OR instr(lower(id),?5)>0)
+ AND (?4 IS NULL OR created_at<?4) AND (?5 IS NULL OR instr(lower(email),?5)>0 OR instr(lower(id),?5)>0 OR instr(lower(delivery_address),?5)>0)
  ORDER BY created_at DESC LIMIT ?6`
         )
           .bind(
@@ -947,8 +1137,11 @@ export const orders = new Hono<OrdersEnv>()
       if (!row) {
         return c.json({ error: "Not found" }, 404);
       }
-      return b.action === "advance"
-        ? advanceOrder(c, row, b, read)
+      if (b.action === "advance") {
+        return advanceOrder(c, row, b, read);
+      }
+      return b.action === "reschedule"
+        ? rescheduleOrder(c, row, b, read)
         : cancelOrder(c, row, b, read);
     }
   )
@@ -1002,10 +1195,15 @@ export const orders = new Hono<OrdersEnv>()
       const result = key ? await withRetry(open) : await open();
       switch (result.kind) {
         case "created": {
+          const held =
+            b.category === "damaged_tote" && b.binCode
+              ? await holdDamagedUnit(c, b.binCode, result.row.id)
+              : false;
           logEvent("issue.opened", requestId, {
             issueId: result.row.id,
             orderId: result.row.orderId,
             category: b.category,
+            held,
           });
           return c.json(result.row, 201);
         }

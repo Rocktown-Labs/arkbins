@@ -12,7 +12,7 @@ import type { Stripe } from "stripe";
 import { z } from "zod";
 
 import { closeStripeSession } from "./checkout";
-import { sendDamageChargeEmail } from "./email";
+import { sendDamageChargeEmail, skipsEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql } from "./order-ops";
 import type { Capacity } from "./order-ops";
@@ -433,8 +433,8 @@ export const createCharge = async (options: {
   )
     .bind(id)
     .first<Charge>();
-  // Simulated (sandbox) orders email nobody, like every other order email.
-  const sent = order.simulated
+  // Simulated (sandbox) orders email nobody outside a test copy, like every other order email.
+  const sent = skipsEmail(env, order.simulated)
     ? null
     : await sendDamageChargeEmail(env, {
         email: order.email,

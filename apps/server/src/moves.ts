@@ -229,7 +229,7 @@ export const accessTo = async (
   let role: MoveRole | null = null;
   if (userId === user.id) {
     role = "owner";
-  } else if (user.role === "admin") {
+  } else if (user.role === "admin" || user.role === "crew") {
     role = "admin";
   } else if (helperId && active) {
     role = "helper";

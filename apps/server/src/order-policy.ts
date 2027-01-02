@@ -258,6 +258,13 @@ const roles = {
     audit: ["read"],
     ops: ["health"],
   }),
+  // Drivers and loaders: today's route, Pick & Load and Drop-off. They can see every order and
+  // move it along, but can't cancel, resolve issues, change stock or read money screens.
+  crew: ac.newRole({
+    order: ["read", "readAny", "fulfill"],
+    issue: ["create", "readAny"],
+    inventory: ["read"],
+  }),
 };
 export type Role = keyof typeof roles;
 type Request = Parameters<(typeof roles)["admin"]["authorize"]>[0];
@@ -471,7 +478,16 @@ export const orderAction = z.discriminatedUnion("action", [
     action: z.literal("cancel"),
     reason: z.string().trim().min(3).max(300).optional(),
   }),
+  // Moves delivery (and pickup, which keeps the same rental length) to a new day or window.
+  z.strictObject({
+    action: z.literal("reschedule"),
+    startDate: z.iso.date(),
+    deliveryWindow: z.enum(windows),
+  }),
 ]);
+// Customers can move their own booking until this many days before delivery; staff any time
+// before delivery.
+export const RESCHEDULE_NOTICE_DAYS = 2;
 export const availabilityQuery = withRentalLength(
   z.object({
     start: z.iso.date(),
@@ -484,7 +500,7 @@ const page = {
   limit: z.coerce.number().int().min(1).max(100).default(50),
 };
 export const orderListQuery = z.object({
-  // Matches customer email or order ID, case-insensitive.
+  // Matches customer email, order ID or delivery address, case-insensitive.
   q: z.string().trim().max(100).optional(),
   status: z.enum(statuses).optional(),
   ...page,

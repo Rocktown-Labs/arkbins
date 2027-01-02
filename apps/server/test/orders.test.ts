@@ -206,7 +206,7 @@ describe("orders", () => {
     expect(full.status).toBe(409);
     expect(full.body).toMatchObject({
       availableTotes: 0,
-      error: "Insufficient totes",
+      code: "insufficient_totes",
     });
     expect(await bookStatus(sam, { startDate: future(30) })).toBe(201);
     expect(await bodyOf<Order[]>(alex, "GET", "/api/orders")).toHaveLength(1);
@@ -351,7 +351,7 @@ describe("orders", () => {
     expect(await bookStatus(sam, { kit: "1br" })).toBe(201);
     const third = await book(customer("u-3"), { kit: "1br" });
     expect(third.status).toBe(409);
-    expect(third.body).toMatchObject({ error: "Insufficient dollies" });
+    expect(third.body).toMatchObject({ code: "insufficient_dollies" });
   });
 
   test("validates input", async () => {
@@ -1043,9 +1043,11 @@ describe("admin", () => {
       "GET",
       `/api/admin/audit?entity=order&entityId=${id}`
     );
+    // startedToday moves the start date, which the audit trail records as a reschedule.
     expect(events.map((e) => e.action)).toEqual([
       "picked_up",
       "delivered",
+      "rescheduled",
       "created",
     ]);
     expect(events[0]).toMatchObject({

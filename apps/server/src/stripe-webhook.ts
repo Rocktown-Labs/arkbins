@@ -11,7 +11,7 @@ import type { Stripe } from "stripe";
 import type { AuthInstance } from "./auth";
 import { applyExtension, isAddOnPayment, markChargePaid } from "./billing";
 import { expireCheckoutSession, fulfillCheckoutSession } from "./checkout";
-import { sendOrderConfirmationEmail } from "./email";
+import { sendOrderConfirmationEmail, skipsEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { EXTRA_WEEK_CENTS, kits } from "./order-policy";
 import { transitionOrder } from "./order-state";
@@ -108,7 +108,7 @@ const handlePaidExtension = async (options: {
   }
   await syncRentalTimeline(options.env, extension.orderId);
   const rental = await rentalForEmail(options.env.DB, extension.orderId);
-  if (rental && !extension.simulated) {
+  if (rental && !skipsEmail(options.env, extension.simulated)) {
     await sendOrderConfirmationEmail(options.env, {
       email: rental.email,
       customerName:

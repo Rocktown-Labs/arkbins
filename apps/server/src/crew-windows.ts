@@ -9,8 +9,15 @@ import { Hono } from "hono";
 import { validator } from "hono/validator";
 import { z } from "zod";
 
-import { withRetry } from "./order-ops";
-import { availabilityQuery, can, kits, windows } from "./order-policy";
+import { capacitySql, withRetry } from "./order-ops";
+import {
+  availabilityQuery,
+  bookingTimeError,
+  can,
+  kits,
+  today,
+  windows,
+} from "./order-policy";
 import type { DeliveryWindow, Role } from "./order-policy";
 import { parse } from "./validation";
 
@@ -36,11 +43,15 @@ const pickupSql = (totes: string) =>
 // Crew minutes already taken in window `slot` on `day`. Arguments are SQL expressions. A booked
 // order has its drop-off and its pickup ahead; a delivered one only its pickup. Checkout holds
 // count like capacitySql counts them, so an unpaid checkout keeps its slot until it expires.
-const loadSql = (day: string, slot: string) => `(SELECT COALESCE(SUM(
+const loadSql = (
+  day: string,
+  slot: string,
+  exclude = ""
+) => `(SELECT COALESCE(SUM(
  CASE WHEN drop_day=${day} THEN ${dropSql("totes")} ELSE 0 END
  + CASE WHEN end_date=${day} THEN ${pickupSql("totes")} ELSE 0 END),0) FROM (
  SELECT CASE WHEN status='booked' THEN start_date END AS drop_day,end_date,totes FROM rental_orders
- WHERE delivery_window=${slot} AND status IN ('booked','delivered') AND (start_date=${day} OR end_date=${day})
+ WHERE delivery_window=${slot} AND status IN ('booked','delivered') AND (start_date=${day} OR end_date=${day})${exclude}
  UNION ALL
  SELECT p.start_date,p.end_date,p.totes FROM pending_orders p
  WHERE p.delivery_window=${slot} AND p.status='pending' AND (p.start_date=${day} OR p.end_date=${day})
@@ -55,10 +66,15 @@ export const crewFitsSql = (
   start: string,
   end: string,
   slot: string,
-  totes: string
-) => `(${crews} IS NULL OR (
- ${loadSql(start, slot)}+${dropSql(totes)}<=${crews}*${WINDOW_MINUTES}
- AND ${loadSql(end, slot)}+${pickupSql(totes)}<=${crews}*${WINDOW_MINUTES}))`;
+  totes: string,
+  // SQL expression for an order to leave out, so a reschedule doesn't count its own stops.
+  except?: string
+) => {
+  const exclude = except ? ` AND id<>${except}` : "";
+  return `(${crews} IS NULL OR (
+ ${loadSql(start, slot, exclude)}+${dropSql(totes)}<=${crews}*${WINDOW_MINUTES}
+ AND ${loadSql(end, slot, exclude)}+${pickupSql(totes)}<=${crews}*${WINDOW_MINUTES}))`;
+};
 
 const endOf = "date(?1,'+'||?2||' days')";
 
@@ -79,6 +95,94 @@ export const windowsOpen = async (
     window: slot,
     open: rows[i]?.results[0]?.fits === 1,
   }));
+};
+
+// Most days the booking calendar asks about at once: six weeks covers any month grid.
+export const MAX_CALENDAR_DAYS = 42;
+
+type DayReason = "past" | "totes" | "dollies" | "donation" | "crew";
+interface DayRow {
+  freeTotes: number;
+  freeDollies: number;
+  freeDonationTotes: number | null;
+  [slot: `w${number}`]: number;
+}
+
+// Free equipment over the whole rental, and which windows still have crew time, for one start
+// date. ?1 start, ?2 rental days, ?3 totes.
+const daySql = `SELECT cap.freeTotes AS freeTotes,cap.freeDollies AS freeDollies,
+ cap.freeDonationTotes AS freeDonationTotes,${windows
+   .map((slot, i) => `${crewFitsSql("?1", endOf, `'${slot}'`, "?3")} AS w${i}`)
+   .join(",")} FROM (${capacitySql}) cap`;
+
+const addDays = (date: string, n: number) => {
+  const d = new Date(`${date}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + n);
+  return d.toISOString().slice(0, 10);
+};
+
+const dayReason = (
+  row: DayRow | undefined,
+  need: { totes: number; dollies: number },
+  openWindows: number
+): DayReason | null => {
+  if ((row?.freeTotes ?? 0) < need.totes) {
+    return "totes";
+  }
+  if ((row?.freeDollies ?? 0) < need.dollies) {
+    return "dollies";
+  }
+  if (
+    row?.freeDonationTotes !== null &&
+    row?.freeDonationTotes !== undefined &&
+    row.freeDonationTotes < 1
+  ) {
+    return "donation";
+  }
+  return openWindows ? null : "crew";
+};
+
+/**
+ * Whether a kit can start on each of `count` days from `from`, with the reason a day is closed
+ * and the windows still open. One batch, one statement per day.
+ */
+export const calendarDays = async (
+  db: D1Database,
+  input: { from: string; count: number; days: number; kit: keyof typeof kits },
+  now = new Date()
+) => {
+  const need = kits[input.kit];
+  const dates = Array.from({ length: input.count }, (_, i) =>
+    addDays(input.from, i)
+  );
+  const first = today(now);
+  const live = dates.filter((date) => date >= first);
+  const statement = db.prepare(daySql);
+  const rows = live.length
+    ? await db.batch<DayRow>(
+        live.map((date) => statement.bind(date, input.days, need.totes))
+      )
+    : [];
+  const byDate = new Map(
+    live.map((date, i) => [date, rows[i]?.results[0]] as const)
+  );
+  return dates.map((date) => {
+    if (date < first) {
+      return { date, open: false, reason: "past" as DayReason, windows: [] };
+    }
+    const row = byDate.get(date);
+    const open = windows.filter(
+      (slot, i) => row?.[`w${i}`] === 1 && !bookingTimeError(date, slot, now)
+    );
+    const timeLeft = windows.some((slot) => !bookingTimeError(date, slot, now));
+    const reason = timeLeft ? dayReason(row, need, open.length) : "past";
+    return {
+      date,
+      open: reason === null,
+      reason,
+      windows: reason === null ? open : [],
+    };
+  });
 };
 
 export const windowFull = async (
@@ -106,6 +210,13 @@ const crewPlanInput = z.strictObject({
 const kitQuery = z.object({
   kit: z.enum(Object.keys(kits) as [string, ...string[]]),
 });
+
+const calendarCount = z.coerce
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_CALENDAR_DAYS)
+  .default(MAX_CALENDAR_DAYS);
 
 interface CrewEnv {
   Bindings: { DB: D1Database };
@@ -143,6 +254,28 @@ export const crewWindows = new Hono<CrewEnv>()
       windowsOpen(c.env.DB, length.data.start, length.data.days, totes)
     );
     return c.json({ windows: open }, 200);
+  })
+  // Public: which start dates a kit can still book, so the calendar greys out full days.
+  .get("/availability/days", async (c) => {
+    const length = availabilityQuery.safeParse({
+      start: c.req.query("from"),
+      weeks: c.req.query("weeks"),
+      days: c.req.query("days"),
+    });
+    const kit = kitQuery.safeParse({ kit: c.req.query("kit") });
+    const count = calendarCount.safeParse(c.req.query("count"));
+    if (!(length.success && kit.success && count.success)) {
+      return c.json({ error: "Invalid availability query" }, 400);
+    }
+    const days = await withRetry(() =>
+      calendarDays(c.env.DB, {
+        from: length.data.start,
+        count: count.data,
+        days: length.data.days,
+        kit: kit.data.kit as keyof typeof kits,
+      })
+    );
+    return c.json({ days }, 200);
   })
   .get("/admin/crew-plan", async (c) => {
     if (!staff(c.var.user)) {

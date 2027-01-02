@@ -38,7 +38,7 @@ const returnNote = (orderId: string) => {
     return "";
   }
   if (query.get("extended") === "1") {
-    return "Payment received. Your new pickup date shows here once Stripe confirms it, usually within a minute.";
+    return "Payment received. Your extra week is booked and the pickup date above moves with it. If it still shows the old date, refresh in a minute.";
   }
   if (query.get("charge") === "paid") {
     return "Payment received. Thanks for settling up.";
@@ -329,7 +329,7 @@ export const OrderBilling = ({
   };
   return (
     <div className="order-billing">
-      {note && <output>{note}</output>}
+      {note && active && <output>{note}</output>}
       {!admin && active && <AddWeek order={order} />}
       <ChargeList
         admin={admin}

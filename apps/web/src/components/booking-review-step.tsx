@@ -46,6 +46,12 @@ const describedBy = (...ids: (string | false)[]) =>
   ids.filter(Boolean).join(" ") || undefined;
 
 // oxlint-disable-next-line complexity -- one review pass renders move pass, agreement and signature together.
+// When the helpers come: the drop-off day, or the day and window the customer picked.
+export const helperWhenText = (values: BookingFormValues) =>
+  values.helperDay === "other"
+    ? `${formatReadableDate(values.helperOtherDate)} · ${shortWindowLabel(values.helperOtherWindow)}`
+    : `drop-off day (${formatReadableDate(values.deliveryDate)})`;
+
 export const BookingReviewStep = ({
   values,
   pickupDate,
@@ -60,10 +66,7 @@ export const BookingReviewStep = ({
   const activePkg = MOVE_PACKAGES[values.pkg];
   const { bins: totalBins, dollies: totalDollies } = gearFor(values);
   const longDistance = values.outOfTownMove;
-  const helperWhen =
-    values.helperDay === "other"
-      ? `${formatReadableDate(values.helperOtherDate)} · ${shortWindowLabel(values.helperOtherWindow)}`
-      : `drop-off day (${formatReadableDate(values.deliveryDate)})`;
+  const helperWhen = helperWhenText(values);
   const deliveryCityLine = values.deliveryAddressVerified
     ? `${cityState(values.deliveryCity)} ${values.deliveryZip}`
     : "Select delivery address in Step 3";
@@ -137,7 +140,7 @@ export const BookingReviewStep = ({
             <button
               type="button"
               className="yb-edit"
-              aria-label="Edit schedule"
+              aria-label="Edit dates"
               onClick={() => onEditStep(REVIEW_EDIT_STEP.schedule)}
             >
               Edit dates
@@ -145,7 +148,7 @@ export const BookingReviewStep = ({
             <button
               type="button"
               className="yb-edit"
-              aria-label="Edit delivery and contact"
+              aria-label="Edit addresses"
               onClick={() => onEditStep(REVIEW_EDIT_STEP.details)}
             >
               Edit addresses

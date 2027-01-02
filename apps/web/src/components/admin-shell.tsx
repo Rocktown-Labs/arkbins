@@ -36,6 +36,8 @@ interface AdminShellProps {
   openIssues?: number;
   // Replaces the tab name in the top bar on detail pages (pick & load, drop-off, a tote).
   breadcrumb?: string;
+  // Crew logins see the field tools only: orders, issues and the pick and drop pages.
+  crew?: boolean;
   onSignOut: () => void;
   children: ReactNode;
 }
@@ -47,6 +49,7 @@ export const AdminShell = ({
   activeOrders,
   openIssues,
   breadcrumb,
+  crew = false,
   onSignOut,
   children,
 }: AdminShellProps) => {
@@ -61,7 +64,7 @@ export const AdminShell = ({
         <div className="admin-sidebar-head">
           <Link
             to="/admin"
-            search={{ tab: "overview" }}
+            search={{ tab: crew ? "orders" : "overview" }}
             className="admin-brand"
             onClick={close}
           >
@@ -81,15 +84,17 @@ export const AdminShell = ({
 
         <div className="admin-nav-group">
           <span className="admin-nav-label">Workspace</span>
-          <Link
-            to="/admin"
-            search={{ tab: "overview" }}
-            className={navClass(activeTab === "overview")}
-            onClick={close}
-          >
-            <GridIcon />
-            <span>Overview</span>
-          </Link>
+          {!crew && (
+            <Link
+              to="/admin"
+              search={{ tab: "overview" }}
+              className={navClass(activeTab === "overview")}
+              onClick={close}
+            >
+              <GridIcon />
+              <span>Overview</span>
+            </Link>
+          )}
           <Link
             to="/admin"
             search={{ tab: "orders" }}
@@ -113,24 +118,28 @@ export const AdminShell = ({
               <span className="admin-nav-count">{openIssues}</span>
             )}
           </Link>
-          <Link
-            to="/stickers"
-            search={STICKER_SHEET_DEFAULTS}
-            className="admin-nav-item"
-            onClick={close}
-          >
-            <QrIcon />
-            <span>Add Totes &amp; Stickers</span>
-          </Link>
-          <Link
-            to="/admin"
-            search={{ tab: "inventory" }}
-            className={navClass(activeTab === "inventory")}
-            onClick={close}
-          >
-            <BinIcon />
-            <span>Inventory Ledger</span>
-          </Link>
+          {!crew && (
+            <>
+              <Link
+                to="/stickers"
+                search={STICKER_SHEET_DEFAULTS}
+                className="admin-nav-item"
+                onClick={close}
+              >
+                <QrIcon />
+                <span>Add Totes &amp; Stickers</span>
+              </Link>
+              <Link
+                to="/admin"
+                search={{ tab: "inventory" }}
+                className={navClass(activeTab === "inventory")}
+                onClick={close}
+              >
+                <BinIcon />
+                <span>Inventory Ledger</span>
+              </Link>
+            </>
+          )}
         </div>
 
         <div className="admin-nav-group">
@@ -138,9 +147,11 @@ export const AdminShell = ({
           <Link to="/" className="admin-nav-item" onClick={close}>
             <span>← Public Website</span>
           </Link>
-          <Link to="/book" className="admin-nav-item" onClick={close}>
-            <span>New Booking</span>
-          </Link>
+          {!crew && (
+            <Link to="/book" className="admin-nav-item" onClick={close}>
+              <span>New Booking</span>
+            </Link>
+          )}
         </div>
 
         <div className="admin-sidebar-foot">
@@ -149,7 +160,9 @@ export const AdminShell = ({
               <span className="admin-avatar">{initials(name)}</span>
               <div className="min-w-0">
                 <strong className="truncate-line">{name}</strong>
-                <span className="truncate-line">Admin · {email}</span>
+                <span className="truncate-line">
+                  {crew ? "Crew" : "Admin"} · {email}
+                </span>
               </div>
             </div>
             <button
@@ -175,21 +188,23 @@ export const AdminShell = ({
               {sidebarOpen ? "Close" : "Menu"}
             </button>
             <span className="admin-breadcrumb">
-              Admin /{" "}
+              {crew ? "Crew" : "Admin"} /{" "}
               <strong>{breadcrumb ?? ADMIN_TAB_LABEL[activeTab]}</strong>
             </span>
           </div>
-          <div className="admin-topbar-right">
-            <Link
-              to="/admin"
-              search={{ tab: "inventory" }}
-              hash="register-totes"
-              onClick={close}
-              className="btn btn-primary btn-sm"
-            >
-              + Add Totes
-            </Link>
-          </div>
+          {!crew && (
+            <div className="admin-topbar-right">
+              <Link
+                to="/admin"
+                search={{ tab: "inventory" }}
+                hash="register-totes"
+                onClick={close}
+                className="btn btn-primary btn-sm"
+              >
+                + Add Totes
+              </Link>
+            </div>
+          )}
         </header>
 
         <div className="admin-content">{children}</div>
@@ -198,14 +213,16 @@ export const AdminShell = ({
           className="admin-mobile-tabbar"
           aria-label="Operations Mobile Navigation"
         >
-          <Link
-            to="/admin"
-            search={{ tab: "overview" }}
-            className={tabClass(activeTab === "overview")}
-          >
-            <GridIcon size={18} />
-            <span>Today</span>
-          </Link>
+          {!crew && (
+            <Link
+              to="/admin"
+              search={{ tab: "overview" }}
+              className={tabClass(activeTab === "overview")}
+            >
+              <GridIcon size={18} />
+              <span>Today</span>
+            </Link>
+          )}
           <Link
             to="/admin"
             search={{ tab: "orders" }}
@@ -214,26 +231,30 @@ export const AdminShell = ({
             <ClipboardIcon size={18} />
             <span>Orders</span>
           </Link>
-          <Link
-            to="/stickers"
-            search={STICKER_SHEET_DEFAULTS}
-            className="admin-mobile-tab is-center-scan"
-          >
-            <QrIcon size={20} />
-            <span>Stickers</span>
-          </Link>
+          {!crew && (
+            <Link
+              to="/stickers"
+              search={STICKER_SHEET_DEFAULTS}
+              className="admin-mobile-tab is-center-scan"
+            >
+              <QrIcon size={20} />
+              <span>Stickers</span>
+            </Link>
+          )}
           <Link to="/admin/issues" className={tabClass(activeTab === "issues")}>
             <AlertIcon size={18} />
             <span>Issues</span>
           </Link>
-          <Link
-            to="/admin"
-            search={{ tab: "inventory" }}
-            className={tabClass(activeTab === "inventory")}
-          >
-            <BinIcon size={18} />
-            <span>Ledger</span>
-          </Link>
+          {!crew && (
+            <Link
+              to="/admin"
+              search={{ tab: "inventory" }}
+              className={tabClass(activeTab === "inventory")}
+            >
+              <BinIcon size={18} />
+              <span>Ledger</span>
+            </Link>
+          )}
         </nav>
       </div>
     </div>

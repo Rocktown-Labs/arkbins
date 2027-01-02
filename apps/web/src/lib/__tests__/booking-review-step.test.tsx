@@ -176,7 +176,7 @@ describe("BookingReviewStep", () => {
     );
     fireEvent.click(box);
     expect(handlers.onAcceptChange).toHaveBeenCalledWith(true);
-    fireEvent.click(screen.getByRole("button", { name: "Edit schedule" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit dates" }));
     expect(handlers.onEditStep).toHaveBeenCalledWith(2);
   });
 });

@@ -2141,6 +2141,20 @@ select:focus-visible {
   border-color: transparent;
 }
 
+.cal-day.is-full {
+  background: #f1efea;
+  color: #9aa59f;
+  cursor: not-allowed;
+}
+
+.cal-day.is-full .cal-day-num {
+  text-decoration: line-through;
+}
+
+.cal-day.is-full:hover {
+  border-color: transparent;
+}
+
 .cal-day-tag {
   max-width: 100%;
   overflow: hidden;
@@ -2195,6 +2209,11 @@ select:focus-visible {
 
 .leg-pickup {
   background: var(--ink);
+}
+
+.leg-full {
+  background: #f1efea;
+  border: 1px solid #c9c4b8;
 }
 
 .cal-selected-bar {
@@ -11938,6 +11957,11 @@ fieldset.book-acc-body {
   margin-top: 6px;
   line-height: 1.5;
 }
+.xh-price .xh-when {
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
 .xh-price {
   display: flex;
   flex-wrap: wrap;
@@ -13065,4 +13089,488 @@ fieldset.book-acc-body {
   border-color: #e0a800;
   background: #fff4c2;
   color: #e0a800;
+}
+
+/* Order cards (ops Orders & Dispatch, customer rental page): same surface, type and
+   fact grid as the rental tickets on the dashboard. */
+.oc-card {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  padding: 18px 20px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  overflow-wrap: anywhere;
+}
+
+.oc-head {
+  display: grid;
+  gap: 6px;
+}
+
+.oc-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.oc-ref {
+  font-size: 1.02rem;
+  font-weight: 800;
+  color: var(--ink);
+}
+
+.oc-pkg {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 8px;
+}
+
+.oc-pkg strong {
+  font-size: 1rem;
+  color: var(--ink);
+}
+
+.oc-pkg span {
+  font-size: 0.86rem;
+  color: var(--ink-muted);
+}
+
+.oc-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+  font-size: 0.86rem;
+  color: var(--ink-soft);
+}
+
+.oc-note-warn {
+  background: #fff1e7;
+  border-color: #f4cbb2;
+  color: #a8441c;
+}
+
+.oc-facts {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px 14px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--bg);
+  border: 1px solid var(--border-subtle);
+}
+
+.oc-fact {
+  min-width: 0;
+}
+
+.oc-fact-wide {
+  grid-column: 1 / -1;
+}
+
+.oc-fact dt {
+  margin-bottom: 2px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--ink-muted);
+}
+
+.oc-fact dd {
+  display: grid;
+  gap: 1px;
+  margin: 0;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.oc-fact dd small {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--ink-muted);
+}
+
+.oc-fact dd a {
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+}
+
+.oc-ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.oc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+}
+
+.oc-hint {
+  margin: 0;
+  font-size: 0.82rem;
+  color: var(--ink-muted);
+}
+
+.oc-link {
+  padding: 4px 2px;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: underline;
+  text-decoration-color: var(--border);
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.oc-link:hover {
+  text-decoration-color: currentColor;
+}
+
+.oc-link-danger {
+  margin-left: auto;
+  color: #9f241b;
+}
+
+.oc-panel {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.oc-panel-warn {
+  border-color: #f4cbb2;
+  background: #fffaf6;
+}
+
+.oc-panel-title {
+  margin: 0;
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.oc-form-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+
+.oc-field {
+  display: grid;
+  gap: 4px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.oc-field :is(input, select, textarea),
+.oc-inline-form input {
+  width: 100%;
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+}
+
+.oc-field textarea {
+  min-height: 76px;
+  resize: vertical;
+}
+
+.oc-section {
+  border-top: 1px solid var(--border-subtle);
+  padding-top: 10px;
+}
+
+.oc-section > summary {
+  font-size: 0.86rem;
+  font-weight: 700;
+  color: var(--ink);
+  cursor: pointer;
+}
+
+.oc-issues {
+  display: grid;
+  gap: 8px;
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.oc-issue {
+  display: grid;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 10px;
+  background: var(--bg);
+  font-size: 0.86rem;
+}
+
+.oc-issue p {
+  margin: 0;
+}
+
+.oc-issue-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 8px;
+}
+
+.oc-muted {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.oc-inline-form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.oc-inline-form input {
+  flex: 1 1 220px;
+  width: auto;
+}
+
+.btn-danger {
+  background: #9f241b;
+  color: #fff;
+}
+
+.btn-danger:hover {
+  background: #7f1c15;
+}
+
+.oc-card .btn:disabled,
+.iq .btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+@media (max-width: 720px) {
+  .oc-card {
+    padding: 14px;
+  }
+
+  .oc-facts {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Issue queue */
+.iq {
+  display: grid;
+  gap: 14px;
+}
+
+.iq-filters {
+  display: grid;
+  gap: 8px;
+}
+
+.iq-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+
+.iq-list {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.iq-row {
+  display: grid;
+  gap: 8px;
+  padding: 14px 16px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+
+.iq-row-head,
+.iq-row-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+}
+
+.iq-row-foot {
+  justify-content: space-between;
+}
+
+.iq-date,
+.iq-order {
+  font-size: 0.8rem;
+  color: var(--ink-muted);
+}
+
+.iq-date {
+  margin-left: auto;
+}
+
+.iq-desc,
+.iq-resolution {
+  margin: 0;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.iq-resolution {
+  color: var(--ink-soft);
+}
+
+/* Inventory ledger: stat tiles, filter chips and the register form in the
+   same quiet card language as order cards. */
+.tote-ledger-stats {
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  overflow: hidden;
+}
+.tote-ledger-stats > div {
+  padding: 12px 14px;
+  border-radius: 0;
+  background: var(--surface);
+  box-shadow:
+    inset -1px 0 0 var(--border),
+    inset 0 -1px 0 var(--border);
+}
+.tote-ledger-stats dt {
+  font-size: 0.75rem;
+  color: var(--ink-muted);
+}
+.tote-ledger-stats dd {
+  margin-top: 2px;
+  font-size: 1.35rem;
+  font-variant-numeric: tabular-nums;
+}
+fieldset.ledger-filters {
+  margin-top: 14px;
+}
+.ledger-filters a.member-chip {
+  text-decoration: none;
+}
+.ledger-filters + .field-status,
+.ledger-filters ~ .table-sub {
+  margin-top: 10px;
+}
+#register-totes .field-grid-2 {
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+#register-totes > .btn {
+  justify-self: start;
+  margin-top: 16px;
+}
+
+.oc-clock {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding: 10px 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+}
+.oc-clock-label {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.oc-receipt-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 6px 12px;
+}
+.oc-receipt-lines {
+  display: grid;
+  gap: 6px;
+  margin: 8px 0 0;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+}
+.oc-receipt-line {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 0.9rem;
+}
+.oc-receipt-line dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.oc-receipt-total {
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-weight: 700;
+}
+/* Printing with a receipt open prints only that receipt. */
+@media print {
+  body:has(.oc-receipt) * {
+    visibility: hidden;
+  }
+  body:has(.oc-receipt) .oc-receipt,
+  body:has(.oc-receipt) .oc-receipt * {
+    visibility: visible;
+  }
+  body:has(.oc-receipt) .oc-receipt {
+    position: absolute;
+    inset: 0 0 auto;
+    border: 0;
+  }
+  .oc-receipt-actions {
+    display: none;
+  }
+}
+
+/* Inside a card the grid gap spaces billing; an empty block takes no room. */
+.oc-card .order-billing {
+  margin: 0;
+}
+.oc-card .order-billing:empty {
+  display: none;
+}
+.oc-card .order-billing > .btn {
+  justify-self: start;
+  width: auto;
 }

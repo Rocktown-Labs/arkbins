@@ -13,11 +13,13 @@ import type {
 } from "@cloudflare/workers-types";
 
 import {
+  isOutboxStage,
   sendDeliveryReminderEmail,
   sendPickupNoticeEmail,
   sendReturnProcessedEmail,
   sendReviewRequestEmail,
   sendTotesDeliveredEmail,
+  skipsEmail,
 } from "./email";
 import type { EmailEnv, EmailResult } from "./email";
 import { today } from "./order-policy";
@@ -403,10 +405,14 @@ export const runTimeline = async (
   now: number,
   requestId: string
 ): Promise<number | null> => {
-  const order = await loadOrder(env.DB, orderId);
-  if (!order) {
+  const loaded = await loadOrder(env.DB, orderId);
+  if (!loaded) {
     return null;
   }
+  // A test copy runs the whole email timeline for simulated orders too.
+  const order = skipsEmail(env, loaded.simulated)
+    ? loaded
+    : { ...loaded, simulated: 0 };
   let next: number | null = null;
   const later = (at: number) => {
     next = next === null ? at : Math.min(next, at);
@@ -549,12 +555,17 @@ export const syncActiveTimelines = async (
   const day = today(new Date(now));
   // Bounded by date so orders stuck in a status stop being woken.
   const rows = await env.DB.prepare(
-    `SELECT id FROM rental_orders WHERE simulated=0 AND (
+    `SELECT id FROM rental_orders WHERE (simulated=0 OR ?4) AND (
  (status='booked' AND start_date>=?2) OR
  (status='delivered' AND (end_date>=?3 OR updated_at>=?1)) OR
  (status='picked_up' AND updated_at>=?1))`
   )
-    .bind(since, day, addDays(day, -(PICKUP_NOTICE_GRACE_DAYS + 1)))
+    .bind(
+      since,
+      day,
+      addDays(day, -(PICKUP_NOTICE_GRACE_DAYS + 1)),
+      isOutboxStage(env.ARKBINS_STAGE) ? 1 : 0
+    )
     .all<{ id: string }>();
   const ids = (rows.results ?? []).map((row) => row.id);
   for (let i = 0; i < ids.length; i += SWEEP_BATCH) {

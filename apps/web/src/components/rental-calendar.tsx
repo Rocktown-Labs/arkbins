@@ -18,8 +18,12 @@ interface RentalCalendarProps {
   hasSelection?: boolean;
   /** Current time, refreshed by the caller so the calendar rolls over at midnight. */
   now: Date;
+  /** Days already booked out for this kit; shown greyed out and not selectable. */
+  fullDays?: ReadonlySet<string>;
   onSelectDeliveryDate: (isoDate: string) => void;
 }
+
+const NO_FULL_DAYS: ReadonlySet<string> = new Set();
 
 const WEEKDAYS = ["Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"];
 
@@ -130,8 +134,22 @@ interface MonthGridProps {
   deliveryDate: string;
   pickupDate: string;
   todayIso: string | null;
+  fullDays: ReadonlySet<string>;
   onSelectDeliveryDate: (isoDate: string) => void;
 }
+
+// Base classes for a visible day: the rental's own days keep their colours.
+const dayClasses = (
+  isDelivery: boolean,
+  isPickup: boolean,
+  isInRange: boolean
+) =>
+  [
+    "cal-day",
+    isDelivery && "is-delivery",
+    isPickup && "is-pickup",
+    isInRange && "is-range",
+  ].filter((name): name is string => Boolean(name));
 
 const MonthGrid = ({
   index,
@@ -142,6 +160,7 @@ const MonthGrid = ({
   deliveryDate,
   pickupDate,
   todayIso,
+  fullDays,
   onSelectDeliveryDate,
 }: MonthGridProps) => {
   const label = monthLabelFor(index);
@@ -177,16 +196,7 @@ const MonthGrid = ({
             return <span key={cell.key} className="cal-empty" />;
           }
 
-          const classes = ["cal-day"];
-          if (isDelivery) {
-            classes.push("is-delivery");
-          }
-          if (isPickup) {
-            classes.push("is-pickup");
-          }
-          if (isInRange) {
-            classes.push("is-range");
-          }
+          const classes = dayClasses(isDelivery, isPickup, isInRange);
           let tag: ReactNode = null;
           if (isDelivery) {
             tag = <small className="cal-day-tag">Delivery</small>;
@@ -195,6 +205,25 @@ const MonthGrid = ({
           }
           const name = `${formatReadableDate(iso)}${iso === todayIso ? " (today)" : ""}${isDelivery ? " (Delivery date)" : ""}${isPickup ? " (Pickup date)" : ""}`;
 
+          // A full day stays visible but can't start a rental. Days inside the chosen
+          // rental keep their range colour.
+          const full =
+            cell.bookable &&
+            !(isDelivery || isInRange || isPickup) &&
+            fullDays.has(iso);
+          if (full) {
+            classes.push("is-full");
+            return (
+              <span
+                key={iso}
+                className={classes.join(" ")}
+                title={`${name} (Full)`}
+              >
+                <span className="cal-day-num">{cell.day}</span>
+                <small className="cal-day-tag">Full</small>
+              </span>
+            );
+          }
           if (!cell.bookable) {
             classes.push("is-locked");
             return (
@@ -228,6 +257,7 @@ export const RentalCalendar = ({
   rentalDays,
   hasSelection = true,
   now,
+  fullDays = NO_FULL_DAYS,
   onSelectDeliveryDate,
 }: RentalCalendarProps) => {
   const minDate = getMinDeliveryDate(now);
@@ -263,6 +293,7 @@ export const RentalCalendar = ({
     deliveryDate: hasSelection ? deliveryDate : "",
     pickupDate: hasSelection ? pickupDate : "",
     todayIso,
+    fullDays,
     onSelectDeliveryDate,
   };
 
@@ -330,6 +361,11 @@ export const RentalCalendar = ({
         <span>
           <i className="leg-dot leg-pickup" /> Pickup
         </span>
+        {fullDays.size > 0 && (
+          <span>
+            <i className="leg-dot leg-full" /> Full
+          </span>
+        )}
       </div>
 
       {hasSelection && (

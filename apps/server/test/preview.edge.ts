@@ -271,7 +271,7 @@ const overCapacity = async () => {
   cases.push({
     id: "2a",
     name: "Book past capacity for a date (80 booked, then 40 more)",
-    expected: "409 Insufficient totes",
+    expected: "409 insufficient_totes",
     pass: big.status === 201 && tooMany.status === 409,
     responses: { first: short(big), second: short(tooMany) },
   });
@@ -300,8 +300,8 @@ const totesGone = async () => {
   cases.push({
     id: "2b-totes",
     name: `All totes reserved (${left} left), book 10`,
-    expected: "409 Insufficient totes",
-    pass: r.status === 409 && r.body.error === "Insufficient totes",
+    expected: "409 insufficient_totes",
+    pass: r.status === 409 && r.body.code === "insufficient_totes",
     responses: { attempt: short(r), totesLeft: left },
   });
 };
@@ -335,8 +335,8 @@ const dolliesGone = async (fleet: { tote: number; dolly: number }) => {
     cases.push({
       id: "2b-dollies",
       name: `All dollies reserved (${left.availableDollies} left, ${left.availableTotes} totes free)`,
-      expected: "409 Insufficient dollies",
-      pass: r.status === 409 && r.body.error === "Insufficient dollies",
+      expected: "409 insufficient_dollies",
+      pass: r.status === 409 && r.body.code === "insufficient_dollies",
       responses: { attempt: short(r), left },
     });
   } finally {
