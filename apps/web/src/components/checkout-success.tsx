@@ -498,8 +498,9 @@ export const CheckoutSuccess = ({ sessionId }: { sessionId?: string }) => {
       </div>
       {paid.simulated && (
         <p className="test-card-notice" role="note">
-          Test checkout. No money moved, no emails go out, and nothing will be
-          delivered.
+          {paid.testInbox
+            ? "Test checkout. No money moved and nothing will be delivered. Emails are saved to the test inbox."
+            : "Test checkout. No money moved, no emails go out, and nothing will be delivered."}
         </p>
       )}
       <div className="booked-grid">

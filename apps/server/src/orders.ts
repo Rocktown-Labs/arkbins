@@ -442,7 +442,7 @@ const advanceOrder = async (
  late_reason=CASE WHEN ?1='picked_up' THEN ?9 ELSE late_reason END,
  late_fee_cents=CASE WHEN ?1='picked_up' THEN ?10 ELSE late_fee_cents END,subtotal_cents=subtotal_cents+?10,
  tax_cents=CASE WHEN tax_cents IS NULL OR ?11 IS NULL THEN tax_cents ELSE tax_cents+?11 END,
- total_cents=CASE WHEN total_cents IS NULL OR ?11 IS NULL THEN total_cents ELSE total_cents+?10+?11 END
+ total_cents=CASE WHEN total_cents IS NULL THEN NULL ELSE total_cents+?10+CASE WHEN tax_cents IS NULL OR ?11 IS NULL THEN 0 ELSE ?11 END END
  WHERE id=?6 AND status=?7 RETURNING ${columns}`
       ).bind(
         target ?? null,

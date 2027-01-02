@@ -9,6 +9,7 @@ const paidBody = {
   orderId: "0b7c2f1e-9d7a-4a51-8a3e-3d6c1c9f1a20",
   email: "renter@example.invalid",
   simulated: true,
+  testInbox: false,
   signInEmailSent: false,
   summary: {
     kitName: "2 Bedroom",
@@ -94,8 +95,34 @@ describe("checkout confirmation page", () => {
       screen.getByRole("link", { name: "Download on the App Store" })
     ).toBeTruthy();
     expect(
+      screen.getByText(
+        "Test checkout. No money moved, no emails go out, and nothing will be delivered."
+      )
+    ).toBeTruthy();
+    expect(
       screen.getByRole("link", { name: "Get it on Google Play" })
     ).toBeTruthy();
+  });
+
+  it("notes that test-copy emails go to the test inbox when testInbox is true", async () => {
+    stubApi([Response.json({ ...paidBody, simulated: true, testInbox: true })]);
+    render(<CheckoutSuccess sessionId="cs_test_inbox" />);
+    await flush();
+    expect(
+      screen.getByText(
+        "Test checkout. No money moved and nothing will be delivered. Emails are saved to the test inbox."
+      )
+    ).toBeTruthy();
+    expect(screen.queryByText("no emails go out", { exact: false })).toBeNull();
+  });
+
+  it("hides the test checkout notice on real paid orders", async () => {
+    stubApi([
+      Response.json({ ...paidBody, simulated: false, testInbox: false }),
+    ]);
+    render(<CheckoutSuccess sessionId="cs_live_1" />);
+    await flush();
+    expect(screen.queryByRole("note")).toBeNull();
   });
 
   it("keeps checking while Stripe is still confirming", async () => {
