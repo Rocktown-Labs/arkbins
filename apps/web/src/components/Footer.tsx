@@ -25,11 +25,9 @@ export function Footer() {
           <a href="/#packages">Packages</a>
           <a href="/#how-it-works">How It Works</a>
           <a href="/#faq">FAQ</a>
-          <Link to="/dashboard" search={{ tab: 'overview' }}>Customer Dashboard</Link>
           <Link to="/book">Choose a package</Link>
           <Link to="/terms">Terms</Link>
           <Link to="/privacy">Privacy</Link>
-          <Link to="/admin">Admin</Link>
         </div>
 
         <div className="foot-meta">© 2026 ArkBins · Serving all of Arkansas</div>
