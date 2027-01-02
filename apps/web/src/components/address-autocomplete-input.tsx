@@ -143,6 +143,35 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
             <small>{outOfState ? "Verified · Out of state" : "Verified"}</small>
           </output>
         )}
+        {searchFailed && (
+          <div className="route-err-banner">
+            <output
+              id={error ? `${prefix}-address-error` : undefined}
+              className="route-err"
+            >
+              Couldn’t load address suggestions.
+            </output>
+            <button
+              type="button"
+              className="route-retry"
+              onClick={() => {
+                setSearchFailed(false);
+                setNotice("");
+                setRetry((x) => x + 1);
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {!searchFailed && error && (
+          <output id={`${prefix}-address-error`} className="route-err">
+            {error}
+          </output>
+        )}
+        {!searchFailed && !error && notice && (
+          <output className="route-hint">{notice}</output>
+        )}
         {!verified &&
           items.map((a) => (
             <button
@@ -175,35 +204,6 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
               </span>
             </button>
           ))}
-        {searchFailed && (
-          <div className="route-err-banner">
-            <output
-              id={error ? `${prefix}-address-error` : undefined}
-              className="route-err"
-            >
-              Couldn’t load address suggestions.
-            </output>
-            <button
-              type="button"
-              className="route-retry"
-              onClick={() => {
-                setSearchFailed(false);
-                setNotice("");
-                setRetry((x) => x + 1);
-              }}
-            >
-              Try again
-            </button>
-          </div>
-        )}
-        {!searchFailed && error && (
-          <output id={`${prefix}-address-error`} className="route-err">
-            {error}
-          </output>
-        )}
-        {!searchFailed && !error && notice && (
-          <output className="route-hint">{notice}</output>
-        )}
       </div>
       {verified && (
         <div className="field-group route-unit">

@@ -290,6 +290,35 @@ describe("AddressAutocompleteInput", () => {
     ).toBeNull();
   });
 
+  it("renders field errors above suggestion cards when both are present", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { street: "9 Lawrence Dr", city: "Little Rock", zip: "72205" },
+          ]),
+      })
+    );
+    render(
+      <AddressAutocompleteInput
+        {...baseProps}
+        street="9 Lawrence dr"
+        streetError="Pick your drop-off address from the list."
+      />
+    );
+    await flushSearch();
+    const err = document.querySelector("output.route-err");
+    const option = document.querySelector("button.route-option");
+    if (!(err && option)) {
+      throw new Error("Expected both error output and suggestion option");
+    }
+    expect(err.compareDocumentPosition(option)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
+    );
+  });
+
   it("shows a clean error banner with a compact Try again button when address search fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     render(<AddressAutocompleteInput {...baseProps} street="1200 Main" />);
