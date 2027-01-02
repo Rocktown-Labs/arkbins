@@ -760,6 +760,66 @@ describe("late pickups", () => {
     });
   });
 
+  test("Stripe Tax orders add the late fee to total_cents without local tax", async () => {
+    const id = await deliveredLate(1, { weeks: 2 });
+    await worker.db
+      .prepare(
+        "UPDATE rental_orders SET tax_rate_bps=NULL,tax_cents=1716,total_cents=21616 WHERE id=?1"
+      )
+      .bind(id)
+      .run();
+    const done = await advanceBody(id, "delivered", { lateReason: "customer" });
+    expect(done).toMatchObject({
+      lateDays: 1,
+      lateFeeCents: 4999,
+      lateReason: "customer",
+      status: "picked_up",
+      subtotalCents: 19_900 + 4999,
+      taxCents: 1716,
+      totalCents: 21_616 + 4999,
+    });
+  });
+
+  test("Stripe Tax orders leave totals unchanged when ArkBins was late", async () => {
+    const id = await deliveredLate(1, { weeks: 2 });
+    await worker.db
+      .prepare(
+        "UPDATE rental_orders SET tax_rate_bps=NULL,tax_cents=1716,total_cents=21616 WHERE id=?1"
+      )
+      .bind(id)
+      .run();
+    const done = await advanceBody(id, "delivered", { lateReason: "arkbins" });
+    expect(done).toMatchObject({
+      lateDays: 1,
+      lateFeeCents: 0,
+      lateReason: "arkbins",
+      status: "picked_up",
+      subtotalCents: 19_900,
+      taxCents: 1716,
+      totalCents: 21_616,
+    });
+  });
+
+  test("legacy orders with a stored tax rate add late fee and local tax to total_cents", async () => {
+    const id = await deliveredLate(1, { weeks: 2 });
+    await worker.db
+      .prepare(
+        "UPDATE rental_orders SET tax_rate_bps=1125,tax_cents=2239,total_cents=22139 WHERE id=?1"
+      )
+      .bind(id)
+      .run();
+    const done = await advanceBody(id, "delivered", { lateReason: "customer" });
+    expect(done).toMatchObject({
+      lateDays: 1,
+      lateFeeCents: 4999,
+      lateReason: "customer",
+      status: "picked_up",
+      subtotalCents: 19_900 + 4999,
+      taxCents: 2239 + 562,
+      totalCents: 22_139 + 4999 + 562,
+    });
+  });
+
   test("on-time pickups take no late reason", async () => {
     const { id } = await bookOrder(alex, { weeks: 1 });
     await startedToday(id);

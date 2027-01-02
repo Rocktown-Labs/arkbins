@@ -420,7 +420,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
     if (!sessionId) {
       return c.json({ error: "session_id is required" }, 400);
     }
-    return c.json(await checkoutStatus(c.env.DB, sessionId), 200);
+    return c.json(await checkoutStatus(c.env.DB, sessionId, c.env), 200);
   })
   .post("/api/checkout/cancel", async (c) => {
     const body = z

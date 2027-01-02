@@ -1639,6 +1639,70 @@ describe("sandbox checkout on a live site", () => {
     expect(live.ok).toBe(false);
   });
 
+  test("reports testInbox only for simulated orders on outbox stages", async () => {
+    const sessionId = "cs_test_inbox_flag";
+    const email = "inbox.flag@example.invalid";
+    const created = await createPendingCheckout({
+      db,
+      env: { ORIGIN, STRIPE_SECRET_KEY: STRIPE_KEY },
+      input: parsedBooking({
+        email,
+        kit: "1br",
+        startDate: future(360),
+        deliveryAddress: "77 Test Inbox Rd, Searcy",
+      }),
+      stripe: mockStripe(sessionId),
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) {
+      return;
+    }
+    const auth = createAuth({
+      DB: db,
+      ORIGIN,
+      AUTH_URL,
+      BETTER_AUTH_SECRET: SECRET,
+    });
+    await fulfillCheckoutSession({
+      db,
+      auth,
+      origin: ORIGIN,
+      session: {
+        id: sessionId,
+        mode: "payment",
+        payment_status: "paid",
+        livemode: false,
+        client_reference_id: created.body.orderId,
+        metadata: { orderId: created.body.orderId, simulated: "true" },
+        customer_email: email,
+        customer_details: { email, name: "Inbox Flag" },
+      } as unknown as Stripe.Checkout.Session,
+    });
+    expect(
+      await checkoutStatus(db, sessionId, { ARKBINS_STAGE: "pr-50" })
+    ).toMatchObject({ status: "paid", simulated: true, testInbox: true });
+    expect(
+      await checkoutStatus(db, sessionId, { ARKBINS_STAGE: "local" })
+    ).toMatchObject({ status: "paid", simulated: true, testInbox: true });
+    expect(
+      await checkoutStatus(db, sessionId, { ARKBINS_STAGE: "production" })
+    ).toMatchObject({ status: "paid", simulated: true, testInbox: false });
+    expect(await checkoutStatus(db, sessionId)).toMatchObject({
+      status: "paid",
+      simulated: true,
+      testInbox: false,
+    });
+    await db
+      .prepare(
+        "UPDATE pending_orders SET simulated=0 WHERE stripe_checkout_session_id=?1"
+      )
+      .bind(sessionId)
+      .run();
+    expect(
+      await checkoutStatus(db, sessionId, { ARKBINS_STAGE: "pr-50" })
+    ).toMatchObject({ status: "paid", simulated: false, testInbox: false });
+  });
+
   test("the server reports its payment mode for the web app", async () => {
     const res = await request("/");
     expect(await res.json()).toMatchObject({ paymentsMode: "test" });

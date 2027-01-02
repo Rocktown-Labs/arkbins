@@ -6,7 +6,7 @@ import { z } from "zod";
 import { DISTANCE_FEE_DOLLARS } from "../../../packages/config/booking-coverage";
 import type { AuthInstance } from "./auth";
 import { crewFitsSql, windowFull, windowFullError } from "./crew-windows";
-import { sendOrderConfirmationEmail, skipsEmail } from "./email";
+import { isOutboxStage, sendOrderConfirmationEmail, skipsEmail } from "./email";
 import type { EmailEnv } from "./email";
 import { capacitySql, isUniqueViolation, shortageBody } from "./order-ops";
 import type { Capacity } from "./order-ops";
@@ -933,7 +933,11 @@ const paidSummary = (pending: PendingOrder) => {
   };
 };
 
-export const checkoutStatus = async (db: D1Database, sessionId: string) => {
+export const checkoutStatus = async (
+  db: D1Database,
+  sessionId: string,
+  env?: { ARKBINS_STAGE?: string }
+) => {
   await expireStalePendingOrders(db);
   const pendingRow = await db
     .prepare(
@@ -959,6 +963,8 @@ export const checkoutStatus = async (db: D1Database, sessionId: string) => {
       orderId: pending.rentalOrderId,
       email: account?.email ?? pending.email,
       simulated: Boolean(pending.simulated),
+      testInbox:
+        Boolean(pending.simulated) && isOutboxStage(env?.ARKBINS_STAGE),
       // The webhook emails a sign-in link once the account exists.
       signInEmailSent: Boolean(pending.magicLinkSentAt),
       summary: paidSummary(pending),
