@@ -30,4 +30,15 @@ describe("production UI copy", () => {
     expect(bundles).toContain("349");
     expect(bundles).toContain("499");
   });
+
+  it("omits Admin and Customer Dashboard links from the site footer", () => {
+    const footer = readSource("../../components/Footer.tsx");
+    expect(footer).not.toContain('to="/admin"');
+    expect(footer).not.toContain('to="/dashboard"');
+    expect(footer).not.toContain("Customer Dashboard");
+    expect(footer).not.toContain(">Admin<");
+    expect(footer).toContain('to="/book"');
+    expect(footer).toContain('to="/terms"');
+    expect(footer).toContain('to="/privacy"');
+  });
 });
