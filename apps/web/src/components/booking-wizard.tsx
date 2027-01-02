@@ -9,6 +9,7 @@ import { request as apiRequest } from "../lib/api-request";
 import { authClient } from "../lib/auth-client";
 import {
   addDaysToIsoDate,
+  clearBookingDraft,
   deliveryWindowCode,
   getAvailableDeliveryWindows,
   getMaxDeliveryDate,
@@ -59,6 +60,7 @@ import { calculateOrderPricing, formatCurrency } from "../lib/tax";
 import { useNow } from "../lib/use-now";
 import { AddressAutocompleteInput } from "./address-autocomplete-input";
 import { BookPlanner } from "./book-planner";
+import type { PlannerSection } from "./book-planner";
 import { BookingReviewStep, helperWhenText } from "./booking-review-step";
 import { TestCardNotice } from "./test-card-notice";
 import { TurnstileWidget } from "./turnstile-widget";
@@ -155,17 +157,49 @@ const focusFirstError = (fieldErrors: FieldErrors) => {
   });
 };
 
+const buildInitialTouched = (
+  initialPackage?: PackageKey,
+  initialRentalDays?: RentalDays,
+  initialStep?: BookingStep
+): Set<PlannerSection> => {
+  if ((initialStep ?? 1) >= 3) {
+    return new Set<PlannerSection>([1, 2, 3, 4]);
+  }
+  const next = new Set<PlannerSection>();
+  if (initialRentalDays !== undefined || initialStep === 2) {
+    next.add(1);
+  }
+  if (initialPackage !== undefined) {
+    next.add(2);
+  }
+  return next;
+};
+
+const buildInitialOpen = (
+  initialPackage?: PackageKey,
+  initialRentalDays?: RentalDays,
+  initialStep?: BookingStep
+): PlannerSection => {
+  if (initialStep === 2 && initialPackage) {
+    return 3;
+  }
+  if (initialRentalDays !== undefined && !initialPackage) {
+    return 2;
+  }
+  return 1;
+};
+
 const routeStatusText = (input: {
   request: string;
   ready: boolean;
   route?: { travel: boolean; miles: number };
   routeError: string;
 }): string => {
-  if (!input.request) {
-    return "Select an address from the suggestions.";
+  if (!input.request || input.routeError) {
+    return "";
   }
   if (!input.ready || !input.route) {
-    return input.routeError || "Checking driving distance…";
+    return "Checking address…";
   }
   // Inside the free range there is nothing to tell the customer.
   if (!input.route.travel) {
@@ -185,6 +219,7 @@ export const BookingWizard = ({
   const formTopRef = useRef<HTMLDivElement>(null);
   const stepHeadingRef = useRef<HTMLHeadingElement>(null);
   const [mobileSummaryOpen, setMobileSummaryOpen] = useState(false);
+  const skipProfilePrefill = useRef(false);
 
   const session = authClient.useSession().data?.user;
   const [token, setToken] = useState("");
@@ -193,6 +228,13 @@ export const BookingWizard = ({
   const [failure, setFailure] = useState("");
   const attempt = useRef({ body: "", key: "" });
   const [step, setStep] = useState<BookingStep>(initialStep ?? 1);
+  const [plannerOpen, setPlannerOpen] = useState<PlannerSection>(() =>
+    buildInitialOpen(initialPackage, initialRentalDays, initialStep)
+  );
+  const [plannerTouched, setPlannerTouched] = useState<Set<PlannerSection>>(
+    () => buildInitialTouched(initialPackage, initialRentalDays, initialStep)
+  );
+  const [plannerPrompt, setPlannerPrompt] = useState("");
   const [values, setValues] = useState<BookingFormValues>(() =>
     createInitialBookingValues(
       initialPackage,
@@ -204,13 +246,13 @@ export const BookingWizard = ({
   // A signed-in customer's saved address fills the blank contact fields once.
   const sessionId = session?.id;
   useEffect(() => {
-    if (!sessionId) {
+    if (!sessionId || skipProfilePrefill.current) {
       return;
     }
     let active = true;
     apiRequest<{ profile?: SavedAddress }>("/me/profile")
       .then((r) => {
-        if (active && r.ok && r.body.profile) {
+        if (active && !skipProfilePrefill.current && r.ok && r.body.profile) {
           const saved = r.body.profile;
           setValues((prev) => applySavedAddress(prev, saved));
           // The fill replaces blank fields, so errors recorded for them no longer apply.
@@ -301,6 +343,29 @@ export const BookingWizard = ({
     () => getFurthestValidStep(values),
     [values]
   );
+  const binsConfirmed = plannerTouched.has(2);
+  const dateConfirmed = plannerTouched.has(3);
+  const plannerReady =
+    plannerTouched.has(1) && plannerTouched.has(2) && plannerTouched.has(3);
+  const effectiveFurthestStep: BookingStep = plannerReady
+    ? furthestValidStep
+    : 1;
+  const hasProgress =
+    plannerTouched.size > 0 ||
+    step > 1 ||
+    Boolean(
+      values.fullName ||
+        values.email ||
+        values.phone ||
+        values.deliveryStreet ||
+        values.pickupStreet ||
+        values.notes ||
+        values.helperOn ||
+        values.extraTenBins ||
+        values.extraDollies ||
+        values.blanketPacks ||
+        values.donationBins > 1
+    );
   const activePkg = MOVE_PACKAGES[values.pkg];
   const pickupDate = addDaysToIsoDate(values.deliveryDate, values.rentalDays);
   const { bins: totalBins } = gearFor(values);
@@ -345,15 +410,18 @@ export const BookingWizard = ({
         city: values.pickupCity,
         zip: values.pickupZip,
       });
+  const deliveryKey = values.deliveryAddressVerified
+    ? formatFullAddressLine({
+        street: values.deliveryStreet,
+        city: values.deliveryCity,
+        zip: values.deliveryZip,
+      })
+    : "";
   const request =
     values.deliveryAddressVerified &&
     (values.samePickupAddress || values.pickupAddressVerified)
       ? JSON.stringify({
-          delivery: formatFullAddressLine({
-            street: values.deliveryStreet,
-            city: values.deliveryCity,
-            zip: values.deliveryZip,
-          }),
+          delivery: deliveryKey,
           pickup: values.samePickupAddress
             ? undefined
             : formatFullAddressLine({
@@ -369,8 +437,15 @@ export const BookingWizard = ({
     miles: number;
     city: string;
   }>();
+  const [validatedDelivery, setValidatedDelivery] = useState("");
   const [retry, setRetry] = useState(0);
   const [routeError, setRouteError] = useState("");
+  const dropoffValidated = Boolean(
+    values.deliveryAddressVerified &&
+      deliveryKey &&
+      (validatedDelivery === deliveryKey ||
+        (!values.samePickupAddress && values.pickupAddressVerified))
+  );
   const ready =
     !routeError &&
     route &&
@@ -421,9 +496,7 @@ export const BookingWizard = ({
         );
         if (!r.ok) {
           if (!controller.signal.aborted) {
-            setRouteError(
-              "Could not check driving distance. Please try again."
-            );
+            setRouteError("Couldn’t verify that address. Please try again.");
           }
           return;
         }
@@ -435,12 +508,14 @@ export const BookingWizard = ({
           })
           .parse(await r.json());
         if (!controller.signal.aborted) {
+          const parsedRequest = JSON.parse(request) as { delivery: string };
+          setValidatedDelivery(parsedRequest.delivery);
           setRoute({ ...data, request });
           setValues((v) => ({ ...v, outOfTownMove: data.travel }));
         }
       } catch {
         if (!controller.signal.aborted) {
-          setRouteError("Could not check driving distance. Please try again.");
+          setRouteError("Couldn’t verify that address. Please try again.");
         }
       }
     };
@@ -459,21 +534,28 @@ export const BookingWizard = ({
     current: BookingStep,
     draft: BookingFormValues
   ) => {
+    const base = validateStep(current, draft);
+    if (!base.valid) {
+      return base;
+    }
     if (current === 3 && !ready) {
+      if (request && routeError) {
+        window.requestAnimationFrame(() => {
+          document
+            .querySelector<HTMLElement>("#routeErrorBanner")
+            ?.scrollIntoView({ behavior: "smooth", block: "center" });
+        });
+        return { valid: false, errors: {} };
+      }
       return {
         valid: false,
         errors: {
-          [!values.samePickupAddress &&
-          values.deliveryAddressVerified &&
-          !values.pickupAddressVerified
-            ? "pickupStreet"
-            : "deliveryStreet"]:
-            (request && routeError) ||
-            "Select matching addresses and wait for the distance check.",
+          [!draft.samePickupAddress ? "pickupStreet" : "deliveryStreet"]:
+            "Still verifying your address—try again in a moment.",
         },
       };
     }
-    return validateStep(current, draft);
+    return base;
   };
   const updateField = <K extends keyof BookingFormValues>(
     field: K,
@@ -684,9 +766,46 @@ export const BookingWizard = ({
     });
   };
 
+  const handleClearForm = () => {
+    skipProfilePrefill.current = true;
+    clearBookingDraft();
+    setValues(createInitialBookingValues());
+    setStep(1);
+    setPlannerOpen(1);
+    setPlannerTouched(new Set());
+    setPlannerPrompt("");
+    setErrors({});
+    setRoute(undefined);
+    setValidatedDelivery("");
+    setRouteError("");
+    setFailure("");
+    setTimingNotice("");
+    setHelperOpen(true);
+    setMobileSummaryOpen(false);
+    attempt.current = { body: "", key: "" };
+    scrollToStepTop();
+  };
+
   const handleNextStep = () => {
-    // The planner covers package (1) and dates (2): check both before Details.
+    // The planner covers package (1) and dates (2): require explicit choices before Details.
     if (step <= 2) {
+      if (!plannerTouched.has(1)) {
+        setPlannerOpen(1);
+        setPlannerPrompt("Choose a rental length to continue.");
+        return;
+      }
+      if (!plannerTouched.has(2)) {
+        setPlannerOpen(2);
+        setPlannerPrompt("Choose a bin package to continue.");
+        return;
+      }
+      if (!plannerTouched.has(3)) {
+        setPlannerOpen(3);
+        setPlannerPrompt("Tap a delivery date on the calendar.");
+        return;
+      }
+      setPlannerPrompt("");
+      setPlannerTouched((prev) => new Set(prev).add(4));
       for (const s of [1, 2] as BookingStep[]) {
         const check = validateStep(s, values);
         if (!check.valid) {
@@ -737,6 +856,10 @@ export const BookingWizard = ({
     if (target < step) {
       setErrors({});
       setStep(target);
+      return;
+    }
+    if (target > 2 && !plannerReady) {
+      handleNextStep();
       return;
     }
     for (let s = 1; s < target; s += 1) {
@@ -869,6 +992,10 @@ export const BookingWizard = ({
   const nextMeta = STEP_META[Math.min(shownIndex + 1, STEP_META.length - 1)];
   const nextLabel = nextMeta.shortLabel;
   const dockNextLabel = nextMeta.dockLabel;
+  const nextButtonLabel =
+    showPlanner && !plannerReady ? "Continue →" : `Continue to ${nextLabel} →`;
+  const dockButtonLabel =
+    showPlanner && !plannerReady ? "Next →" : `${dockNextLabel} →`;
   const showBack = !showPlanner;
   const errorCount = Object.values(errors).filter(Boolean).length;
   return (
@@ -894,8 +1021,9 @@ export const BookingWizard = ({
           <nav className="wizard-stepper" aria-label="Booking progress">
             {STEP_META.map((item, index) => {
               const isActive = item.id === shownStep;
-              const isDone = item.id < shownStep && item.id < furthestValidStep;
-              const canJump = item.id <= furthestValidStep;
+              const isDone =
+                item.id < shownStep && item.id < effectiveFurthestStep;
+              const canJump = item.id <= effectiveFurthestStep;
               return (
                 <button
                   key={item.id}
@@ -919,9 +1047,20 @@ export const BookingWizard = ({
               <h2 ref={stepHeadingRef} tabIndex={-1}>
                 {shownIndex + 1}. {currentStepMeta.title}
               </h2>
-              <span className="wizard-step-counter">
-                Step {shownIndex + 1} of {STEP_META.length}
-              </span>
+              <div className="wizard-panel-meta">
+                {hasProgress && (
+                  <button
+                    type="button"
+                    className="wizard-clear-btn"
+                    onClick={handleClearForm}
+                  >
+                    Clear form
+                  </button>
+                )}
+                <span className="wizard-step-counter">
+                  Step {shownIndex + 1} of {STEP_META.length}
+                </span>
+              </div>
             </div>
 
             {step === 5 && !ready && (
@@ -955,6 +1094,20 @@ export const BookingWizard = ({
                   pickupDate={pickupDate}
                   deliveryWindowOptions={deliveryWindowOptions}
                   timingNotice={timingNotice}
+                  openSection={plannerOpen}
+                  touchedSections={plannerTouched}
+                  prompt={plannerPrompt}
+                  onOpenSection={(section) => {
+                    setPlannerPrompt("");
+                    setPlannerOpen(section);
+                  }}
+                  onCompleteSection={(section, next) => {
+                    setPlannerPrompt("");
+                    setPlannerTouched((prev) => new Set(prev).add(section));
+                    if (next) {
+                      setPlannerOpen(next);
+                    }
+                  }}
                   onField={updateField}
                 />
               </div>
@@ -1059,7 +1212,13 @@ export const BookingWizard = ({
                   streetError={errors.deliveryStreet}
                   cityError={errors.deliveryCity}
                   zipError={errors.deliveryZip}
-                  onChange={(patch) =>
+                  onChange={(patch) => {
+                    const deliveryChanged =
+                      patch.verified === false || patch.street !== undefined;
+                    if (deliveryChanged) {
+                      setRouteError("");
+                      setValidatedDelivery("");
+                    }
                     updateFields({
                       ...(patch.street === undefined
                         ? {}
@@ -1076,62 +1235,88 @@ export const BookingWizard = ({
                       ...(patch.verified === undefined
                         ? {}
                         : { deliveryAddressVerified: patch.verified }),
-                    })
-                  }
+                    });
+                    if (deliveryChanged) {
+                      setErrors((prev) => ({
+                        ...prev,
+                        pickupStreet: undefined,
+                        pickupCity: undefined,
+                        pickupZip: undefined,
+                      }));
+                    }
+                  }}
                 />
 
-                <label
-                  className="checkbox-row"
-                  style={{ marginTop: 16, marginBottom: 14 }}
-                >
-                  <input
-                    type="checkbox"
-                    checked={values.samePickupAddress}
-                    onChange={(e) =>
-                      updateField("samePickupAddress", e.target.checked)
-                    }
-                  />
-                  <span>
-                    <strong>
-                      Pick up empty bins from the drop-off address
-                    </strong>
-                  </span>
-                </label>
-                {!values.samePickupAddress && (
-                  <div className="sub-address-block">
-                    <AddressAutocompleteInput
-                      prefix="pickup"
-                      streetLabel="Pickup address"
-                      streetPlaceholder="Street and city or ZIP"
-                      street={values.pickupStreet}
-                      unit={values.pickupUnit}
-                      city={values.pickupCity}
-                      zip={values.pickupZip}
-                      verified={values.pickupAddressVerified}
-                      streetError={errors.pickupStreet}
-                      cityError={errors.pickupCity}
-                      zipError={errors.pickupZip}
-                      onChange={(patch) =>
-                        updateFields({
-                          ...(patch.street === undefined
-                            ? {}
-                            : { pickupStreet: patch.street }),
-                          ...(patch.unit === undefined
-                            ? {}
-                            : { pickupUnit: patch.unit }),
-                          ...(patch.city === undefined
-                            ? {}
-                            : { pickupCity: patch.city }),
-                          ...(patch.zip === undefined
-                            ? {}
-                            : { pickupZip: patch.zip }),
-                          ...(patch.verified === undefined
-                            ? {}
-                            : { pickupAddressVerified: patch.verified }),
-                        })
-                      }
-                    />
-                  </div>
+                {dropoffValidated && (
+                  <>
+                    <label
+                      className="checkbox-row"
+                      style={{ marginTop: 16, marginBottom: 14 }}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={values.samePickupAddress}
+                        onChange={(e) => {
+                          setRouteError("");
+                          updateField("samePickupAddress", e.target.checked);
+                          setErrors((prev) => ({
+                            ...prev,
+                            pickupStreet: undefined,
+                            pickupCity: undefined,
+                            pickupZip: undefined,
+                          }));
+                        }}
+                      />
+                      <span>
+                        <strong>
+                          Pick up empty bins from the drop-off address
+                        </strong>
+                      </span>
+                    </label>
+
+                    {!values.samePickupAddress && (
+                      <div className="sub-address-block">
+                        <AddressAutocompleteInput
+                          prefix="pickup"
+                          streetLabel="Pickup address"
+                          streetPlaceholder="Street and city or ZIP"
+                          street={values.pickupStreet}
+                          unit={values.pickupUnit}
+                          city={values.pickupCity}
+                          zip={values.pickupZip}
+                          verified={values.pickupAddressVerified}
+                          streetError={errors.pickupStreet}
+                          cityError={errors.pickupCity}
+                          zipError={errors.pickupZip}
+                          onChange={(patch) => {
+                            if (
+                              patch.verified === false ||
+                              patch.street !== undefined
+                            ) {
+                              setRouteError("");
+                            }
+                            updateFields({
+                              ...(patch.street === undefined
+                                ? {}
+                                : { pickupStreet: patch.street }),
+                              ...(patch.unit === undefined
+                                ? {}
+                                : { pickupUnit: patch.unit }),
+                              ...(patch.city === undefined
+                                ? {}
+                                : { pickupCity: patch.city }),
+                              ...(patch.zip === undefined
+                                ? {}
+                                : { pickupZip: patch.zip }),
+                              ...(patch.verified === undefined
+                                ? {}
+                                : { pickupAddressVerified: patch.verified }),
+                            });
+                          }}
+                        />
+                      </div>
+                    )}
+                  </>
                 )}
 
                 <p
@@ -1143,13 +1328,16 @@ export const BookingWizard = ({
                   {routeStatus}
                 </p>
                 {routeError && request && (
-                  <button
-                    type="button"
-                    className="btn btn-outline"
-                    onClick={() => setRetry((x) => x + 1)}
-                  >
-                    Retry address check
-                  </button>
+                  <div id="routeErrorBanner" className="route-err-banner">
+                    <output className="route-err">{routeError}</output>
+                    <button
+                      type="button"
+                      className="route-retry"
+                      onClick={() => setRetry((x) => x + 1)}
+                    >
+                      Try again
+                    </button>
+                  </div>
                 )}
                 <div className="field-group" style={{ marginTop: 14 }}>
                   <label htmlFor="delivery-notes">
@@ -1591,7 +1779,7 @@ export const BookingWizard = ({
                   className="btn btn-primary btn-lg"
                   onClick={handleNextStep}
                 >
-                  Continue to {nextLabel} →
+                  {nextButtonLabel}
                 </button>
               ) : (
                 <button
@@ -1610,97 +1798,12 @@ export const BookingWizard = ({
         <aside className="book-summary" aria-label="Order Summary">
           <h2>Order summary</h2>
 
-          <div className="summary-itemized-list">
-            {pricing.lineItems.map((line) => (
-              <div key={line.id} className="summary-line itemized">
-                <div>
-                  <span className="summary-item-title">{line.label}</span>
-                  {line.detail && (
-                    <span className="summary-item-sub">{line.detail}</span>
-                  )}
-                </div>
-                <strong>
-                  {line.isFree ? "Free" : formatCurrency(line.amount)}
-                </strong>
-              </div>
-            ))}
-            {values.helperOn && (
-              <div className="summary-line itemized sum-labor">
-                <div>
-                  <span className="summary-item-title">
-                    Packing &amp; Loading Help
-                  </span>
-                  <span className="summary-item-sub">
-                    {helperLine(values.helperCrew, values.helperHours)} ·{" "}
-                    {helperWhenText(values)}
-                  </span>
-                </div>
-                <strong>{formatCurrency(labor)}</strong>
-              </div>
-            )}
-          </div>
-
-          <div className="summary-divider" />
-
-          <div className="summary-line">
-            <span>{taxRowLabel}</span>
-            <strong>{taxLabel}</strong>
-          </div>
-
-          {REFUNDABLE_DEPOSIT > 0 && (
-            <div className="summary-line">
-              <span>Refundable deposit (held separately)</span>
-              <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
-            </div>
-          )}
-
-          <div className="summary-total">
-            <span>Subtotal</span>
-            <strong>{due}</strong>
-          </div>
-
-          {step < 5 && (
-            <div className="summary-schedule">
-              <div>
-                <span>Drop-off</span>
-                <strong>{formatReadableDate(values.deliveryDate)}</strong>
-              </div>
-              <div>
-                <span>Pickup</span>
-                <strong>{formatReadableDate(pickupDate)}</strong>
-              </div>
-            </div>
-          )}
-
-          {step < 5 && values.deliveryStreet && values.deliveryCity && (
-            <div className="summary-address-mini">
-              <span>Deliver to</span>
-              <strong>
-                {values.deliveryStreet}
-                {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""}
-                {values.deliveryAddressVerified
-                  ? ` · ${cityState(values.deliveryCity)} ${values.deliveryZip}`
-                  : ""}
-              </strong>
-            </div>
-          )}
-        </aside>
-        <div
-          className="mobile-book-summary-dock"
-          aria-label="Order summary bar"
-        >
-          {mobileSummaryOpen && (
-            <div className="mobile-book-summary-sheet">
-              <div className="mobile-summary-sheet-head">
-                <strong>Order summary</strong>
-                <button
-                  type="button"
-                  className="login-text-btn"
-                  onClick={() => setMobileSummaryOpen(false)}
-                >
-                  Done
-                </button>
-              </div>
+          {!binsConfirmed ? (
+            <p className="summary-empty-state">
+              Choose your rental length and bin package to see your price.
+            </p>
+          ) : (
+            <>
               <div className="summary-itemized-list">
                 {pricing.lineItems.map((line) => (
                   <div key={line.id} className="summary-line itemized">
@@ -1730,25 +1833,130 @@ export const BookingWizard = ({
                   </div>
                 )}
               </div>
+
               <div className="summary-divider" />
+
               <div className="summary-line">
                 <span>{taxRowLabel}</span>
                 <strong>{taxLabel}</strong>
               </div>
+
               {REFUNDABLE_DEPOSIT > 0 && (
                 <div className="summary-line">
                   <span>Refundable deposit (held separately)</span>
                   <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
                 </div>
               )}
-              {step < 5 && (
-                <div className="summary-line">
-                  <span>Drop-off → Pickup</span>
+
+              <div className="summary-total">
+                <span>Subtotal</span>
+                <strong>{due}</strong>
+              </div>
+
+              {step < 5 && dateConfirmed && (
+                <div className="summary-schedule">
+                  <div>
+                    <span>Drop-off</span>
+                    <strong>{formatReadableDate(values.deliveryDate)}</strong>
+                  </div>
+                  <div>
+                    <span>Pickup</span>
+                    <strong>{formatReadableDate(pickupDate)}</strong>
+                  </div>
+                </div>
+              )}
+
+              {step < 5 && values.deliveryStreet && values.deliveryCity && (
+                <div className="summary-address-mini">
+                  <span>Deliver to</span>
                   <strong>
-                    {formatReadableDate(values.deliveryDate)} →{" "}
-                    {formatReadableDate(pickupDate)}
+                    {values.deliveryStreet}
+                    {values.deliveryUnit ? `, ${values.deliveryUnit}` : ""}
+                    {values.deliveryAddressVerified
+                      ? ` · ${cityState(values.deliveryCity)} ${values.deliveryZip}`
+                      : ""}
                   </strong>
                 </div>
+              )}
+            </>
+          )}
+        </aside>
+        <div
+          className="mobile-book-summary-dock"
+          aria-label="Order summary bar"
+        >
+          {mobileSummaryOpen && (
+            <div className="mobile-book-summary-sheet">
+              <div className="mobile-summary-sheet-head">
+                <strong>Order summary</strong>
+                <button
+                  type="button"
+                  className="login-text-btn"
+                  onClick={() => setMobileSummaryOpen(false)}
+                >
+                  Done
+                </button>
+              </div>
+              {!binsConfirmed ? (
+                <p className="summary-empty-state">
+                  Choose your rental length and bin package to see your price.
+                </p>
+              ) : (
+                <>
+                  <div className="summary-itemized-list">
+                    {pricing.lineItems.map((line) => (
+                      <div key={line.id} className="summary-line itemized">
+                        <div>
+                          <span className="summary-item-title">
+                            {line.label}
+                          </span>
+                          {line.detail && (
+                            <span className="summary-item-sub">
+                              {line.detail}
+                            </span>
+                          )}
+                        </div>
+                        <strong>
+                          {line.isFree ? "Free" : formatCurrency(line.amount)}
+                        </strong>
+                      </div>
+                    ))}
+                    {values.helperOn && (
+                      <div className="summary-line itemized sum-labor">
+                        <div>
+                          <span className="summary-item-title">
+                            Packing &amp; Loading Help
+                          </span>
+                          <span className="summary-item-sub">
+                            {helperLine(values.helperCrew, values.helperHours)}{" "}
+                            · {helperWhenText(values)}
+                          </span>
+                        </div>
+                        <strong>{formatCurrency(labor)}</strong>
+                      </div>
+                    )}
+                  </div>
+                  <div className="summary-divider" />
+                  <div className="summary-line">
+                    <span>{taxRowLabel}</span>
+                    <strong>{taxLabel}</strong>
+                  </div>
+                  {REFUNDABLE_DEPOSIT > 0 && (
+                    <div className="summary-line">
+                      <span>Refundable deposit (held separately)</span>
+                      <strong>{formatCurrency(REFUNDABLE_DEPOSIT)}</strong>
+                    </div>
+                  )}
+                  {step < 5 && dateConfirmed && (
+                    <div className="summary-line">
+                      <span>Drop-off → Pickup</span>
+                      <strong>
+                        {formatReadableDate(values.deliveryDate)} →{" "}
+                        {formatReadableDate(pickupDate)}
+                      </strong>
+                    </div>
+                  )}
+                </>
               )}
             </div>
           )}
@@ -1775,12 +1983,21 @@ export const BookingWizard = ({
               aria-expanded={mobileSummaryOpen}
               onClick={() => setMobileSummaryOpen((v) => !v)}
             >
-              <span className="mobile-summary-meta">
-                {totalBins} bins · {formatRentalLength(values.rentalDays)}
-              </span>
-              <strong>
-                {due} + tax {mobileSummaryOpen ? "▾" : "▴"}
-              </strong>
+              {binsConfirmed ? (
+                <>
+                  <span className="mobile-summary-meta">
+                    {totalBins} bins · {formatRentalLength(values.rentalDays)}
+                  </span>
+                  <strong>
+                    {due} + tax {mobileSummaryOpen ? "▾" : "▴"}
+                  </strong>
+                </>
+              ) : (
+                <>
+                  <span className="mobile-summary-meta">Step 1 of 4</span>
+                  <strong>Choose bins {mobileSummaryOpen ? "▾" : "▴"}</strong>
+                </>
+              )}
             </button>
             {step < 5 ? (
               <button
@@ -1789,7 +2006,7 @@ export const BookingWizard = ({
                 className="btn btn-primary"
                 onClick={handleNextStep}
               >
-                {dockNextLabel} →
+                {dockButtonLabel}
               </button>
             ) : (
               <button

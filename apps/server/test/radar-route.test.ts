@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test";
 
 import {
+  normalizeAutocompleteQuery,
   resetDispatchHqCache,
   routeFee,
   routeQuote,
@@ -68,9 +69,11 @@ test("autocomplete asks for address-layer results and returns optional units", a
   expect(url.origin + url.pathname).toBe(
     "https://api.radar.io/v1/search/autocomplete"
   );
-  expect(url.searchParams.get("query")).toBe("123 Main St");
-  expect(url.searchParams.get("country")).toBe("US");
-  expect(url.searchParams.get("limit")).toBe("8");
+  expect(url.searchParams.get("query")).toBe("123 Main Street");
+  expect(url.searchParams.get("countryCode")).toBe("US");
+  expect(url.searchParams.get("country")).toBeNull();
+  expect(url.searchParams.get("near")).toBe("35.2506,-91.7362");
+  expect(url.searchParams.get("limit")).toBe("10");
   expect(url.searchParams.get("layers")).toBe("address");
   expect(headers).toEqual({ Authorization: "radar_test_key" });
   expect(list).toEqual([
@@ -85,6 +88,71 @@ test("autocomplete asks for address-layer results and returns optional units", a
     { street: "5 Elm St", city: "Searcy", zip: "72143" },
     { street: "3 Null Unit Way", city: "Searcy", zip: "72143" },
   ]);
+});
+
+test("normalizes trailing street abbreviations without touching internal words or units", () => {
+  expect(normalizeAutocompleteQuery("9 Lawrence dr")).toBe("9 Lawrence Drive");
+  expect(normalizeAutocompleteQuery("9 Lawrence Dr.")).toBe("9 Lawrence Drive");
+  expect(normalizeAutocompleteQuery("9 Lawrence dr, Little Rock")).toBe(
+    "9 Lawrence Drive, Little Rock"
+  );
+  expect(normalizeAutocompleteQuery("  1200   Main  St  ")).toBe(
+    "1200 Main Street"
+  );
+  expect(normalizeAutocompleteQuery("123 Dr")).toBe("123 Dr");
+  expect(normalizeAutocompleteQuery("123 Dr Martin Luther King")).toBe(
+    "123 Dr Martin Luther King"
+  );
+  expect(normalizeAutocompleteQuery("100 St Charles")).toBe("100 St Charles");
+  expect(normalizeAutocompleteQuery("100 Main St Apt 4B")).toBe(
+    "100 Main St Apt 4B"
+  );
+  expect(normalizeAutocompleteQuery("9 Lawrence drive")).toBe(
+    "9 Lawrence drive"
+  );
+});
+
+test("trims ZIP+4 codes, deduplicates suggestions, and caps results at 8", async () => {
+  globalThis.fetch = (() =>
+    Promise.resolve(
+      Response.json(
+        {
+          addresses: [
+            radarAddress({
+              addressLabel: "9 Lawrence Dr",
+              city: "Little Rock",
+              postalCode: "72205-1234",
+            }),
+            radarAddress({
+              addressLabel: "9 Lawrence Dr",
+              city: "Little Rock",
+              postalCode: "72205",
+            }),
+            ...Array.from({ length: 10 }, (_, idx) =>
+              radarAddress({
+                addressLabel: `${idx + 10} Lawrence Dr`,
+                city: "Little Rock",
+                postalCode: "72205",
+              })
+            ),
+          ],
+        },
+        { status: 200, headers: { "content-type": "application/json" } }
+      )
+    )) as typeof fetch;
+
+  const list = await suggestions("radar_test_key", "9 Lawrence dr");
+  expect(list).toHaveLength(8);
+  expect(list[0]).toEqual({
+    street: "9 Lawrence Dr",
+    city: "Little Rock",
+    zip: "72205",
+  });
+  expect(list[1]).toEqual({
+    street: "10 Lawrence Dr",
+    city: "Little Rock",
+    zip: "72205",
+  });
 });
 
 test("autocomplete throws when Radar is unavailable", async () => {

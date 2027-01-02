@@ -7,7 +7,7 @@ CREATE TABLE crew_grants (
 
 -- ASSUME: 10 people on staff, working in crews of 2, so 5 crews per delivery window.
 -- Only fills the plan while nobody has set it; ops can change it at PATCH /api/admin/crew-plan.
-UPDATE crew_plan SET crews = 5, updated_by = 'migration-025' WHERE id = 1 AND crews IS NULL;
+UPDATE crew_plan SET crews = 5, updated_by = 'migration-026' WHERE id = 1 AND crews IS NULL;
 
 -- A reschedule (PATCH /api/orders/:id {action:"reschedule"}) keeps an audit row like a status change.
 CREATE TRIGGER audit_order_rescheduled AFTER UPDATE OF start_date, delivery_window ON rental_orders

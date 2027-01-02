@@ -69,8 +69,9 @@ export const StatewideAndFaq = () => {
             <h2>Delivery and pickup anywhere in Arkansas.</h2>
             <p>
               We deliver to your door and pick up at your new Arkansas address
-              across all 75 counties. Delivery and pickup dates are scheduled in
-              2-hour windows, subject to availability. If either stop is over{" "}
+              across all 75 counties. Delivery and pickup run Monday–Sunday,
+              6:00 AM – 8:00 PM Central, in 2-hour windows, subject to
+              availability. If either stop is over{" "}
               {LONG_DISTANCE_FREE_MILES} driving miles from Searcy, a{" "}
               {LONG_DISTANCE_FEE} distance fee applies once per booking.
             </p>

@@ -64,7 +64,11 @@ describe("route check", () => {
 
 describe("steps", () => {
   test("Details is blocked until the route check is ready", () => {
-    expect(validateUpTo(filled(), 4, false, now)?.step).toBe(3);
+    const blocked = validateUpTo(filled(), 4, false, now);
+    expect(blocked?.step).toBe(3);
+    expect(blocked?.errors.deliveryStreet).toBe(
+      "Still verifying your address—try again in a moment."
+    );
     expect(validateUpTo(filled(), 4, true, now)).toBeNull();
   });
 
@@ -174,6 +178,33 @@ describe("checkout body", () => {
       date: "2027-01-06",
       window: "08-10",
     });
+  });
+
+  test("validates and maps the early and late daily windows", () => {
+    for (const [label, code] of [
+      ["6:00 AM \u2013 8:00 AM", "06-08"],
+      ["6:00 PM \u2013 8:00 PM", "18-20"],
+    ] as const) {
+      const result = validateFullBooking(
+        filled({
+          deliveryWindow: label,
+          pickupWindow: label,
+        }),
+        now
+      );
+      expect(result.valid).toBe(true);
+      if (!result.sanitized) {
+        throw new Error(`expected valid booking for ${code}`);
+      }
+      const body = checkoutBody(
+        result.sanitized,
+        { city: "Searcy" },
+        "x",
+        undefined
+      );
+      expect(body.deliveryWindow).toBe(code);
+      expect(body.agreement.pickup).toBe(label);
+    }
   });
 
   test("leaves helpers out when help is off", () => {

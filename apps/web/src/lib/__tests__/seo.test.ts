@@ -278,6 +278,20 @@ describe("homepage structured data", () => {
     expect(service).toMatchObject({
       name: "Reusable moving bin rental",
       areaServed: { "@type": "State", name: "Arkansas" },
+      hoursAvailable: {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday",
+        ],
+        opens: "06:00",
+        closes: "20:00",
+      },
     });
     expect(
       service?.hasOfferCatalog?.itemListElement.map((offer) => [
@@ -310,6 +324,7 @@ describe("homepage structured data", () => {
   });
 
   it("keeps FAQ answers aligned with booking rules and current pricing", () => {
+    expect(answerFor("Can you deliver")).toContain("6:00 AM – 8:00 PM");
     expect(answerFor("Can you deliver")).toContain(
       "same-day delivery online while a 2-hour window today hasn’t started yet"
     );

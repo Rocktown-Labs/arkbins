@@ -24,7 +24,7 @@ const baseProps = {
 
 const flushSearch = async () => {
   await act(async () => {
-    await vi.advanceTimersByTimeAsync(320);
+    await vi.advanceTimersByTimeAsync(220);
   });
 };
 
@@ -239,7 +239,25 @@ describe("AddressAutocompleteInput", () => {
     expect(document.querySelector(".route-verified")).toBeNull();
   });
 
-  it("shows an empty-result hint and a search error as an output", async () => {
+  it("starts searching at 3 characters", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      json: () =>
+        Promise.resolve([
+          { street: "9 Lawrence Dr", city: "Little Rock", zip: "72205" },
+        ]),
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    render(<AddressAutocompleteInput {...baseProps} street="9 L" />);
+    await flushSearch();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(
+      screen.getByRole("button", { name: /9 Lawrence Dr.*Little Rock, AR 72205/u })
+    ).toBeTruthy();
+  });
+
+  it("shows an empty-result hint and never concatenates it with field errors", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn().mockResolvedValue({ ok: true, json: () => Promise.resolve([]) })
@@ -249,32 +267,67 @@ describe("AddressAutocompleteInput", () => {
     );
     await flushSearch();
     expect(
-      screen.getByText("Include your street number and city or ZIP.")
+      screen.getByText(
+        "No matching address found. Try adding your city or ZIP."
+      )
     ).toBeTruthy();
 
     rerender(
       <AddressAutocompleteInput
         {...baseProps}
         street="1200 Main"
-        streetError="Select a matching address from the suggestions to check your route."
+        streetError="Pick your drop-off address from the list."
       />
     );
     const output = document.querySelector("output.route-err");
-    expect(output?.textContent).toContain(
-      "Select a matching address from the suggestions to check your route."
+    expect(output?.textContent).toBe(
+      "Pick your drop-off address from the list."
     );
-    expect(output?.textContent).toContain(
-      "Include your street number and city or ZIP."
+    expect(
+      screen.queryByText(
+        "No matching address found. Try adding your city or ZIP."
+      )
+    ).toBeNull();
+  });
+
+  it("renders field errors above suggestion cards when both are present", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockResolvedValue({
+        ok: true,
+        json: () =>
+          Promise.resolve([
+            { street: "9 Lawrence Dr", city: "Little Rock", zip: "72205" },
+          ]),
+      })
+    );
+    render(
+      <AddressAutocompleteInput
+        {...baseProps}
+        street="9 Lawrence dr"
+        streetError="Pick your drop-off address from the list."
+      />
+    );
+    await flushSearch();
+    const err = document.querySelector("output.route-err");
+    const option = document.querySelector("button.route-option");
+    if (!(err && option)) {
+      throw new Error("Expected both error output and suggestion option");
+    }
+    expect(err.compareDocumentPosition(option)).toBe(
+      Node.DOCUMENT_POSITION_FOLLOWING
     );
   });
 
-  it("offers a retry when address search is unavailable", async () => {
+  it("shows a clean error banner with a compact Try again button when address search fails", async () => {
     vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new Error("offline")));
     render(<AddressAutocompleteInput {...baseProps} street="1200 Main" />);
     await flushSearch();
+    expect(document.querySelector(".route-err-banner")).toBeTruthy();
     expect(
-      screen.getByText("Address search is unavailable. Please try again.")
+      screen.getByText("Couldn’t load address suggestions.")
     ).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Retry search" })).toBeTruthy();
+    const retry = screen.getByRole("button", { name: "Try again" });
+    expect(retry.className).toContain("route-retry");
   });
 });

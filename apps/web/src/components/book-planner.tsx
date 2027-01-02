@@ -27,6 +27,8 @@ import { shortWindowLabel } from "../lib/packing-help";
 import { formatCurrency } from "../lib/tax";
 import { RentalCalendar } from "./rental-calendar";
 
+export type PlannerSection = 1 | 2 | 3 | 4;
+
 export interface BookPlannerProps {
   values: BookingFormValues;
   errors: FieldErrors;
@@ -34,6 +36,11 @@ export interface BookPlannerProps {
   pickupDate: string;
   deliveryWindowOptions: string[];
   timingNotice: string;
+  openSection?: PlannerSection;
+  touchedSections?: ReadonlySet<PlannerSection>;
+  onOpenSection?: (section: PlannerSection) => void;
+  onCompleteSection?: (section: PlannerSection, next?: PlannerSection) => void;
+  prompt?: string;
   onField: <K extends keyof BookingFormValues>(
     field: K,
     value: BookingFormValues[K]
@@ -64,8 +71,6 @@ export const shortWindow = shortWindowLabel;
 export const plannerLengths = (current: RentalDays) =>
   RENTAL_DAYS_OPTIONS.filter((d) => d !== 30 || current === 30);
 
-type Section = 1 | 2 | 3 | 4;
-
 // Steps 1 and 2 of the wizard validate these; any of them can block Continue.
 const PLANNER_ERROR_FIELDS = [
   "pkg",
@@ -75,13 +80,39 @@ const PLANNER_ERROR_FIELDS = [
   "pickupWindow",
 ] as const;
 
-const useAccordion = () => {
-  const [open, setOpen] = useState<Section>(1);
-  const [touched, setTouched] = useState<Set<Section>>(() => new Set());
-  const touch = (s: Section) => setTouched((prev) => new Set(prev).add(s));
-  const done = (s: Section, next: Section) => {
-    touch(s);
-    setOpen(next);
+const useAccordion = (
+  openSection?: PlannerSection,
+  touchedSections?: ReadonlySet<PlannerSection>,
+  onOpenSection?: (section: PlannerSection) => void,
+  onCompleteSection?: (section: PlannerSection, next?: PlannerSection) => void
+) => {
+  const [localOpen, setLocalOpen] = useState<PlannerSection>(1);
+  const [localTouched, setLocalTouched] = useState<Set<PlannerSection>>(
+    () => new Set()
+  );
+  const open = openSection ?? localOpen;
+  const touched = touchedSections ?? localTouched;
+  const setOpen = (s: PlannerSection) => {
+    if (onOpenSection) {
+      onOpenSection(s);
+    } else {
+      setLocalOpen(s);
+    }
+  };
+  const touch = (s: PlannerSection) => {
+    if (onCompleteSection) {
+      onCompleteSection(s);
+    } else {
+      setLocalTouched((prev) => new Set(prev).add(s));
+    }
+  };
+  const done = (s: PlannerSection, next: PlannerSection) => {
+    if (onCompleteSection) {
+      onCompleteSection(s, next);
+    } else {
+      setLocalTouched((prev) => new Set(prev).add(s));
+      setLocalOpen(next);
+    }
   };
   return { done, open, setOpen, touch, touched };
 };
@@ -93,11 +124,13 @@ const AccordionHead = ({
   section,
   title,
   summary,
+  placeholder,
 }: {
   accordion: Accordion;
-  section: Section;
+  section: PlannerSection;
   title: string;
   summary: string;
+  placeholder: string;
 }) => {
   const { open, setOpen, touched } = accordion;
   const isDone = touched.has(section);
@@ -112,8 +145,12 @@ const AccordionHead = ({
         {isDone ? "✓" : section}
       </span>
       <span className="book-acc-title">{title}</span>
-      <span className="book-acc-summary">{summary}</span>
-      <span className="book-acc-edit">{open === section ? "" : "Edit"}</span>
+      <span className={`book-acc-summary${isDone ? "" : " is-placeholder"}`}>
+        {isDone ? summary : placeholder}
+      </span>
+      <span className="book-acc-edit">
+        {isDone && open !== section ? "Edit" : ""}
+      </span>
     </button>
   );
 };
@@ -125,10 +162,20 @@ export const BookPlanner = ({
   pickupDate,
   deliveryWindowOptions,
   timingNotice,
+  openSection,
+  touchedSections,
+  onOpenSection,
+  onCompleteSection,
+  prompt,
   onField,
 }: BookPlannerProps) => {
-  const accordion = useAccordion();
-  const { open, done, touch } = accordion;
+  const accordion = useAccordion(
+    openSection,
+    touchedSections,
+    onOpenSection,
+    onCompleteSection
+  );
+  const { open, done, touch, touched } = accordion;
   // With Times open, its window errors show under the selects instead.
   const topErrors = PLANNER_ERROR_FIELDS.filter(
     (field) =>
@@ -142,14 +189,19 @@ export const BookPlanner = ({
     values.rentalDays,
     getMinDeliveryDate(now)
   );
-  const dayFull = availability.full.has(values.deliveryDate);
+  const dayFull = touched.has(3) && availability.full.has(values.deliveryDate);
   const roomy = new Set(
     openWindows(availability, values.deliveryDate, deliveryWindowOptions)
   );
 
   return (
     <div className="book-acc">
-      {/* Errors and automatic timing notes stay visible whichever section is open. */}
+      {/* Errors, step prompts, and timing notes stay visible whichever section is open. */}
+      {prompt && (
+        <p className="field-error" role="alert">
+          {prompt}
+        </p>
+      )}
       {topErrors.map((field) => (
         <p key={field} className="field-error">
           {errors[field]}
@@ -169,6 +221,7 @@ export const BookPlanner = ({
           section={1}
           title="Length"
           summary={formatRentalLength(values.rentalDays)}
+          placeholder="Choose length"
         />
         {open === 1 && (
           <fieldset className="book-acc-body">
@@ -176,21 +229,24 @@ export const BookPlanner = ({
               How long do you need the bins?
             </legend>
             <div className={`book-length-pills cols-${lengths.length}`}>
-              {lengths.map((d) => (
-                <button
-                  key={d}
-                  type="button"
-                  aria-pressed={values.rentalDays === d}
-                  className={`book-length-pill${values.rentalDays === d ? " is-on" : ""}`}
-                  onClick={() => {
-                    onField("rentalDays", d);
-                    done(1, 2);
-                  }}
-                >
-                  <strong>{formatRentalLength(d)}</strong>
-                  <small>{lengthNote(d)}</small>
-                </button>
-              ))}
+              {lengths.map((d) => {
+                const active = touched.has(1) && values.rentalDays === d;
+                return (
+                  <button
+                    key={d}
+                    type="button"
+                    aria-pressed={active}
+                    className={`book-length-pill${active ? " is-on" : ""}`}
+                    onClick={() => {
+                      onField("rentalDays", d);
+                      done(1, 2);
+                    }}
+                  >
+                    <strong>{formatRentalLength(d)}</strong>
+                    <small>{lengthNote(d)}</small>
+                  </button>
+                );
+              })}
             </div>
           </fieldset>
         )}
@@ -202,6 +258,7 @@ export const BookPlanner = ({
           section={2}
           title="Bins"
           summary={`${pkg.name} · ${formatCurrency(getPackagePrice(values.pkg, values.rentalDays))}`}
+          placeholder="Choose bins"
         />
         {open === 2 && (
           <fieldset className="book-acc-body">
@@ -211,7 +268,7 @@ export const BookPlanner = ({
             <div className="pkg-radio-list">
               {PACKAGE_ORDER.map((key) => {
                 const p = MOVE_PACKAGES[key];
-                const selected = values.pkg === key;
+                const selected = touched.has(2) && values.pkg === key;
                 return (
                   <button
                     key={key}
@@ -248,12 +305,14 @@ export const BookPlanner = ({
           section={3}
           title="Date"
           summary={`${formatReadableDate(values.deliveryDate)} → ${formatReadableDate(pickupDate)}`}
+          placeholder="Choose date"
         />
         {open === 3 && (
           <div className="book-acc-body">
             <RentalCalendar
               deliveryDate={values.deliveryDate}
               rentalDays={values.rentalDays}
+              hasSelection={touched.has(3)}
               now={now}
               fullDays={availability.full}
               onSelectDeliveryDate={(iso) => {
@@ -271,9 +330,14 @@ export const BookPlanner = ({
           section={4}
           title="Times"
           summary={`Delivery ${shortWindow(values.deliveryWindow)} · pickup ${shortWindow(values.pickupWindow)}`}
+          placeholder="Choose times"
         />
         {open === 4 && (
           <div className="book-acc-body">
+            <p className="book-acc-hint">
+              Delivery &amp; pickup run daily, Monday–Sunday, 6 AM – 8 PM
+              Central.
+            </p>
             <div className="book-times">
               <div className="field-group">
                 <label htmlFor="delivery-window">Delivery time</label>

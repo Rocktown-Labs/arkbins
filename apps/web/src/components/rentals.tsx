@@ -305,11 +305,13 @@ const Login = () => {
 };
 const windowLabel = (value: string) =>
   ({
+    "06-08": "6–8 AM",
     "08-10": "8–10 AM",
     "10-12": "10 AM–12 PM",
     "12-14": "12–2 PM",
     "14-16": "2–4 PM",
     "16-18": "4–6 PM",
+    "18-20": "6–8 PM",
   })[value] ?? value;
 
 export const CheckoutCancel = ({ orderId }: { orderId?: string }) => {

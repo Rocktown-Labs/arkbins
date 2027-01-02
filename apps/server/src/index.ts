@@ -457,7 +457,7 @@ const app = new Hono<{ Bindings: Bindings; Variables: Variables }>()
       return c.json({ error: "Sign in required" }, 401);
     }
     const { id, email, name } = session.user;
-    // An admin grant wins over a crew grant (migration 025); tester logins play their role.
+    // An admin grant wins over a crew grant (migration 026); tester logins play their role.
     const granted = await withRetry(() =>
       c.env.DB.prepare(
         `SELECT CASE WHEN EXISTS(SELECT 1 FROM admin_grants WHERE user_id=?1) THEN 'admin'

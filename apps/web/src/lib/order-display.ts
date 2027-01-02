@@ -69,11 +69,13 @@ export const formatOrderDate = (iso: string) =>
   shortDate.format(new Date(`${iso}T00:00:00Z`));
 
 const WINDOW_TEXT: Record<string, string> = {
+  "06-08": "6:00 AM – 8:00 AM",
   "08-10": "8:00 AM – 10:00 AM",
   "10-12": "10:00 AM – 12:00 PM",
   "12-14": "12:00 PM – 2:00 PM",
   "14-16": "2:00 PM – 4:00 PM",
   "16-18": "4:00 PM – 6:00 PM",
+  "18-20": "6:00 PM – 8:00 PM",
 };
 
 export const windowText = (code: string) => WINDOW_TEXT[code] ?? code;

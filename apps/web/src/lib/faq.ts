@@ -38,7 +38,7 @@ export interface FaqItem {
 export const FAQ_ITEMS: FaqItem[] = [
   {
     q: "Can you deliver on my move date?",
-    a: "You can schedule same-day delivery online while a 2-hour window today hasn’t started yet, otherwise starting tomorrow, and up to 180 days out. Choose a 2-hour delivery window subject to availability.",
+    a: "We deliver and pick up 7 days a week (Monday–Sunday), 6:00 AM – 8:00 PM Central, in 2-hour windows. You can schedule same-day delivery online while a 2-hour window today hasn’t started yet, otherwise starting tomorrow, and up to 180 days out, subject to availability.",
   },
   {
     q: "What is included with every rental?",

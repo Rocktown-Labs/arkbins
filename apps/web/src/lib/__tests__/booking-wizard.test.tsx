@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BookingWizard } from "../../components/booking-wizard";
 import {
-  DELIVERY_WINDOWS,
+  DEFAULT_DELIVERY_WINDOW,
+  DEFAULT_PICKUP_WINDOW,
   addDaysToIsoDate,
   createInitialBookingValues,
   formatReadableDate,
@@ -102,6 +103,82 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("BookingWizard Step 1: guided progression and Clear form", () => {
+  it("steps through Length, Bins, and Date without pre-filling before advancing, and Clear form resets", () => {
+    stubFetch({});
+    render(<BookingWizard />);
+
+    expect(screen.getByText("Choose length")).toBeTruthy();
+    expect(screen.getByText("Choose bins")).toBeTruthy();
+    expect(screen.getByText("Choose date")).toBeTruthy();
+    expect(screen.getByText("Choose times")).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "Choose your rental length and bin package to see your price."
+      ).length
+    ).toBeGreaterThan(0);
+
+    const detailsStepper = screen.getByRole("button", { name: /Details/u });
+    expect(detailsStepper.hasAttribute("disabled")).toBe(true);
+
+    // Clicking Continue before picking anything stays on Step 1 and prompts for Length.
+    fireEvent.click(screen.getByRole("button", { name: "Continue →" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+    expect(
+      screen.getByText("Choose a rental length to continue.")
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /2 weeks/u }));
+    fireEvent.click(screen.getByRole("button", { name: "Continue →" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+    expect(
+      screen.getByText("Choose a bin package to continue.")
+    ).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: /Apartment Move/u }));
+    expect(screen.getByText("Tap a delivery date below")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Continue →" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+    expect(
+      screen.getByText("Tap a delivery date on the calendar.")
+    ).toBeTruthy();
+
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: new RegExp(formatReadableDate(initial.deliveryDate), "u"),
+      })
+    );
+    expect(detailsStepper.hasAttribute("disabled")).toBe(false);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue to Details →" })
+    );
+    expect(screen.getByText("2. Where should we deliver?")).toBeTruthy();
+
+    fireEvent.click(screen.getByRole("button", { name: "Clear form" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+    expect(screen.getByText("Choose length")).toBeTruthy();
+    expect(screen.getByText("Choose bins")).toBeTruthy();
+    expect(screen.getByText("Choose date")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Clear form" })).toBeNull();
+  });
+
+  it("opens Date when arriving with a homepage package link and still requires picking a date", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="apartment" initialStep={2} />);
+
+    expect(screen.getByText("Tap a delivery date below")).toBeTruthy();
+    expect(screen.getByText("Choose date")).toBeTruthy();
+    expect(
+      screen.getByRole("button", { name: /Details/u }).hasAttribute("disabled")
+    ).toBe(true);
+    fireEvent.click(screen.getByRole("button", { name: "Continue →" }));
+    expect(screen.getByText("1. Choose bins & dates")).toBeTruthy();
+    expect(
+      screen.getByText("Tap a delivery date on the calendar.")
+    ).toBeTruthy();
+  });
+});
+
 describe("BookingWizard Step 2: Details address autocomplete", () => {
   it("verifies an out-of-state address with its returned unit, hides the unit until verified, and switches tax copy to Tax", async () => {
     stubFetch({
@@ -117,27 +194,18 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     });
     render(<BookingWizard initialPackage="small-home" initialStep={3} />);
 
-    // Same-address pickup is the default, so only the drop-off field shows.
-    expect(
-      (
-        screen.getByRole("checkbox", {
-          name: /Pick up empty bins/u,
-        }) as HTMLInputElement
-      ).checked
-    ).toBe(true);
+    // Pickup address and checkbox stay hidden until drop-off is selected and validated.
     expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
-    const street = screen.getByLabelText(/Drop-off address/u);
     expect(
-      screen.getByText("Select an address from the suggestions.")
-    ).toBeTruthy();
+      screen.queryByRole("checkbox", { name: /Pick up empty bins/u })
+    ).toBeNull();
+    const street = screen.getByLabelText(/Drop-off address/u);
     expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
 
     fireEvent.change(street, { target: { value: "125 N Main" } });
-    expect(
-      screen.getByText("Select an address from the suggestions.")
-    ).toBeTruthy();
+    expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
     expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
-    await advance(320);
+    await advance(220);
 
     fireEvent.click(
       screen.getByRole("button", { name: /125 N Main St.*Memphis, TN 38103/u })
@@ -145,8 +213,18 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(document.querySelector(".route-verified")).toBeTruthy();
     const unit = screen.getByLabelText(/Apt \/ unit/u) as HTMLInputElement;
     expect(unit.value).toBe("4B");
+    // Still hidden while /api/move-route is validating the drop-off address.
+    expect(
+      screen.queryByRole("checkbox", { name: /Pick up empty bins/u })
+    ).toBeNull();
+    expect(screen.getByText("Checking address…")).toBeTruthy();
     await advance(270);
 
+    const sameCheckbox = screen.getByRole("checkbox", {
+      name: /Pick up empty bins/u,
+    }) as HTMLInputElement;
+    expect(sameCheckbox.checked).toBe(true);
+    expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
     expect(
       screen.getByText(
         "137.4 mi from Searcy for the farthest stop · +$45 distance fee (over 65 mi)"
@@ -180,18 +258,13 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     });
     render(<BookingWizard initialPackage="small-home" initialStep={3} />);
 
-    // Same-address pickup is the default, so only the drop-off field shows.
-    expect(
-      (
-        screen.getByRole("checkbox", {
-          name: /Pick up empty bins/u,
-        }) as HTMLInputElement
-      ).checked
-    ).toBe(true);
     expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
+    expect(
+      screen.queryByRole("checkbox", { name: /Pick up empty bins/u })
+    ).toBeNull();
     const street = screen.getByLabelText(/Drop-off address/u);
     fireEvent.change(street, { target: { value: "1200 Main" } });
-    await advance(320);
+    await advance(220);
     fireEvent.click(
       screen.getByRole("button", {
         name: /1200 Main St.*Little Rock, AR 72201/u,
@@ -202,18 +275,32 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(unit.value).toBe("");
     await advance(270);
 
+    // After validation, checkbox appears checked by default; unchecking reveals Pickup below it.
+    const sameCheckbox = screen.getByRole("checkbox", {
+      name: /Pick up empty bins/u,
+    }) as HTMLInputElement;
+    expect(sameCheckbox.checked).toBe(true);
+    fireEvent.click(sameCheckbox);
+    expect(screen.getByLabelText(/Pickup address/u)).toBeTruthy();
+    fireEvent.click(sameCheckbox);
+    expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
+
     // Inside the free range the distance line stays hidden.
     expect(screen.queryByText(/mi from Searcy/u)).toBeNull();
     expect(document.querySelector("#routeStatus")?.hasAttribute("hidden")).toBe(
       true
     );
+    await advance(270);
+    const routeCallsBeforeUnit = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/api/move-route")
+    ).length;
     fireEvent.change(unit, { target: { value: "4A" } });
     await advance(320);
     expect(
       fetchMock.mock.calls.filter(([url]) =>
         String(url).endsWith("/api/move-route")
       )
-    ).toHaveLength(1);
+    ).toHaveLength(routeCallsBeforeUnit);
     const aside = screen.getByRole("complementary", {
       name: "Order Summary",
     });
@@ -227,8 +314,25 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(document.querySelector(".route-verified")).toBeNull();
     expect(screen.queryByLabelText(/Apt \/ unit/u)).toBeNull();
     expect(
-      screen.getByText("Select an address from the suggestions.")
+      screen.queryByRole("checkbox", { name: /Pick up empty bins/u })
+    ).toBeNull();
+    expect(screen.queryByLabelText(/Pickup address/u)).toBeNull();
+  });
+
+  it("shows a clean single error when continuing before picking a drop-off address", () => {
+    stubFetch({});
+    render(<BookingWizard initialPackage="small-home" initialStep={3} />);
+
+    fireEvent.change(screen.getByLabelText(/Drop-off address/u), {
+      target: { value: "9 Lawrence dr" },
+    });
+    fireEvent.click(
+      screen.getAllByRole("button", { name: /Continue to Extras/u })[0]
+    );
+    expect(
+      screen.getByText("Pick your drop-off address from the list.")
     ).toBeTruthy();
+    expect(screen.queryByText(/Select matching addresses/u)).toBeNull();
   });
 });
 
@@ -371,12 +475,12 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     const win = screen.getByLabelText("Arrival window") as HTMLSelectElement;
     expect(day.value).toBe(nextDay);
     expect(day.min).toBe(initial.deliveryDate);
-    expect(win.value).toBe(DELIVERY_WINDOWS[1]);
+    expect(win.value).toBe(DEFAULT_DELIVERY_WINDOW);
 
     fireEvent.change(day, { target: { value: dayAfter } });
-    fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
+    fireEvent.change(win, { target: { value: DEFAULT_PICKUP_WINDOW } });
     expect(day.value).toBe(dayAfter);
-    expect(win.value).toBe(DELIVERY_WINDOWS[2]);
+    expect(win.value).toBe(DEFAULT_PICKUP_WINDOW);
 
     fireEvent.change(day, {
       target: { value: addDaysToIsoDate(initial.deliveryDate, -1) },
@@ -393,7 +497,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     expect(screen.getAllByRole("button", { name: "← Back" })).toHaveLength(2);
 
     fireEvent.change(day, { target: { value: dayAfter } });
-    fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
+    fireEvent.change(win, { target: { value: DEFAULT_PICKUP_WINDOW } });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     const collapsed = screen.getByRole("button", {
       name: "Edit helper details",
@@ -409,7 +513,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     expect(screen.getByRole("button", { name: "Pay" })).toBeTruthy();
     expect(
       screen.getByText(
-        `Labor only · ${formatReadableDate(dayAfter)} · ${shortWindowLabel(DELIVERY_WINDOWS[2])}`
+        `Labor only · ${formatReadableDate(dayAfter)} · ${shortWindowLabel(DEFAULT_PICKUP_WINDOW)}`
       )
     ).toBeTruthy();
   });

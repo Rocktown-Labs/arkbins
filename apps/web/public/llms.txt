@@ -1,0 +1,41 @@
+# ArkBins
+
+> Reusable 27-gallon moving bins delivered to your door and picked up at your new address anywhere in Arkansas. Two-week rentals start at $129.99 and include rolling dollies, QR bin tracking in the ArkBins app, and one free red-lid donation bin. Optional Packing & Loading Help is available nationwide.
+
+## Moving packages
+
+Prices are per rental: 1 week / 2 weeks (standard) / 3 weeks. Each week past two adds $49.99, and 30 days costs the same as 4 weeks.
+
+- [Mini Move](https://arkbins.com/book?package=mini): 10 bins + 1 dolly, best for dorm rooms and partial moves. $80 / $129.99 / $179.98. Moving blankets optional ($15 per 4-pack).
+- [Apartment Move](https://arkbins.com/book?package=apartment): 20 bins + 2 dollies, best for studios and 1-bedroom apartments. $148.99 / $199 / $248.99. Moving blankets included.
+- [Small Home Move](https://arkbins.com/book?package=small-home): 40 bins + 4 dollies, best for 2–3 bedroom homes. $298.99 / $349 / $398.99. Moving blankets included.
+- [Large Home Move](https://arkbins.com/book?package=large-home): 80 bins + 8 dollies, best for homes with 4 or more bedrooms. $448.99 / $499 / $548.99. Moving blankets included.
+
+## Extras
+
+- Extra 10 bins $49.99, extra dolly $15, moving blanket 4-pack $15, extra red-lid donation bin $10.
+- Packing & Loading Help: $55 per helper per hour, 1 to 4 helpers for 2 to 6 hours (3 helpers require at least 3 hours and 4 helpers at least 4 hours). Helpers pack your bins and load bins and furniture into your own SUV, rental truck, or container. Labor only; ArkBins does not bring or drive a moving truck.
+- A one-time $45 distance fee applies if either address is over 65 driving miles from the Searcy dispatch base.
+
+## How it works
+
+- Book online with a 2-hour delivery window, same day while a window today is still open, otherwise from tomorrow and up to 180 days out.
+- Pay the full order total at Stripe Checkout. There is no separate security deposit.
+- Reschedule free with at least 48 hours' notice; confirmed bookings are non-refundable.
+- Every bin and lid is washed, sanitized, dried, and inspected between rentals. Normal scuffs are never billed; replacement fees apply only to lost or destroyed items ($25 per bin, $40 per dolly, $15 per blanket).
+- Fill the red-lid donation bin with gently used clothing, books, or household items and set it out at pickup; ArkBins drops the contents off at a local Arkansas charity.
+
+## ArkBins app
+
+The ArkBins app is the center of every rental, and QR bin tracking comes with it. Scan a bin's QR code to log what's inside, attach a photo, assign it to a room or person, then search "coffee" or "sheets" on move-in night to find the exact bin.
+
+## Service area
+
+Delivery and pickup anywhere in Arkansas, including Little Rock, Conway, Bentonville, Fayetteville, Rogers, Jonesboro, Fort Smith, Hot Springs, Texarkana, and surrounding towns, subject to availability.
+
+## Links
+
+- [Home](https://arkbins.com/)
+- [Book a move](https://arkbins.com/book)
+- [Privacy](https://arkbins.com/privacy)
+- [Terms](https://arkbins.com/terms)

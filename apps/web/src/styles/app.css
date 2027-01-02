@@ -10856,7 +10856,7 @@ body:has(.move-dialog[open]) {
   display: grid;
   gap: 4px;
 }
-.route-options button {
+.route-options button:not(.route-retry) {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -10872,22 +10872,22 @@ body:has(.move-dialog[open]) {
     border-color 0.15s,
     background 0.15s;
 }
-.route-options button strong {
+.route-options button:not(.route-retry) strong {
   font-size: 14px;
   font-weight: 600;
   color: var(--ink);
   line-height: 1.3;
 }
-.route-options button span {
+.route-options button:not(.route-retry) span {
   font-size: 12.5px;
   color: var(--ink-soft);
   line-height: 1.3;
 }
-.route-options button:hover {
+.route-options button:not(.route-retry):hover {
   border-color: var(--ink);
   background: #faf5eb;
 }
-.route-options button:focus-visible {
+.route-options button:not(.route-retry):focus-visible {
   border-color: var(--ink);
   background: #faf5eb;
   outline: 2px solid var(--brand-accent-strong);
@@ -12511,14 +12511,92 @@ fieldset.book-acc-body {
 .route-verified.is-oos small {
   color: #9e3c16;
 }
-.route-options output:not(.route-verified) {
+.route-options output.route-hint {
   font-size: 13px;
   color: var(--ink-soft);
   margin-top: 2px;
 }
-.route-options output.route-err {
+.route-options output.route-err,
+.route-err-banner output.route-err {
   color: #b42318;
+  font-size: 13px;
   font-weight: 500;
+  margin: 0;
+}
+.route-err-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+  padding: 9px 12px;
+  margin-top: 4px;
+  border-radius: 10px;
+  background: #fef3f2;
+  border: 1px solid #fecdca;
+  color: #b42318;
+}
+.route-retry {
+  width: auto;
+  flex-shrink: 0;
+  cursor: pointer;
+  font-family: inherit;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #f0b4ae;
+  background: #fff;
+  color: #b42318;
+  transition:
+    background 0.15s,
+    border-color 0.15s;
+}
+.route-retry:hover {
+  background: #fee4e2;
+  border-color: #d92d20;
+}
+.route-retry:focus-visible {
+  outline: 2px solid #b42318;
+  outline-offset: 2px;
+}
+.book-acc-summary.is-placeholder {
+  color: var(--ink-soft);
+  font-weight: 500;
+}
+.wizard-panel-meta {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+.wizard-clear-btn {
+  cursor: pointer;
+  background: transparent;
+  border: 0;
+  padding: 2px 0;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.wizard-clear-btn:hover {
+  color: var(--ink);
+}
+.wizard-clear-btn:focus-visible {
+  outline: 2px solid var(--brand-accent-strong);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+.summary-empty-state {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+  padding: 12px 0 4px;
 }
 .route-status {
   font-size: 13.5px;

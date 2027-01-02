@@ -12,22 +12,29 @@ import type { HelperDayMode, HelperInput } from "./packing-help";
 
 /** Customer-facing labels. Order and times match the server window codes below. */
 export const DELIVERY_WINDOWS = [
+  "6:00 AM – 8:00 AM",
   "8:00 AM – 10:00 AM",
   "10:00 AM – 12:00 PM",
   "12:00 PM – 2:00 PM",
   "2:00 PM – 4:00 PM",
   "4:00 PM – 6:00 PM",
+  "6:00 PM – 8:00 PM",
 ] as const;
 
 export type DeliveryWindow = (typeof DELIVERY_WINDOWS)[number];
 
+export const DEFAULT_DELIVERY_WINDOW: DeliveryWindow = "10:00 AM – 12:00 PM";
+export const DEFAULT_PICKUP_WINDOW: DeliveryWindow = "12:00 PM – 2:00 PM";
+
 /** Server `deliveryWindow` code ("HH-HH", 24-hour) for each customer label. */
 const WINDOW_CODE_BY_LABEL = {
+  "6:00 AM – 8:00 AM": "06-08",
   "8:00 AM – 10:00 AM": "08-10",
   "10:00 AM – 12:00 PM": "10-12",
   "12:00 PM – 2:00 PM": "12-14",
   "2:00 PM – 4:00 PM": "14-16",
   "4:00 PM – 6:00 PM": "16-18",
+  "6:00 PM – 8:00 PM": "18-20",
 } as const satisfies Record<DeliveryWindow, `${number}-${number}`>;
 
 export type DeliveryWindowCode = (typeof WINDOW_CODE_BY_LABEL)[DeliveryWindow];
@@ -283,7 +290,11 @@ export const reconcileDeliveryTiming = (
       ? values.deliveryDate
       : getDefaultDeliveryDate(now);
   const open = getAvailableDeliveryWindows(date, now);
-  const window = open.find((w) => w === values.deliveryWindow) ?? open[0];
+  const preferredWindow = open.includes(DEFAULT_DELIVERY_WINDOW)
+    ? DEFAULT_DELIVERY_WINDOW
+    : open[0];
+  const window =
+    open.find((w) => w === values.deliveryWindow) ?? preferredWindow;
   if (date === values.deliveryDate && window === values.deliveryWindow) {
     return null;
   }
@@ -418,8 +429,7 @@ export const validateStep = (
     if (deliveryStreetError) {
       errors.deliveryStreet = deliveryStreetError;
     } else if (!values.deliveryAddressVerified) {
-      errors.deliveryStreet =
-        "Select a matching address from the suggestions to check delivery distance.";
+      errors.deliveryStreet = "Pick your drop-off address from the list.";
     }
 
     const deliveryCityError = validateCity(values.deliveryCity);
@@ -436,13 +446,12 @@ export const validateStep = (
         "Enter a valid 5-digit Arkansas ZIP code (71601–72959) or select a verified out-of-state address.";
     }
 
-    if (!values.samePickupAddress) {
+    if (!values.samePickupAddress && values.deliveryAddressVerified) {
       const pickupStreetError = validateStreetAddress(values.pickupStreet);
       if (pickupStreetError) {
         errors.pickupStreet = pickupStreetError;
       } else if (!values.pickupAddressVerified) {
-        errors.pickupStreet =
-          "Select a matching pickup address from the suggestions to check delivery distance.";
+        errors.pickupStreet = "Pick your pickup address from the list.";
       }
       const pickupCityError = validateCity(values.pickupCity);
       if (pickupCityError) {
@@ -576,10 +585,10 @@ export const sanitizeBookingPayload = (
 ): SanitizedBookingPayload => {
   const deliveryWindow = isValidDeliveryWindow(values.deliveryWindow)
     ? values.deliveryWindow
-    : DELIVERY_WINDOWS[1];
+    : DEFAULT_DELIVERY_WINDOW;
   const pickupWindow = isValidDeliveryWindow(values.pickupWindow)
     ? values.pickupWindow
-    : DELIVERY_WINDOWS[2];
+    : DEFAULT_PICKUP_WINDOW;
   const deliveryStreet = sanitizeAddress(values.deliveryStreet);
   const deliveryUnit = sanitizeUnit(values.deliveryUnit);
   const deliveryCity = sanitizeCity(values.deliveryCity) || "Little Rock";
@@ -614,7 +623,7 @@ export const sanitizeBookingPayload = (
   );
   const helperOtherWindow = isValidDeliveryWindow(values.helperOtherWindow)
     ? values.helperOtherWindow
-    : DELIVERY_WINDOWS[1];
+    : DEFAULT_DELIVERY_WINDOW;
   const helperOtherDate = isIsoDateValid(values.helperOtherDate)
     ? values.helperOtherDate
     : values.deliveryDate;
@@ -762,8 +771,8 @@ export const createInitialBookingValues = (
     pkg: selectedPkg,
     rentalDays: rentalDays ?? DEFAULT_RENTAL_DAYS,
     deliveryDate: defaultDate,
-    deliveryWindow: DELIVERY_WINDOWS[1],
-    pickupWindow: DELIVERY_WINDOWS[2],
+    deliveryWindow: DEFAULT_DELIVERY_WINDOW,
+    pickupWindow: DEFAULT_PICKUP_WINDOW,
     fullName: "",
     email: "",
     phone: "",
@@ -772,7 +781,6 @@ export const createInitialBookingValues = (
     deliveryCity: "",
     deliveryZip: "",
     deliveryAddressVerified: false,
-    // Most moves end where the bins were dropped off; a different pickup is opt-in.
     samePickupAddress: true,
     pickupStreet: "",
     pickupUnit: "",
@@ -793,7 +801,7 @@ export const createInitialBookingValues = (
     helperEdited: false,
     helperDay: "same",
     helperOtherDate: addDaysToIsoDate(defaultDate, 1),
-    helperOtherWindow: DELIVERY_WINDOWS[1],
+    helperOtherWindow: DEFAULT_DELIVERY_WINDOW,
     helperQueued: initialHelpers,
     acceptedPolicy: false,
     eSignature: "",
@@ -875,10 +883,13 @@ const restoreHelperSchedule = (
     isValidDeliveryWindow(stored.helperOtherWindow)
       ? stored.helperOtherWindow
       : undefined;
+  const fallbackHelperWindow = openWindows.includes(DEFAULT_DELIVERY_WINDOW)
+    ? DEFAULT_DELIVERY_WINDOW
+    : (openWindows[0] ?? defaults.helperOtherWindow);
   const helperOtherWindow =
     storedWindow && openWindows.includes(storedWindow)
       ? storedWindow
-      : (openWindows[0] ?? defaults.helperOtherWindow);
+      : fallbackHelperWindow;
   return { helperOtherDate, helperOtherWindow };
 };
 

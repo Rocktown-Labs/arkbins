@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 
 import {
+  DEFAULT_DELIVERY_WINDOW,
+  DEFAULT_PICKUP_WINDOW,
   DELIVERY_WINDOWS,
   applySavedAddress,
   createInitialBookingValues,
@@ -36,8 +38,8 @@ const makeValidValues = (
   pkg: "small-home",
   rentalDays: 14,
   deliveryDate: "2026-12-18",
-  deliveryWindow: DELIVERY_WINDOWS[1],
-  pickupWindow: DELIVERY_WINDOWS[2],
+  deliveryWindow: DEFAULT_DELIVERY_WINDOW,
+  pickupWindow: DEFAULT_PICKUP_WINDOW,
   fullName: "Alex Carter",
   email: "alex@example.com",
   phone: "(501) 555-0148",
@@ -66,7 +68,7 @@ const makeValidValues = (
   helperEdited: false,
   helperDay: "same",
   helperOtherDate: "2026-12-19",
-  helperOtherWindow: DELIVERY_WINDOWS[1],
+  helperOtherWindow: DEFAULT_DELIVERY_WINDOW,
   helperQueued: false,
   acceptedPolicy: true,
   eSignature: "Alex Carter",
@@ -146,46 +148,51 @@ describe("multi-step booking validation", () => {
   });
 
   it("offers today only for windows that have not started yet", () => {
-    // 7:59 AM, 8:00 AM, 1:01 PM and 4:00 PM CST on Dec 20.
-    const at759 = new Date("2026-12-20T13:59:00Z");
-    const at800 = new Date("2026-12-20T14:00:00Z");
+    // 5:59 AM, 6:00 AM, 1:01 PM, 4:00 PM, 5:59 PM and 6:00 PM CST on Dec 20.
+    const at559 = new Date("2026-12-20T11:59:00Z");
+    const at600 = new Date("2026-12-20T12:00:00Z");
     const at1301 = new Date("2026-12-20T19:01:00Z");
     const at1600 = new Date("2026-12-20T22:00:00Z");
+    const at1759 = new Date("2026-12-20T23:59:00Z");
+    const at1800 = new Date("2026-12-21T00:00:00Z");
 
-    expect(getAvailableDeliveryWindows("2026-12-20", at759)).toEqual(
+    expect(getAvailableDeliveryWindows("2026-12-20", at559)).toEqual(
       DELIVERY_WINDOWS
     );
-    expect(getAvailableDeliveryWindows("2026-12-20", at800)).toEqual(
+    expect(getAvailableDeliveryWindows("2026-12-20", at600)).toEqual(
       DELIVERY_WINDOWS.slice(1)
     );
     expect(getAvailableDeliveryWindows("2026-12-20", at1301)).toEqual([
       "2:00 PM – 4:00 PM",
       "4:00 PM – 6:00 PM",
+      "6:00 PM – 8:00 PM",
     ]);
-    expect(getAvailableDeliveryWindows("2026-12-20", at1600)).toEqual([]);
-    expect(getAvailableDeliveryWindows("2026-12-19", at759)).toEqual([]);
-    expect(getAvailableDeliveryWindows("2026-12-21", at1600)).toEqual(
+    expect(getAvailableDeliveryWindows("2026-12-20", at1600)).toEqual([
+      "6:00 PM – 8:00 PM",
+    ]);
+    expect(getAvailableDeliveryWindows("2026-12-20", at1800)).toEqual([]);
+    expect(getAvailableDeliveryWindows("2026-12-19", at559)).toEqual([]);
+    expect(getAvailableDeliveryWindows("2026-12-21", at1800)).toEqual(
       DELIVERY_WINDOWS
     );
 
-    // Same day stays bookable until the last window starts.
-    expect(getMinDeliveryDate(at759)).toBe("2026-12-20");
-    expect(getMinDeliveryDate(new Date("2026-12-20T21:59:00Z"))).toBe(
-      "2026-12-20"
-    );
-    expect(getMinDeliveryDate(at1600)).toBe("2026-12-21");
+    // Same day stays bookable until the last window starts (6:00 PM Central).
+    expect(getMinDeliveryDate(at559)).toBe("2026-12-20");
+    expect(getMinDeliveryDate(at1600)).toBe("2026-12-20");
+    expect(getMinDeliveryDate(at1759)).toBe("2026-12-20");
+    expect(getMinDeliveryDate(at1800)).toBe("2026-12-21");
 
-    // Summer: 7:59 AM CDT is 12:59 UTC.
+    // Summer: 5:59 AM CDT is 10:59 UTC.
     expect(
       getAvailableDeliveryWindows(
         "2026-07-01",
-        new Date("2026-07-01T12:59:00Z")
+        new Date("2026-07-01T10:59:00Z")
       )
     ).toEqual(DELIVERY_WINDOWS);
     expect(
       getAvailableDeliveryWindows(
         "2026-07-01",
-        new Date("2026-07-01T13:00:00Z")
+        new Date("2026-07-01T11:00:00Z")
       )
     ).toEqual(DELIVERY_WINDOWS.slice(1));
   });
@@ -201,11 +208,13 @@ describe("multi-step booking validation", () => {
 
   it("maps every delivery label to the server window it describes", () => {
     expect(DELIVERY_WINDOWS.map(deliveryWindowCode)).toEqual([
+      "06-08",
       "08-10",
       "10-12",
       "12-14",
       "14-16",
       "16-18",
+      "18-20",
     ]);
   });
 
@@ -268,19 +277,19 @@ describe("multi-step booking validation", () => {
     // Still valid: nothing to change.
     expect(
       reconcileDeliveryTiming(
-        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[4] },
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[6] },
         at1201
       )
     ).toBeNull();
-    // Today after the last window started: roll to tomorrow.
+    // Today after the last window started (6:00 PM CST): roll to tomorrow.
     expect(
       reconcileDeliveryTiming(
-        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[4] },
-        new Date("2026-12-20T22:00:00Z")
+        { deliveryDate: "2026-12-20", deliveryWindow: DELIVERY_WINDOWS[6] },
+        new Date("2026-12-21T00:00:00Z")
       )
     ).toEqual({
       deliveryDate: "2026-12-21",
-      deliveryWindow: DELIVERY_WINDOWS[4],
+      deliveryWindow: DELIVERY_WINDOWS[6],
     });
   });
 
@@ -329,8 +338,30 @@ describe("multi-step booking validation", () => {
     );
     expect(unverified.valid).toBe(false);
     expect(unverified.errors.deliveryStreet).toBe(
-      "Select a matching address from the suggestions to check delivery distance."
+      "Pick your drop-off address from the list."
     );
+  });
+
+  it("defaults samePickupAddress to true and hides pickup errors until drop-off is verified", () => {
+    expect(createInitialBookingValues().samePickupAddress).toBe(true);
+    const res = validateStep(
+      3,
+      makeValidValues({
+        deliveryAddressVerified: false,
+        samePickupAddress: false,
+        pickupStreet: "",
+        pickupCity: "",
+        pickupZip: "",
+      }),
+      FIXED_NOW
+    );
+    expect(res.valid).toBe(false);
+    expect(res.errors.deliveryStreet).toBe(
+      "Pick your drop-off address from the list."
+    );
+    expect(res.errors.pickupStreet).toBeUndefined();
+    expect(res.errors.pickupCity).toBeUndefined();
+    expect(res.errors.pickupZip).toBeUndefined();
   });
 
   it("locks future steps when Step 3 details are incomplete", () => {
@@ -520,7 +551,7 @@ describe("Packing & Loading Help validation", () => {
         helperOn: true,
         helperDay: "other",
         helperOtherDate: "2026-12-20",
-        helperOtherWindow: DELIVERY_WINDOWS[1],
+        helperOtherWindow: DEFAULT_DELIVERY_WINDOW,
       }),
       FIXED_NOW
     );
@@ -546,7 +577,7 @@ describe("Packing & Loading Help validation", () => {
         helperOn: true,
         helperDay: "other",
         helperOtherDate: "2026-12-16",
-        helperOtherWindow: DELIVERY_WINDOWS[1],
+        helperOtherWindow: DEFAULT_DELIVERY_WINDOW,
       }),
       FIXED_NOW
     );
@@ -571,7 +602,7 @@ describe("Packing & Loading Help validation", () => {
         helperHours: 3,
         helperDay: "other",
         helperOtherDate: "2026-12-20",
-        helperOtherWindow: DELIVERY_WINDOWS[2],
+        helperOtherWindow: DEFAULT_PICKUP_WINDOW,
       })
     );
     expect(other.helpers).toEqual({
@@ -588,7 +619,7 @@ describe("Packing & Loading Help validation", () => {
         helperOn: true,
         helperDay: "other",
         helperOtherDate: "2026-12-99",
-        helperOtherWindow: DELIVERY_WINDOWS[2],
+        helperOtherWindow: DEFAULT_PICKUP_WINDOW,
       })
     );
     expect(fallback.helperOtherDate).toBe(fallback.deliveryDate);
@@ -661,7 +692,7 @@ describe("helper defaults and draft recovery", () => {
           updatedAt: FIXED_NOW.toISOString(),
           values: makeValidValues({
             deliveryDate: "2026-12-16",
-            deliveryWindow: DELIVERY_WINDOWS[2],
+            deliveryWindow: "2:00 PM – 4:00 PM",
             helperOn: true,
             helperDay: "other",
             helperOtherDate: "2026-12-16",

@@ -44,7 +44,15 @@ export const ISSUE_LABEL: Record<(typeof ISSUE_CATEGORIES)[number], string> = {
   other: "Something else",
   pickup: "Pickup",
 };
-const WINDOWS = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
+const WINDOWS = [
+  "06-08",
+  "08-10",
+  "10-12",
+  "12-14",
+  "14-16",
+  "16-18",
+  "18-20",
+] as const;
 // Customers can move a booking up to this many days before delivery (server: RESCHEDULE_NOTICE_DAYS).
 const NOTICE_DAYS = 2;
 const DAY_MS = 86_400_000;

@@ -79,9 +79,11 @@ describe("Packing & Loading Help pricing helpers", () => {
     expect(isOutOfStateCity("Memphis, TN")).toBe(true);
     expect(isOutOfStateCity("Little Rock, AR")).toBe(false);
     expect(isOutOfStateCity("")).toBe(false);
+    expect(shortWindowLabel("6:00 AM – 8:00 AM")).toBe("6–8 AM");
     expect(shortWindowLabel("10:00 AM – 12:00 PM")).toBe("10 AM–12 PM");
     expect(shortWindowLabel("12:00 PM – 2:00 PM")).toBe("12–2 PM");
     expect(shortWindowLabel("8:00 AM – 10:00 AM")).toBe("8–10 AM");
+    expect(shortWindowLabel("6:00 PM – 8:00 PM")).toBe("6–8 PM");
     expect(helperCrewMinimumNote).toBe(
       "3 helpers require at least 3 hours and 4 helpers require at least 4 hours"
     );

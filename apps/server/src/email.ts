@@ -32,7 +32,7 @@ export type EmailProviderName = "resend" | "cloudflare" | "log";
 
 export interface EmailBinding {
   send: (message: {
-    from: string | { email: string; name?: string };
+    from: string | { email: string; name: string };
     to: string | string[];
     subject: string;
     html?: string;
@@ -79,6 +79,43 @@ const trim = (value: string | undefined) => value?.trim() ?? "";
 
 export const emailFromAddress = (env: EmailEnv) =>
   trim(env.EMAIL_FROM) || trim(env.RESEND_FROM_EMAIL) || FROM_FALLBACK;
+
+const NAMED_ADDRESS =
+  /^(?:"([^"]+)"|([^<>"]+))\s*<\s*([^<>\s@]+@[^<>\s@]+)\s*>$/u;
+const BARE_BRACKETS = /^<\s*([^<>\s@]+@[^<>\s@]+)\s*>$/u;
+
+export const parseMailbox = (
+  raw: string
+): { email: string; name?: string } => {
+  const trimmed = raw.trim();
+  const named = NAMED_ADDRESS.exec(trimmed);
+  if (named) {
+    const name = (named[1] ?? named[2] ?? "").trim();
+    const email = (named[3] ?? "").trim();
+    return name ? { email, name } : { email };
+  }
+  const bare = BARE_BRACKETS.exec(trimmed);
+  if (bare?.[1]) {
+    return { email: bare[1].trim() };
+  }
+  return { email: trimmed };
+};
+
+export const cloudflareBindingFrom = (
+  env: EmailEnv
+): string | { email: string; name: string } => {
+  const parsed = parseMailbox(emailFromAddress(env));
+  return parsed.name ? { email: parsed.email, name: parsed.name } : parsed.email;
+};
+
+export const cloudflareRestFrom = (
+  env: EmailEnv
+): string | { address: string; name: string } => {
+  const parsed = parseMailbox(emailFromAddress(env));
+  return parsed.name
+    ? { address: parsed.email, name: parsed.name }
+    : parsed.email;
+};
 
 const resendApiKey = (env: EmailEnv) =>
   trim(env.EMAIL_API_KEY) || trim(env.RESEND_API_KEY);
@@ -176,7 +213,7 @@ const sendWithCloudflareBinding = async (
   }
   try {
     await binding.send({
-      from: emailFromAddress(env),
+      from: cloudflareBindingFrom(env),
       to: message.to,
       subject: message.subject,
       text: message.text,
@@ -209,7 +246,7 @@ const sendWithCloudflareRest = async (
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        from: emailFromAddress(env),
+        from: cloudflareRestFrom(env),
         to: message.to,
         subject: message.subject,
         text: message.text,

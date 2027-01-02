@@ -39,6 +39,7 @@ jobs:
           # Keep independent workerd control pipes in separate Bun processes.
           bun test test/orders.test.ts
           bun test test/crew-windows.test.ts
+          bun test test/reschedule.test.ts
           bun test test/checkout.test.ts
           bun test test/turnstile.test.ts
           bun test test/tote-plan.test.ts
@@ -51,6 +52,7 @@ jobs:
           bun test test/pricing.test.ts test/radar-route.test.ts
           bun test test/migration-009.test.ts
           bun test test/migration-015.test.ts
+          bun test test/migration-025.test.ts
           bun test test/order-state.test.ts
           bun test test/queue-consumer.test.ts
           bun test test/stripe-webhook.test.ts
