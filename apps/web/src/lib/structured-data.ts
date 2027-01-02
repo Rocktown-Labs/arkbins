@@ -51,6 +51,20 @@ export const homeStructuredData = {
       description: SERVICE_DESCRIPTION,
       provider: { "@id": `${SITE_URL}/#organization` },
       areaServed: { "@type": "State", name: "Arkansas" },
+      hoursAvailable: {
+        "@type": "OpeningHoursSpecification",
+        dayOfWeek: [
+          "Monday",
+          "Tuesday",
+          "Wednesday",
+          "Thursday",
+          "Friday",
+          "Saturday",
+          "Sunday",
+        ],
+        opens: "06:00",
+        closes: "20:00",
+      },
       hasOfferCatalog: {
         "@type": "OfferCatalog",
         name: "ArkBins moving packages",

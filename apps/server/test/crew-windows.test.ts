@@ -112,9 +112,11 @@ describe("crew windows", () => {
         (w) => [w.window, w.open]
       )
     );
+    expect(open["06-08"]).toBe(true);
     expect(open["10-12"]).toBe(false);
     expect(open["12-14"]).toBe(true);
     expect(open["08-10"]).toBe(true);
+    expect(open["18-20"]).toBe(true);
   });
 
   test("a large move uses the room of several small ones", async () => {

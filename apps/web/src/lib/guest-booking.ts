@@ -4,11 +4,13 @@ import { isPackageKey } from "./bundles";
 import type { PackageKey } from "./bundles";
 
 export const GUEST_WINDOWS = [
+  "06-08",
   "08-10",
   "10-12",
   "12-14",
   "14-16",
   "16-18",
+  "18-20",
 ] as const;
 export type GuestWindow = (typeof GUEST_WINDOWS)[number];
 
@@ -45,11 +47,13 @@ export type GuestFieldErrors = Partial<
 >;
 
 export const WINDOW_LABELS: Record<GuestWindow, string> = {
+  "06-08": "6–8 AM",
   "08-10": "8–10 AM",
   "10-12": "10 AM–12 PM",
   "12-14": "12–2 PM",
   "14-16": "2–4 PM",
   "16-18": "4–6 PM",
+  "18-20": "6–8 PM",
 };
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/u;

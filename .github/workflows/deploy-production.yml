@@ -45,6 +45,7 @@ jobs:
           bun test test/push.test.ts
           bun test test/order-ops.test.ts test/telemetry.test.ts test/email.test.ts test/booking-time.test.ts
           bun test test/booking-followups.test.ts test/rental-timeline.test.ts test/billing.test.ts
+          bun test test/migration-025.test.ts
           bun run build
       - name: Infra typecheck and stage tests
         working-directory: packages/infra

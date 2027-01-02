@@ -79,7 +79,15 @@ export const cities = [
   "Little Rock",
   "Jonesboro",
 ] as const;
-export const windows = ["08-10", "10-12", "12-14", "14-16", "16-18"] as const;
+export const windows = [
+  "06-08",
+  "08-10",
+  "10-12",
+  "12-14",
+  "14-16",
+  "16-18",
+  "18-20",
+] as const;
 export type DeliveryWindow = (typeof windows)[number];
 
 export const helperInput = z

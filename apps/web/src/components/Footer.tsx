@@ -30,7 +30,7 @@ export function Footer() {
           <Link to="/privacy">Privacy</Link>
         </div>
 
-        <div className="foot-meta">© 2026 ArkBins · Serving all of Arkansas</div>
+        <div className="foot-meta">© 2026 ArkBins · Serving all of Arkansas · Daily 6 AM–8 PM Central</div>
       </div>
     </footer>
   )

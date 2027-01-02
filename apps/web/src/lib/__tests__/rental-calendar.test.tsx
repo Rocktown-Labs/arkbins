@@ -65,12 +65,25 @@ describe("RentalCalendar", () => {
   });
 
   it("starts at tomorrow once today's last window has started", () => {
-    // 4:00 PM CST: the 4–6 PM window has started.
-    render(
+    // 5:59 PM CST: the 6–8 PM window is still open.
+    const { rerender } = render(
       <RentalCalendar
         deliveryDate="2026-12-21"
         rentalDays={14}
-        now={new Date("2026-12-20T22:00:00Z")}
+        now={new Date("2026-12-20T23:59:00Z")}
+        onSelectDeliveryDate={() => null}
+      />
+    );
+    expect(
+      screen.getByRole("button", { name: /Dec 20\b.*today/u })
+    ).toBeTruthy();
+
+    // 6:00 PM CST: the 6–8 PM window has started.
+    rerender(
+      <RentalCalendar
+        deliveryDate="2026-12-21"
+        rentalDays={14}
+        now={new Date("2026-12-21T00:00:00Z")}
         onSelectDeliveryDate={() => null}
       />
     );
@@ -83,7 +96,7 @@ describe("RentalCalendar", () => {
       <RentalCalendar
         deliveryDate="2026-12-21"
         rentalDays={30}
-        now={new Date("2026-12-20T22:00:00Z")}
+        now={new Date("2026-12-21T00:00:00Z")}
         onSelectDeliveryDate={() => null}
       />
     );
@@ -114,7 +127,7 @@ describe("RentalCalendar", () => {
   it("moves pickup when the rental length changes", () => {
     const props = {
       deliveryDate: "2026-12-21",
-      now: new Date("2026-12-20T22:00:00Z"),
+      now: new Date("2026-12-21T00:00:00Z"),
       onSelectDeliveryDate: () => null,
     };
     const { rerender } = render(<RentalCalendar {...props} rentalDays={7} />);
@@ -139,7 +152,7 @@ describe("RentalCalendar", () => {
       <RentalCalendar
         deliveryDate="2027-06-18"
         rentalDays={30}
-        now={new Date("2026-12-20T22:00:00Z")}
+        now={new Date("2026-12-21T00:00:00Z")}
         onSelectDeliveryDate={() => null}
       />
     );
