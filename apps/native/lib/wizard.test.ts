@@ -80,7 +80,7 @@ describe("Details address status", () => {
       "212.4 mi from Searcy for the farthest stop · +$45 distance fee (over 65 mi)"
     );
     expect(routeStatus({ pending: true, route: undefined })).toBe(
-      "Checking driving distance…"
+      "Checking address…"
     );
   });
 

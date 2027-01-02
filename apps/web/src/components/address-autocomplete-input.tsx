@@ -33,9 +33,10 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
   const [items, setItems] = useState<Choice[]>([]);
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState("");
+  const [searchFailed, setSearchFailed] = useState(false);
   const { street, verified, prefix } = p;
   useEffect(() => {
-    if (verified || street.trim().length < 4) {
+    if (verified || street.trim().length < 3) {
       return;
     }
     const controller = new AbortController();
@@ -53,19 +54,28 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           }
         );
         if (!r.ok) {
-          setNotice("Address search unavailable. Try again.");
+          if (!controller.signal.aborted) {
+            setItems([]);
+            setSearchFailed(true);
+            setNotice("Couldn’t load address suggestions.");
+          }
           return;
         }
         const result: Choice[] = await r.json();
         if (!controller.signal.aborted) {
           setItems(result);
+          setSearchFailed(false);
           setNotice(
-            result.length ? "" : "Include your street number and city or ZIP."
+            result.length
+              ? ""
+              : "No matching address found. Try adding your city or ZIP."
           );
         }
       } catch {
         if (!controller.signal.aborted) {
-          setNotice("Address search is unavailable. Please try again.");
+          setItems([]);
+          setSearchFailed(true);
+          setNotice("Couldn’t load address suggestions.");
         }
       }
     };
@@ -73,7 +83,7 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
       () => {
         void search();
       },
-      retry ? 200 : 300
+      retry ? 150 : 200
     );
     return () => {
       clearTimeout(timer);
@@ -95,13 +105,14 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           autoComplete="off"
           id={`${prefix}-street`}
           placeholder={p.streetPlaceholder}
-          aria-invalid={Boolean(p.streetError)}
+          aria-invalid={Boolean(error)}
           aria-describedby={error ? `${prefix}-address-error` : undefined}
           aria-required="true"
           value={street}
           onChange={(e) => {
             setItems([]);
             setNotice("");
+            setSearchFailed(false);
             p.onChange({
               street: e.target.value,
               unit: "",
@@ -136,9 +147,11 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
           items.map((a) => (
             <button
               type="button"
+              className="route-option"
               key={a.street + a.city + a.zip + (a.unit ?? "")}
               onClick={() => {
                 setNotice("");
+                setSearchFailed(false);
                 setItems([]);
                 // A saved address keeps its unit when re-verifying the exact same
                 // address; a different suggestion never inherits the old unit.
@@ -162,20 +175,34 @@ export const AddressAutocompleteInput = (p: AddressAutocompleteInputProps) => {
               </span>
             </button>
           ))}
-        {(error || notice) && (
-          <output
-            id={error ? `${prefix}-address-error` : undefined}
-            className={error ? "route-err" : undefined}
-          >
+        {searchFailed && (
+          <div className="route-err-banner">
+            <output
+              id={error ? `${prefix}-address-error` : undefined}
+              className="route-err"
+            >
+              Couldn’t load address suggestions.
+            </output>
+            <button
+              type="button"
+              className="route-retry"
+              onClick={() => {
+                setSearchFailed(false);
+                setNotice("");
+                setRetry((x) => x + 1);
+              }}
+            >
+              Try again
+            </button>
+          </div>
+        )}
+        {!searchFailed && error && (
+          <output id={`${prefix}-address-error`} className="route-err">
             {error}
-            {error && notice ? " " : ""}
-            {notice}
           </output>
         )}
-        {notice.includes("unavailable") && (
-          <button type="button" onClick={() => setRetry((x) => x + 1)}>
-            Retry search
-          </button>
+        {!searchFailed && !error && notice && (
+          <output className="route-hint">{notice}</output>
         )}
       </div>
       {verified && (

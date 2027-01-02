@@ -2,16 +2,51 @@ import { z } from "zod";
 
 import {
   DISPATCH_HQ_ADDRESS,
+  DISPATCH_HQ_NEAR,
   LONG_DISTANCE_FREE_MILES,
 } from "../../../packages/config/booking-coverage";
 
 const METERS_PER_MILE = 1609.344;
 
+const STREET_TYPE_EXPANSIONS: Record<string, string> = {
+  ave: "Avenue",
+  blvd: "Boulevard",
+  cir: "Circle",
+  ct: "Court",
+  dr: "Drive",
+  hwy: "Highway",
+  ln: "Lane",
+  pkwy: "Parkway",
+  pl: "Place",
+  rd: "Road",
+  st: "Street",
+  ter: "Terrace",
+  trl: "Trail",
+  wy: "Way",
+};
+const TRAILING_STREET_TYPE_RE =
+  /^(?<prefix>\d+[A-Za-z0-9-]*\s+.+?\s+)(?<abbr>ave|blvd|cir|ct|dr|hwy|ln|pkwy|pl|rd|st|ter|trl|wy)\.?(?=\s*(?:,|$))/iu;
+
+/** Expands a trailing USPS street-type abbreviation so autocomplete matches sooner. */
+export const normalizeAutocompleteQuery = (value: string): string => {
+  const cleaned = value.trim().replaceAll(/\s+/gu, " ");
+  return cleaned.replace(
+    TRAILING_STREET_TYPE_RE,
+    (match, prefix: string, abbr: string) => {
+      const expanded = STREET_TYPE_EXPANSIONS[abbr.toLowerCase()];
+      return expanded ? `${prefix}${expanded}` : match;
+    }
+  );
+};
+
 const address = z.object({
   addressLabel: z.string(),
   city: z.string(),
   stateCode: z.string().length(2),
-  postalCode: z.string().regex(/^\d{5}$/u),
+  postalCode: z
+    .string()
+    .regex(/^\d{5}(?:-\d{4})?$/u)
+    .transform((zip) => zip.slice(0, 5)),
   countryCode: z.literal("US"),
   layer: z.literal("address"),
   latitude: z.number(),
@@ -24,7 +59,9 @@ export const routeInput = z.object({
   delivery: query,
   pickup: query.optional(),
 });
-export const searchInput = z.object({ query });
+export const searchInput = z.object({
+  query: z.string().trim().min(3).max(200),
+});
 const request = async (
   key: string,
   path: string,
@@ -42,28 +79,43 @@ const request = async (
 export const suggestions = async (key: string, value: string) => {
   const data = z.object({ addresses: z.array(z.unknown()) }).parse(
     await request(key, "search/autocomplete", {
-      query: value,
-      country: "US",
-      limit: "8",
+      query: normalizeAutocompleteQuery(value),
+      countryCode: "US",
+      near: DISPATCH_HQ_NEAR,
+      limit: "10",
       layers: "address",
     })
   );
-  return data.addresses.flatMap((item) => {
+  const seen = new Set<string>();
+  const results: {
+    street: string;
+    city: string;
+    zip: string;
+    unit?: string;
+  }[] = [];
+  for (const item of data.addresses) {
     const parsed = address.safeParse(item);
-    if (!parsed.success) {
-      return [];
+    if (parsed.success) {
+      const a = parsed.data;
+      const unit = a.unit?.trim();
+      const city = a.stateCode === "AR" ? a.city : `${a.city}, ${a.stateCode}`;
+      const keyPart =
+        `${a.addressLabel}|${city}|${a.postalCode}|${unit ?? ""}`.toLowerCase();
+      if (!seen.has(keyPart)) {
+        seen.add(keyPart);
+        results.push({
+          street: a.addressLabel,
+          city,
+          zip: a.postalCode,
+          ...(unit ? { unit } : {}),
+        });
+        if (results.length >= 8) {
+          break;
+        }
+      }
     }
-    const a = parsed.data;
-    const unit = a.unit?.trim();
-    return [
-      {
-        street: a.addressLabel,
-        city: a.stateCode === "AR" ? a.city : `${a.city}, ${a.stateCode}`,
-        zip: a.postalCode,
-        ...(unit ? { unit } : {}),
-      },
-    ];
-  });
+  }
+  return results;
 };
 const locate = async (key: string, value: string) => {
   const data = z.object({ addresses: z.array(z.unknown()) }).parse(

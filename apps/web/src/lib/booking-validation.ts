@@ -429,8 +429,7 @@ export const validateStep = (
     if (deliveryStreetError) {
       errors.deliveryStreet = deliveryStreetError;
     } else if (!values.deliveryAddressVerified) {
-      errors.deliveryStreet =
-        "Select a matching address from the suggestions to check delivery distance.";
+      errors.deliveryStreet = "Pick your drop-off address from the list.";
     }
 
     const deliveryCityError = validateCity(values.deliveryCity);
@@ -447,13 +446,12 @@ export const validateStep = (
         "Enter a valid 5-digit Arkansas ZIP code (71601–72959) or select a verified out-of-state address.";
     }
 
-    if (!values.samePickupAddress) {
+    if (!values.samePickupAddress && values.deliveryAddressVerified) {
       const pickupStreetError = validateStreetAddress(values.pickupStreet);
       if (pickupStreetError) {
         errors.pickupStreet = pickupStreetError;
       } else if (!values.pickupAddressVerified) {
-        errors.pickupStreet =
-          "Select a matching pickup address from the suggestions to check delivery distance.";
+        errors.pickupStreet = "Pick your pickup address from the list.";
       }
       const pickupCityError = validateCity(values.pickupCity);
       if (pickupCityError) {
@@ -783,7 +781,7 @@ export const createInitialBookingValues = (
     deliveryCity: "",
     deliveryZip: "",
     deliveryAddressVerified: false,
-    samePickupAddress: false,
+    samePickupAddress: true,
     pickupStreet: "",
     pickupUnit: "",
     pickupCity: "",

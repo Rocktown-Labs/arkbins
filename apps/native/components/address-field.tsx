@@ -4,9 +4,9 @@ import type { InferResponseType } from "@arkbins/api-client";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
-import { ErrorText, Field, Hint } from "@/components/ui";
+import { Button, ErrorText, Field, Hint } from "@/components/ui";
 import { api } from "@/lib/api";
-import { failure, send } from "@/lib/http";
+import { send } from "@/lib/http";
 import { placeLine } from "@/lib/wizard";
 
 type Choice = Extract<
@@ -35,42 +35,48 @@ export const AddressField = ({
 }) => {
   const [items, setItems] = useState<Choice[]>([]);
   const [notice, setNotice] = useState("");
+  const [searchFailed, setSearchFailed] = useState(false);
+  const [retry, setRetry] = useState(0);
   const { street, verified } = value;
   useEffect(() => {
-    if (verified || street.trim().length < 4) {
+    if (verified || street.trim().length < 3) {
       // oxlint-disable-next-line react/set-state-in-effect -- clear suggestions when the search no longer applies.
       setItems([]);
       return;
     }
     let active = true;
-    const timer = setTimeout(() => {
-      void send<Choice[]>(api["address-search"].$url(), {
-        method: "POST",
-        json: { query: street },
-      }).then((reply) => {
-        if (!active) {
-          return null;
-        }
-        if (!(reply.ok && Array.isArray(reply.body))) {
+    const timer = setTimeout(
+      () => {
+        void send<Choice[]>(api["address-search"].$url(), {
+          method: "POST",
+          json: { query: street },
+        }).then((reply) => {
+          if (!active) {
+            return null;
+          }
+          if (!(reply.ok && Array.isArray(reply.body))) {
+            setItems([]);
+            setSearchFailed(true);
+            setNotice("Couldn’t load address suggestions.");
+            return null;
+          }
+          setItems(reply.body);
+          setSearchFailed(false);
           setNotice(
-            failure(reply, "Address search is unavailable. Try again.")
+            reply.body.length > 0
+              ? ""
+              : "No matching address found. Try adding your city or ZIP."
           );
           return null;
-        }
-        setItems(reply.body);
-        setNotice(
-          reply.body.length > 0
-            ? ""
-            : "Include your street number and city or ZIP."
-        );
-        return null;
-      });
-    }, 300);
+        });
+      },
+      retry ? 150 : 200
+    );
     return () => {
       active = false;
       clearTimeout(timer);
     };
-  }, [street, verified]);
+  }, [street, verified, retry]);
   return (
     <View className="gap-2">
       <Field
@@ -80,15 +86,18 @@ export const AddressField = ({
         textContentType="fullStreetAddress"
         placeholder="Street and city or ZIP"
         error={error}
-        onChangeText={(text) =>
+        onChangeText={(text) => {
+          setItems([]);
+          setNotice("");
+          setSearchFailed(false);
           onChange({
             street: text,
             unit: "",
             verified: false,
             city: "",
             zip: "",
-          })
-        }
+          });
+        }}
       />
       {verified ? (
         <Hint>✓ {placeLine(value.city, value.zip)} · Verified</Hint>
@@ -102,6 +111,9 @@ export const AddressField = ({
               onPress={() => {
                 // Typing already cleared the unit, so a suggestion only
                 // brings its own (website rule).
+                setNotice("");
+                setSearchFailed(false);
+                setItems([]);
                 onChange({
                   street: item.street,
                   unit: item.unit ?? "",
@@ -109,7 +121,6 @@ export const AddressField = ({
                   zip: item.zip,
                   verified: true,
                 });
-                setItems([]);
               }}
               className="border-cream-border active:bg-cream min-h-12 justify-center border-b px-3 py-2"
             >
@@ -124,7 +135,24 @@ export const AddressField = ({
           ))}
         </View>
       ) : null}
-      {!verified && <ErrorText>{notice}</ErrorText>}
+      {!verified && searchFailed ? (
+        <View className="gap-2 rounded-xl border border-[#fecdca] bg-[#fef3f2] p-3">
+          <ErrorText>Couldn’t load address suggestions.</ErrorText>
+          <Button
+            compact
+            tone="secondary"
+            label="Try again"
+            onPress={() => {
+              setSearchFailed(false);
+              setNotice("");
+              setRetry((n) => n + 1);
+            }}
+          />
+        </View>
+      ) : null}
+      {!verified && !searchFailed && !error && notice ? (
+        <Hint>{notice}</Hint>
+      ) : null}
       {verified ? (
         <Field
           label="Apt, suite or unit (optional)"

@@ -141,7 +141,7 @@ export const routeStatus = ({
       ? `${route.miles.toFixed(1)} mi from Searcy for the farthest stop · +${formatPriceCompact(ADDON_PRICING.outOfTownMove)} distance fee (over ${LONG_DISTANCE_FREE_MILES} mi)`
       : undefined;
   }
-  return pending ? "Checking driving distance…" : undefined;
+  return pending ? "Checking address…" : undefined;
 };
 
 /** Verified address line: "Little Rock, AR 72201". */

@@ -64,7 +64,11 @@ describe("route check", () => {
 
 describe("steps", () => {
   test("Details is blocked until the route check is ready", () => {
-    expect(validateUpTo(filled(), 4, false, now)?.step).toBe(3);
+    const blocked = validateUpTo(filled(), 4, false, now);
+    expect(blocked?.step).toBe(3);
+    expect(blocked?.errors.deliveryStreet).toBe(
+      "Still verifying your address—try again in a moment."
+    );
     expect(validateUpTo(filled(), 4, true, now)).toBeNull();
   });
 

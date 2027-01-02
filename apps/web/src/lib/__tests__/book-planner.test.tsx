@@ -32,12 +32,21 @@ const renderPlanner = (values: BookingFormValues, errors: FieldErrors = {}) => {
 };
 
 describe("book planner", () => {
-  it("orders the sections Length, Bins, Date, Times and offers 1 to 4 weeks", () => {
+  it("orders the sections Length, Bins, Date, Times and starts with placeholder summaries", () => {
     renderPlanner(createInitialBookingValues("apartment", 14));
     const titles = [...document.querySelectorAll(".book-acc-title")].map(
       (t) => t.textContent
     );
     expect(titles).toEqual(["Length", "Bins", "Date", "Times"]);
+    const summaries = [...document.querySelectorAll(".book-acc-summary")].map(
+      (s) => s.textContent
+    );
+    expect(summaries).toEqual([
+      "Choose length",
+      "Choose bins",
+      "Choose date",
+      "Choose times",
+    ]);
     const pills = [...document.querySelectorAll(".book-length-pill strong")];
     expect(pills.map((p) => p.textContent)).toEqual([
       "1 week",
@@ -45,6 +54,36 @@ describe("book planner", () => {
       "3 weeks",
       "4 weeks",
     ]);
+    expect(document.querySelector(".book-length-pill.is-on")).toBeNull();
+  });
+
+  it("supports controlled sections and prompt text", () => {
+    const onOpenSection = vi.fn();
+    const onCompleteSection = vi.fn();
+    render(
+      <BookPlanner
+        values={createInitialBookingValues("apartment", 14)}
+        errors={{}}
+        now={new Date("2026-12-23T15:00:00Z")}
+        pickupDate="2027-01-07"
+        deliveryWindowOptions={["8:00 AM – 10:00 AM", "10:00 AM – 12:00 PM"]}
+        timingNotice=""
+        openSection={2}
+        touchedSections={new Set([1])}
+        onOpenSection={onOpenSection}
+        onCompleteSection={onCompleteSection}
+        prompt="Choose a bin package to continue."
+        onField={vi.fn()}
+      />
+    );
+    expect(screen.getByRole("alert").textContent).toBe(
+      "Choose a bin package to continue."
+    );
+    expect(document.querySelector(".pkg-radio-row.selected")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /Small Home Move/u }));
+    expect(onCompleteSection).toHaveBeenCalledWith(2, 3);
+    fireEvent.click(screen.getByRole("button", { name: /Length/u }));
+    expect(onOpenSection).toHaveBeenCalledWith(1);
   });
 
   it("keeps a 30-day rental from a link instead of shortening it", () => {
