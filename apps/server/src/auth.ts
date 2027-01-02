@@ -131,7 +131,7 @@ export const createAuth = (env: AuthBindings) => {
         expiresIn: MAGIC_LINK_MINUTES * 60,
         sendMagicLink: async ({ email, url }) => {
           const result = await sendMagicLinkEmail(env, { email, url });
-          if (!result.delivered && result.provider === "resend") {
+          if (!result.delivered && result.provider !== "log") {
             throw new Error("Magic link email failed");
           }
         },

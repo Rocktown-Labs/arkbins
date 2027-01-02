@@ -254,7 +254,7 @@ describe("pluggable email adapter", () => {
     );
     expect(posted?.authorization).toBe("Bearer cf_email_token");
     expect(posted?.body).toMatchObject({
-      from: "ArkBins <noreply@arkbins.test>",
+      from: { address: "noreply@arkbins.test", name: "ArkBins" },
       to: "guest@example.com",
       subject: "Your ArkBins totes arrive tomorrow",
     });
@@ -285,6 +285,38 @@ describe("pluggable email adapter", () => {
     );
     expect(result).toEqual({ delivered: true, provider: "cloudflare" });
     expect(sent[0]).toMatchObject({
+      from: "noreply@arkbins.test",
+      to: "guest@example.com",
+      subject: "ArkBins pickup is today",
+    });
+  });
+
+  test("formats named EMAIL_FROM as an EmailAddress object for the Cloudflare EMAIL binding", async () => {
+    const sent: Record<string, unknown>[] = [];
+    const result = await sendPickupNoticeEmail(
+      {
+        EMAIL_PROVIDER: "cloudflare",
+        EMAIL_FROM: "ArkBins <hello@notify.arkbins.com>",
+        EMAIL: {
+          send: (message) => {
+            sent.push(message as Record<string, unknown>);
+            return Promise.resolve({ messageId: "msg_2" });
+          },
+        },
+      },
+      {
+        email: "guest@example.com",
+        customerName: "Guest",
+        orderId: "ord_123",
+        pickupDate: "2027-01-05",
+        pickupAddress: "100 Demo Lane",
+        overdue: false,
+        daysOverdue: 0,
+      }
+    );
+    expect(result).toEqual({ delivered: true, provider: "cloudflare" });
+    expect(sent[0]).toMatchObject({
+      from: { email: "hello@notify.arkbins.com", name: "ArkBins" },
       to: "guest@example.com",
       subject: "ArkBins pickup is today",
     });
