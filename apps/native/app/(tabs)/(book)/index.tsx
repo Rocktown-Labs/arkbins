@@ -668,6 +668,7 @@ const BookScreen = () => {
                       onChange={(w) => set({ pickupWindow: w })}
                     />
                   </View>
+                  <Hint>Daily, Mon–Sun · 6 AM – 8 PM Central</Hint>
                   <Button
                     compact
                     tone="soft"

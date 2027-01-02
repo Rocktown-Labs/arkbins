@@ -58,9 +58,11 @@ const TermsPage = () => (
           <h2>3. Delivery, Pickup &amp; Access</h2>
           <p>
             Bins arrive clean, sanitized, and stacked inside one another for
-            easy porch, garage, or entry drop-off. Please ensure someone is
-            available or leave clear drop-off instructions (such as a gate code)
-            during your chosen delivery and pickup windows.
+            easy porch, garage, or entry drop-off. Delivery and pickup operate
+            Monday through Sunday, 6:00 AM to 8:00 PM Central, in 2-hour
+            windows. Please ensure someone is available or leave clear drop-off
+            instructions (such as a gate code) during your chosen delivery and
+            pickup windows.
           </p>
           <p>
             For pickup, bins must be emptied, unsealed, and nested with lids

@@ -153,6 +153,9 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       order.deliveredAt,
       arkansasAt(order.startDate, 12)
     );
+    // The crew arrives at the start of the booked window, so 06-08 notices
+    // send at 5 AM Central (before 6 AM) instead of the usual 7 AM Central.
+    const pickupNoticeHour = order.deliveryWindow === "06-08" ? 5 : 7;
     return [
       {
         action: "email.totes_delivered",
@@ -162,11 +165,17 @@ export const planTimeline = (order: TimelineOrder): PlannedEmail[] => {
       {
         action: "email.pickup_notice",
         // Never in the same wake as the delivery email on a late drop-off.
-        dueAt: Math.max(arkansasAt(order.endDate, 7), deliveredAt + DAY_MS),
+        dueAt: Math.max(
+          arkansasAt(order.endDate, pickupNoticeHour),
+          deliveredAt + DAY_MS
+        ),
         // Bounded so a hard-bounced address stops retrying. A late drop-off
         // still gets the full grace from delivery.
         expiresAt: Math.max(
-          arkansasAt(addDays(order.endDate, PICKUP_NOTICE_GRACE_DAYS), 7),
+          arkansasAt(
+            addDays(order.endDate, PICKUP_NOTICE_GRACE_DAYS),
+            pickupNoticeHour
+          ),
           deliveredAt + PICKUP_NOTICE_GRACE_DAYS * DAY_MS
         ),
       },

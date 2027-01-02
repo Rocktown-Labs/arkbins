@@ -92,11 +92,13 @@ export const dayText = (iso: string) => formatIso(iso, longDate);
 export const dateText = (iso: string) => formatIso(iso, fullDate);
 
 const WINDOW_TEXT: Record<string, string> = {
+  "06-08": "6 to 8 AM",
   "08-10": "8 to 10 AM",
   "10-12": "10 AM to noon",
   "12-14": "noon to 2 PM",
   "14-16": "2 to 4 PM",
   "16-18": "4 to 6 PM",
+  "18-20": "6 to 8 PM",
 };
 
 export const windowText = (code: string) => WINDOW_TEXT[code] ?? code;

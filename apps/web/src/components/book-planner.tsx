@@ -255,6 +255,10 @@ export const BookPlanner = ({
         />
         {open === 4 && (
           <div className="book-acc-body">
+            <p className="book-acc-hint">
+              Delivery &amp; pickup run daily, Monday–Sunday, 6 AM – 8 PM
+              Central.
+            </p>
             <div className="book-times">
               <div className="field-group">
                 <label htmlFor="delivery-window">Delivery time</label>

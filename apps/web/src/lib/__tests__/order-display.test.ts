@@ -37,7 +37,9 @@ describe("order display helpers", () => {
 
   it("formats calendar dates without a time zone shift", () => {
     expect(formatOrderDate("2026-12-21")).toBe("Dec 21, 2026");
+    expect(windowText("06-08")).toBe("6:00 AM – 8:00 AM");
     expect(windowText("08-10")).toBe("8:00 AM – 10:00 AM");
+    expect(windowText("18-20")).toBe("6:00 PM – 8:00 PM");
     expect(formatCents(12_999)).toBe("$129.99");
   });
 

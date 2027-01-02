@@ -12,7 +12,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { BookingWizard } from "../../components/booking-wizard";
 import {
-  DELIVERY_WINDOWS,
+  DEFAULT_DELIVERY_WINDOW,
+  DEFAULT_PICKUP_WINDOW,
   addDaysToIsoDate,
   createInitialBookingValues,
   formatReadableDate,
@@ -363,12 +364,12 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     const win = screen.getByLabelText("Arrival window") as HTMLSelectElement;
     expect(day.value).toBe(nextDay);
     expect(day.min).toBe(initial.deliveryDate);
-    expect(win.value).toBe(DELIVERY_WINDOWS[1]);
+    expect(win.value).toBe(DEFAULT_DELIVERY_WINDOW);
 
     fireEvent.change(day, { target: { value: dayAfter } });
-    fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
+    fireEvent.change(win, { target: { value: DEFAULT_PICKUP_WINDOW } });
     expect(day.value).toBe(dayAfter);
-    expect(win.value).toBe(DELIVERY_WINDOWS[2]);
+    expect(win.value).toBe(DEFAULT_PICKUP_WINDOW);
 
     fireEvent.change(day, {
       target: { value: addDaysToIsoDate(initial.deliveryDate, -1) },
@@ -385,7 +386,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     expect(screen.getAllByRole("button", { name: "← Back" })).toHaveLength(2);
 
     fireEvent.change(day, { target: { value: dayAfter } });
-    fireEvent.change(win, { target: { value: DELIVERY_WINDOWS[2] } });
+    fireEvent.change(win, { target: { value: DEFAULT_PICKUP_WINDOW } });
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     const collapsed = screen.getByRole("button", {
       name: "Edit helper details",
@@ -401,7 +402,7 @@ describe("BookingWizard Step 3: Extras Packing & Loading Help", () => {
     expect(screen.getByRole("button", { name: "Pay" })).toBeTruthy();
     expect(
       screen.getByText(
-        `Labor only · ${formatReadableDate(dayAfter)} · ${shortWindowLabel(DELIVERY_WINDOWS[2])}`
+        `Labor only · ${formatReadableDate(dayAfter)} · ${shortWindowLabel(DEFAULT_PICKUP_WINDOW)}`
       )
     ).toBeTruthy();
   });

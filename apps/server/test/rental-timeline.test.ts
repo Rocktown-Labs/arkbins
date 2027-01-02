@@ -71,6 +71,16 @@ describe("rental timeline", () => {
     expect(plan[1]?.expiresAt).toBe(arkansasAt("2027-04-07", 7));
   });
 
+  test("06-08 window orders get their pickup notice at 5 AM on pickup day", () => {
+    const deliveredAt = "2027-03-10T16:30:00.000Z";
+    const plan = planTimeline(
+      order({ status: "delivered", deliveredAt, deliveryWindow: "06-08" })
+    );
+    expect(plan[1]?.action).toBe("email.pickup_notice");
+    expect(plan[1]?.dueAt).toBe(arkansasAt("2027-03-24", 5));
+    expect(plan[1]?.expiresAt).toBe(arkansasAt("2027-04-07", 5));
+  });
+
   test("picked-up orders confirm the return now and ask for a review days later", () => {
     const pickedUpAt = "2027-03-24T20:00:00.000Z";
     const plan = planTimeline(order({ status: "picked_up", pickedUpAt }));
