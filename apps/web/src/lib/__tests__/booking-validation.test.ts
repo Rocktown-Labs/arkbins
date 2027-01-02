@@ -338,8 +338,30 @@ describe("multi-step booking validation", () => {
     );
     expect(unverified.valid).toBe(false);
     expect(unverified.errors.deliveryStreet).toBe(
-      "Select a matching address from the suggestions to check delivery distance."
+      "Pick your drop-off address from the list."
     );
+  });
+
+  it("defaults samePickupAddress to true and hides pickup errors until drop-off is verified", () => {
+    expect(createInitialBookingValues().samePickupAddress).toBe(true);
+    const res = validateStep(
+      3,
+      makeValidValues({
+        deliveryAddressVerified: false,
+        samePickupAddress: false,
+        pickupStreet: "",
+        pickupCity: "",
+        pickupZip: "",
+      }),
+      FIXED_NOW
+    );
+    expect(res.valid).toBe(false);
+    expect(res.errors.deliveryStreet).toBe(
+      "Pick your drop-off address from the list."
+    );
+    expect(res.errors.pickupStreet).toBeUndefined();
+    expect(res.errors.pickupCity).toBeUndefined();
+    expect(res.errors.pickupZip).toBeUndefined();
   });
 
   it("locks future steps when Step 3 details are incomplete", () => {

@@ -130,8 +130,8 @@ export const validateUpTo = (
       return {
         step: 3,
         errors: {
-          deliveryStreet:
-            "Select matching addresses and wait for the distance check.",
+          [!v.samePickupAddress ? "pickupStreet" : "deliveryStreet"]:
+            "Still verifying your address—try again in a moment.",
         },
       };
     }

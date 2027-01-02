@@ -184,6 +184,7 @@ const BookScreen = () => {
   }, [step]);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [route, setRoute] = useState<RouteCheck>();
+  const [validatedDelivery, setValidatedDelivery] = useState("");
   const [routeError, setRouteError] = useState("");
   const [routeRetry, setRouteRetry] = useState(0);
   const [token, setToken] = useState("");
@@ -195,6 +196,8 @@ const BookScreen = () => {
   // Bins & dates: pick a package, then the delivery calendar opens below it.
   const [binsOpen, setBinsOpen] = useState(true);
   const [deliveryOpen, setDeliveryOpen] = useState(false);
+  const [binsPicked, setBinsPicked] = useState(false);
+  const [datePicked, setDatePicked] = useState(false);
   // Details: contact first, then the address opens below it.
   const [contactOpen, setContactOpen] = useState(true);
   const [addressOpen, setAddressOpen] = useState(false);
@@ -207,6 +210,15 @@ const BookScreen = () => {
     setValues(fn);
   const request = routeRequest(values);
   const requestJson = request ? JSON.stringify(request) : "";
+  const deliveryKey = values.deliveryAddressVerified
+    ? deliveryLine({ ...values, deliveryUnit: "" })
+    : "";
+  const dropoffValidated = Boolean(
+    values.deliveryAddressVerified &&
+      deliveryKey &&
+      (validatedDelivery === deliveryKey ||
+        (!values.samePickupAddress && values.pickupAddressVerified))
+  );
   const ready = routeReady(values, route);
   const quote = quoteFor({
     ...values,
@@ -246,14 +258,11 @@ const BookScreen = () => {
         if (
           !(reply.ok && reply.body && typeof reply.body.travel === "boolean")
         ) {
-          setRouteError(
-            failure(
-              reply,
-              "Could not check driving distance. Please try again."
-            )
-          );
+          setRouteError("Couldn’t verify that address. Please try again.");
           return null;
         }
+        const parsedRequest = JSON.parse(requestJson) as { delivery: string };
+        setValidatedDelivery(parsedRequest.delivery);
         setRoute({
           ...reply.body,
           request: requestJson,
@@ -297,6 +306,20 @@ const BookScreen = () => {
       setStep(target);
       return;
     }
+    if (target > 1 && !binsPicked) {
+      haptic.error();
+      setStep(1);
+      setBinsOpen(true);
+      setErrors({ pkg: "Choose a moving bin package." });
+      return;
+    }
+    if (target > 1 && !datePicked) {
+      haptic.error();
+      setStep(1);
+      setDeliveryOpen(true);
+      setErrors({ deliveryDate: "Tap a delivery date on the calendar." });
+      return;
+    }
     const blocked = validateUpTo(values, target, ready);
     if (blocked) {
       haptic.error();
@@ -327,12 +350,16 @@ const BookScreen = () => {
           style: "destructive",
           onPress: () => {
             setValues(createInitialBookingValues());
+            setValidatedDelivery("");
+            setRouteError("");
             setErrors({});
             setFailureText("");
             setAttempt({ body: "", key: "" });
             setStep(1);
             setBinsOpen(true);
             setDeliveryOpen(false);
+            setBinsPicked(false);
+            setDatePicked(false);
             setNotesOpen(false);
             setContactOpen(true);
             setAddressOpen(false);
@@ -576,7 +603,11 @@ const BookScreen = () => {
                 <AccordionCard
                   testID="bins-accordion"
                   title="Bins"
-                  summary={binsSummary(values.pkg, values.rentalDays)}
+                  summary={
+                    binsPicked
+                      ? binsSummary(values.pkg, values.rentalDays)
+                      : "Choose a package"
+                  }
                   open={binsOpen}
                   onToggle={() => setBinsOpen((o) => !o)}
                   leading={
@@ -600,9 +631,11 @@ const BookScreen = () => {
                           getPackagePrice(key, values.rentalDays)
                         )}
                         popular={key === POPULAR}
-                        selected={values.pkg === key}
+                        selected={binsPicked && values.pkg === key}
                         onPress={() => {
                           set({ pkg: key });
+                          setBinsPicked(true);
+                          setErrors(({ pkg: _p, ...rest }) => rest);
                           setBinsOpen(false);
                           setDeliveryOpen(true);
                         }}
@@ -617,7 +650,11 @@ const BookScreen = () => {
                 <AccordionCard
                   testID="delivery-accordion"
                   title="Delivery"
-                  summary={deliverySummary(values, quote.pickupDate)}
+                  summary={
+                    datePicked
+                      ? deliverySummary(values, quote.pickupDate)
+                      : "Choose date & times"
+                  }
                   open={deliveryOpen}
                   onToggle={() => setDeliveryOpen((o) => !o)}
                   leading={<IconTile icon="calendar" size={40} />}
@@ -629,11 +666,13 @@ const BookScreen = () => {
                       color: C.pine,
                     }}
                   >
-                    {rentalSpanLine(
-                      values.deliveryDate,
-                      quote.pickupDate,
-                      values.rentalDays
-                    )}
+                    {datePicked
+                      ? rentalSpanLine(
+                          values.deliveryDate,
+                          quote.pickupDate,
+                          values.rentalDays
+                        )
+                      : `Tap a delivery date · ${formatRentalLength(values.rentalDays)}`}
                   </Text>
                   <MonthCalendar
                     value={values.deliveryDate}
@@ -641,7 +680,11 @@ const BookScreen = () => {
                     maxDate={maxDate}
                     lastShown={lastShownDate(maxDate, quote.pickupDate)}
                     rangeEndDate={quote.pickupDate}
-                    onPick={(iso) => set({ deliveryDate: iso })}
+                    onPick={(iso) => {
+                      set({ deliveryDate: iso });
+                      setDatePicked(true);
+                      setErrors(({ deliveryDate: _d, ...rest }) => rest);
+                    }}
                   />
                   <ErrorText>{errors.deliveryDate}</ErrorText>
                   <View style={{ flexDirection: "row", gap: 10 }}>
@@ -749,7 +792,13 @@ const BookScreen = () => {
                       errors.deliveryCity ??
                       errors.deliveryZip
                     }
-                    onChange={(p) =>
+                    onChange={(p) => {
+                      const deliveryChanged =
+                        p.verified === false || p.street !== undefined;
+                      if (deliveryChanged) {
+                        setRouteError("");
+                        setValidatedDelivery("");
+                      }
                       set({
                         deliveryStreet: p.street ?? values.deliveryStreet,
                         deliveryUnit: p.unit ?? values.deliveryUnit,
@@ -757,50 +806,82 @@ const BookScreen = () => {
                         deliveryZip: p.zip ?? values.deliveryZip,
                         deliveryAddressVerified:
                           p.verified ?? values.deliveryAddressVerified,
-                      })
-                    }
-                  />
-                  {!values.samePickupAddress && (
-                    <AddressField
-                      label="Pickup address"
-                      value={pickup}
-                      error={
-                        errors.pickupStreet ??
-                        errors.pickupCity ??
-                        errors.pickupZip
+                      });
+                      if (deliveryChanged) {
+                        setErrors(
+                          ({
+                            pickupStreet: _ps,
+                            pickupCity: _pc,
+                            pickupZip: _pz,
+                            ...rest
+                          }) => rest
+                        );
                       }
-                      onChange={(p) =>
-                        set({
-                          pickupStreet: p.street ?? values.pickupStreet,
-                          pickupUnit: p.unit ?? values.pickupUnit,
-                          pickupCity: p.city ?? values.pickupCity,
-                          pickupZip: p.zip ?? values.pickupZip,
-                          pickupAddressVerified:
-                            p.verified ?? values.pickupAddressVerified,
-                        })
-                      }
-                    />
-                  )}
-                  <Toggle
-                    label="Pick up empty bins from the drop-off address"
-                    value={values.samePickupAddress}
-                    onChange={(same) =>
-                      set({
-                        samePickupAddress: same,
-                        outOfTownMove: same ? false : values.outOfTownMove,
-                      })
-                    }
+                    }}
                   />
+                  {dropoffValidated ? (
+                    <>
+                      <Toggle
+                        label="Pick up empty bins from the drop-off address"
+                        value={values.samePickupAddress}
+                        onChange={(same) => {
+                          setRouteError("");
+                          set({
+                            samePickupAddress: same,
+                            outOfTownMove: same ? false : values.outOfTownMove,
+                          });
+                          setErrors(
+                            ({
+                              pickupStreet: _ps,
+                              pickupCity: _pc,
+                              pickupZip: _pz,
+                              ...rest
+                            }) => rest
+                          );
+                        }}
+                      />
+                      {!values.samePickupAddress && (
+                        <AddressField
+                          label="Pickup address"
+                          value={pickup}
+                          error={
+                            errors.pickupStreet ??
+                            errors.pickupCity ??
+                            errors.pickupZip
+                          }
+                          onChange={(p) => {
+                            if (
+                              p.verified === false ||
+                              p.street !== undefined
+                            ) {
+                              setRouteError("");
+                            }
+                            set({
+                              pickupStreet: p.street ?? values.pickupStreet,
+                              pickupUnit: p.unit ?? values.pickupUnit,
+                              pickupCity: p.city ?? values.pickupCity,
+                              pickupZip: p.zip ?? values.pickupZip,
+                              pickupAddressVerified:
+                                p.verified ?? values.pickupAddressVerified,
+                            });
+                          }}
+                        />
+                      )}
+                    </>
+                  ) : null}
                   {request && !routeError && statusLine ? (
                     <Hint>{statusLine}</Hint>
                   ) : null}
-                  <ErrorText>{routeError}</ErrorText>
                   {routeError && request ? (
-                    <Button
-                      label="Check distance again"
-                      tone="secondary"
-                      onPress={() => setRouteRetry((n) => n + 1)}
-                    />
+                    <View className="gap-2 rounded-xl border border-[#fecdca] bg-[#fef3f2] p-3">
+                      <ErrorText>{routeError}</ErrorText>
+                      <Button
+                        compact
+                        label="Try again"
+                        tone="secondary"
+                        onPress={() => setRouteRetry((n) => n + 1)}
+                      />
+                    </View>
                   ) : null}
                   {notesOpen ? (
                     <Field
@@ -1001,8 +1082,12 @@ const BookScreen = () => {
       {(step === 1 || step === 4) && (
         <GlassBar>
           <BarSummary
-            label={`${quote.bins} bins · ${formatRentalLength(values.rentalDays)}`}
-            value={quote.due}
+            label={
+              step === 1 && !binsPicked
+                ? "Step 1 of 4"
+                : `${quote.bins} bins · ${formatRentalLength(values.rentalDays)}`
+            }
+            value={step === 1 && !binsPicked ? "Choose bins" : quote.due}
           />
           <Button
             label="Continue"

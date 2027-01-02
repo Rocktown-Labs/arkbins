@@ -14,6 +14,8 @@ import { formatRentalLength } from "../lib/bundles";
 interface RentalCalendarProps {
   deliveryDate: string;
   rentalDays: RentalDays;
+  /** False before the customer taps a date so nothing appears pre-selected. */
+  hasSelection?: boolean;
   /** Current time, refreshed by the caller so the calendar rolls over at midnight. */
   now: Date;
   onSelectDeliveryDate: (isoDate: string) => void;
@@ -164,9 +166,13 @@ const MonthGrid = ({
             return <span key={cell.key} className="cal-empty" />;
           }
           const { iso } = cell;
-          const isDelivery = iso === deliveryDate;
-          const isPickup = iso === pickupDate;
-          const isInRange = iso > deliveryDate && iso < pickupDate;
+          const isDelivery = Boolean(deliveryDate) && iso === deliveryDate;
+          const isPickup = Boolean(pickupDate) && iso === pickupDate;
+          const isInRange =
+            Boolean(deliveryDate) &&
+            Boolean(pickupDate) &&
+            iso > deliveryDate &&
+            iso < pickupDate;
           if (!(cell.bookable || isInRange || isPickup)) {
             return <span key={cell.key} className="cal-empty" />;
           }
@@ -220,6 +226,7 @@ const MonthGrid = ({
 export const RentalCalendar = ({
   deliveryDate,
   rentalDays,
+  hasSelection = true,
   now,
   onSelectDeliveryDate,
 }: RentalCalendarProps) => {
@@ -229,13 +236,16 @@ export const RentalCalendar = ({
   const todayIso = minDate === getTodayIsoDate(now) ? minDate : null;
   const pickupDate = addDaysToIsoDate(deliveryDate, rentalDays);
   // The rental may end after the booking horizon; keep its pickup visible.
-  const lastShown = pickupDate > maxDate ? pickupDate : maxDate;
+  const lastShown =
+    hasSelection && pickupDate > maxDate ? pickupDate : maxDate;
   const minMonth = isoMonthIndex(minDate);
   const maxMonth = isoMonthIndex(lastShown);
 
   const [viewMonthIndex, setViewMonthIndex] = useState(
     isoMonthIndex(
-      deliveryDate && deliveryDate >= minDate ? deliveryDate : minDate
+      hasSelection && deliveryDate && deliveryDate >= minDate
+        ? deliveryDate
+        : minDate
     )
   );
   // Never show a month that is entirely in the past, even after a rollover.
@@ -244,14 +254,14 @@ export const RentalCalendar = ({
   const pickupMonth = isoMonthIndex(pickupDate);
   // One month shows on phones and two on wider screens; say where the rental
   // continues when its pickup falls past what is on screen.
-  const continuesPast = pickupMonth > shown;
+  const continuesPast = hasSelection && pickupMonth > shown;
 
   const gridProps = {
     minDate,
     maxDate,
     lastShown,
-    deliveryDate,
-    pickupDate,
+    deliveryDate: hasSelection ? deliveryDate : "",
+    pickupDate: hasSelection ? pickupDate : "",
     todayIso,
     onSelectDeliveryDate,
   };
@@ -261,7 +271,9 @@ export const RentalCalendar = ({
       <p className="cal-duration" aria-live="polite">
         <strong>{rentalDurationLabel(rentalDays)}</strong>
         <span>
-          {formatReadableDate(deliveryDate)} → {formatReadableDate(pickupDate)}
+          {hasSelection
+            ? `${formatReadableDate(deliveryDate)} → ${formatReadableDate(pickupDate)}`
+            : "Tap a delivery date below"}
         </span>
       </p>
 
@@ -320,19 +332,21 @@ export const RentalCalendar = ({
         </span>
       </div>
 
-      <div className="cal-selected-bar">
-        <div>
-          <span>Delivery</span>
-          <strong>{formatReadableDate(deliveryDate)}</strong>
+      {hasSelection && (
+        <div className="cal-selected-bar">
+          <div>
+            <span>Delivery</span>
+            <strong>{formatReadableDate(deliveryDate)}</strong>
+          </div>
+          <span className="cal-arrow" aria-hidden="true">
+            →
+          </span>
+          <div>
+            <span>Pickup ({formatRentalLength(rentalDays)})</span>
+            <strong>{formatReadableDate(pickupDate)}</strong>
+          </div>
         </div>
-        <span className="cal-arrow" aria-hidden="true">
-          →
-        </span>
-        <div>
-          <span>Pickup ({formatRentalLength(rentalDays)})</span>
-          <strong>{formatReadableDate(pickupDate)}</strong>
-        </div>
-      </div>
+      )}
     </div>
   );
 };
