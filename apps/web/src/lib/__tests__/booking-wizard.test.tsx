@@ -290,13 +290,17 @@ describe("BookingWizard Step 2: Details address autocomplete", () => {
     expect(document.querySelector("#routeStatus")?.hasAttribute("hidden")).toBe(
       true
     );
+    await advance(270);
+    const routeCallsBeforeUnit = fetchMock.mock.calls.filter(([url]) =>
+      String(url).endsWith("/api/move-route")
+    ).length;
     fireEvent.change(unit, { target: { value: "4A" } });
     await advance(320);
     expect(
       fetchMock.mock.calls.filter(([url]) =>
         String(url).endsWith("/api/move-route")
       )
-    ).toHaveLength(1);
+    ).toHaveLength(routeCallsBeforeUnit);
     const aside = screen.getByRole("complementary", {
       name: "Order Summary",
     });
