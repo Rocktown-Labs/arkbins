@@ -4,7 +4,11 @@ import { createAuth } from "./auth";
 import type { AuthBindings } from "./auth";
 import { readPendingOrder } from "./checkout";
 import type { PendingOrder } from "./checkout";
-import { sendOrderConfirmationEmail, sendRefundReceiptEmail } from "./email";
+import {
+  sendOrderConfirmationEmail,
+  sendRefundReceiptEmail,
+  skipsEmail,
+} from "./email";
 import { kits } from "./order-policy";
 import { isDeadLetterQueue, isOrderQueueEvent } from "./queue-events";
 import type { OrderQueueEvent } from "./queue-events";
@@ -128,7 +132,7 @@ const sendConfirmation = async (
     ? await readPendingOrder(env.DB, event.pendingOrderId)
     : null;
   const rental = await rentalFor(env.DB, event.orderId);
-  if (pending?.simulated || rental?.simulated) {
+  if (skipsEmail(env, pending?.simulated || rental?.simulated)) {
     return;
   }
   await sendOrderConfirmationEmail(env, {
@@ -167,11 +171,11 @@ export const processOrderQueueEvent = async (
     return;
   }
   if (event.type === "order.confirmed") {
-    // Match the direct webhook path: sandbox (simulated) orders email nobody.
+    // Match the direct webhook path: simulated orders email only on test copies.
     const pending = event.pendingOrderId
       ? await readPendingOrder(env.DB, event.pendingOrderId)
       : null;
-    if (!pending?.simulated) {
+    if (!skipsEmail(env, pending?.simulated)) {
       await sendMagicLink(env, event.email);
       await sendConfirmation(env, event);
     }
